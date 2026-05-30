@@ -1,59 +1,73 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+O standart, herkesin projesinde duran sıkıcı Laravel README'sini çöpe atıyoruz! Senin projene yakışır, "Ben devasa bir laboratuvar ve kalite yönetim ERP sistemiyim" diye bağıran, okuyanın saygı duyacağı afilli bir README hazırladım.
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Bunu doğrudan kopyalayıp reponun içindeki README.md dosyasına yapıştırabilirsin. 😎
 
-## About Laravel
+🌍 Proje Hakkında (Boğaziçi / Akademi Çevre LIMS & ERP)
+Bu proje; endüstriyel atık yönetimi, kalite yönetim sistemleri (QMS) ve kapsamlı laboratuvar süreçlerini (LIMS) tek bir çatı altında toplayan, özel geliştirilmiş bir otomasyon sistemidir. Manuel ve hataya açık operasyonları ortadan kaldırarak; numune takibinden cihaz bakımına, yetkilendirme katmanlarından bakanlık entegrasyonlarına kadar tüm süreçleri dijitalleştirir.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Sistem, personelin günlük iş yükünü hafifletmek için tasarlanmış arka plan işçileri (queue/worker) ve güçlü zamanlanmış görevlerle (cron) donatılmıştır.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+✨ Temel Özellikler
+🧪 Kapsamlı Laboratuvar Yönetimi: Barkodlu numune takibi, "Dijital Ayak İzi" ile teslim alan/eden logları. (FR-10-02 ve F-16/01 standartlarına uygun dinamik form çıktıları ve e-imza entegrasyonu).
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+⚙️ Kalite Yönetim Sistemi (QMS): Süresi dolan belgelerin takibi, otomatik personel eğitim hatırlatmaları ve evrak saklama süresi kontrolleri.
 
-## Learning Laravel
+🛡️ Dinamik ve Gelişmiş Yetkilendirme: Kullanıcıların aktif rollerine (active_role_id) göre anlık değişen, modül ve menü bazlı yetki kontrol mekanizması.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+🤖 Otonom Botlar ve Scraper: Çevre ve Şehircilik Bakanlığı (ÇŞB) sistemlerini saatlik olarak tarayan entegre web scraper.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+📦 Akıllı ve Otonom Yedekleme: Spatie altyapısı ile çalışan, her gece 00:00'da projenin/veritabanının yedeğini alan ve diskin dolmasını engellemek için 10 günden eski arşivleri 23:30'da otomatik temizleyen zamanlanmış mekanizma.
 
-## Laravel Sponsors
+🚀 Kurulum
+Sistemi lokal ortamınızda veya yeni bir sunucuda ayağa kaldırmak için aşağıdaki adımları izleyin:
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+1. Repoyu Klonlayın:
 
-### Premium Partners
+Bash
+git clone https://github.com/yaslikadir/bgz.git
+cd bgz
+2. Bağımlılıkları Yükleyin:
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Bash
+composer install
+npm install && npm run build
+3. Çevre Değişkenlerini Ayarlayın:
+.env.example dosyasını kopyalayarak .env dosyası oluşturun ve veritabanı bilgilerinizi girin.
 
-## Contributing
+Bash
+cp .env.example .env
+php artisan key:generate
+4. Veritabanını ve İzinleri Hazırlayın:
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Bash
+php artisan migrate --seed
+5. Depolama (Storage) Köprüsünü Kurun:
+İmza, personel fotoğrafları ve yüklü evrakların dışarıya açılması için bu adım kritik öneme sahiptir.
 
-## Code of Conduct
+Bash
+php artisan storage:link
+⏰ Zamanlanmış Görevler (Cron & Scheduler)
+Sistemin tam kapasiteyle çalışması için sunucu tarafında cron'un ayarlanmış olması gerekir. Sunucunuzda crontab -e komutunu çalıştırarak aşağıdaki satırı ekleyin:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Bash
+* * * * * cd /proje/yolu && php artisan schedule:run >> /dev/null 2>&1
+Aktif Arka Plan Görevleri:
 
-## Security Vulnerabilities
+00:00 - Tam sistem yedeklemesi
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+23:30 - 10 günden eski yedeklerin imhası
 
-## License
+03:00 - QMS saklama sürelerinin kontrolü
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+08:30 - Belge/İşlem geçerlilik sürelerinin kontrolü
+
+09:00 - Personele eğitim hatırlatma maillerinin gönderimi
+
+0 * * * * (Saatlik) - ÇŞB scraper botunun çalıştırılması
+
+🔒 Lisans & Güvenlik
+Bu yazılım kapalı kaynak kodlu ve özel bir projedir (Proprietary). İzinsiz kopyalanması, dağıtılması veya ticari amaçla kullanılması kesinlikle yasaktır.
+
+Güvenlik açıkları veya operasyonel hatalar için sistem yöneticisi ile iletişime geçin.
+
+Developed with ☕ and robust background workers.
