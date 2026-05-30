@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class AnalysisMethod extends Model
+{
+    use SoftDeletes;
+
+    // guarded = [] yerine fillable kullanarak alanları netleştiriyoruz.
+    protected $fillable = [
+        'code',
+        'name',
+        'technique', // <--- YENİ EKLENEN ALAN
+        'version',
+        'status',
+        'description',
+        'procedure',
+        'equipment_needs',
+        'chemical_needs',
+        'calculation_formula',
+        'created_by',
+        'approved_by',
+        'approved_at'
+    ];
+
+    protected $casts = [
+        'approved_at' => 'datetime',
+    ];
+
+    // Hazırlayan
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    // Onaylayan
+    public function approver()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+}

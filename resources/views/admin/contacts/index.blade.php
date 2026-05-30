@@ -1,0 +1,181 @@
+@extends('layouts.admin')
+
+@push('css')
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
+<link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.4.1/css/buttons.bootstrap5.min.css">
+<style>
+    .bg-contact-soft { background-color: #f0f8ff; }
+    .table-hover tbody tr:hover { background-color: #f8f9fa; cursor: pointer; }
+    .dt-buttons { float: left; margin-right: 10px; }
+    .btn-export { font-size: 0.75rem; padding: 4px 12px; font-weight: bold; }
+    #contactTable_wrapper .dataTables_filter { float: right; }
+    #contactTable_wrapper .dataTables_length { float: left; }
+</style>
+@endpush
+
+@section('content')
+<div class="container-fluid px-4 mt-4">
+    {{-- ÜST AKSİYON ÇUBUĞU --}}
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="text-primary fw-bold mb-0 text-uppercase">
+            <i class="fas fa-address-book me-2"></i>KONTAK LİSTESİ
+        </h5>
+        <div class="d-flex gap-2">
+            <a href="{{ route('admin.contacts.create') }}" class="btn btn-sm btn-primary px-4 fw-bold shadow-sm">
+                <i class="fas fa-plus me-1"></i> YENİ KONTAK EKLE
+            </a>
+            <button type="button" class="btn btn-sm btn-light border px-4 fw-bold shadow-sm" onclick="location.reload();">
+                <i class="fas fa-sync me-1"></i> YENİLE
+            </button>
+        </div>
+    </div>
+
+    {{-- İSTATİSTİK KARTLARI --}}
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm bg-info-soft">
+                <div class="card-body p-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="text-muted mb-1 small">Toplam Kontak</h6>
+                            <h3 class="fw-bold mb-0 text-primary">{{ $stats['total'] }}</h3>
+                        </div>
+                        <div class="fs-1 text-primary opacity-50"><i class="fas fa-users"></i></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm bg-success-soft">
+                <div class="card-body p-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="text-muted mb-1 small">Aktif Kontaklar</h6>
+                            <h3 class="fw-bold mb-0 text-success">{{ $stats['active'] }}</h3>
+                        </div>
+                        <div class="fs-1 text-success opacity-50"><i class="fas fa-user-check"></i></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm bg-danger-soft">
+                <div class="card-body p-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="text-muted mb-1 small">Pasif Kontaklar</h6>
+                            <h3 class="fw-bold mb-0 text-danger">{{ $stats['passive'] }}</h3>
+                        </div>
+                        <div class="fs-1 text-danger opacity-50"><i class="fas fa-user-slash"></i></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- FİLTRE VE TABLO --}}
+    <div class="card shadow-none border">
+        <div class="card-header bg-light py-2 border-bottom">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <select class="form-select form-select-sm" id="statusFilter" style="width: auto;">
+                        <option value="all">Tüm Durumlar</option>
+                        <option value="Aktif" selected>Aktif</option>
+                        <option value="Pasif">Pasif</option>
+                    </select>
+                </div>
+                <div class="col-md-6 text-end">
+                    <button type="button" class="btn btn-sm btn-success btn-export" id="btnExportXLS">
+                        <i class="fas fa-file-excel me-1"></i> EXCEL
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger btn-export" id="btnExportPDF">
+                        <i class="fas fa-file-pdf me-1"></i> PDF
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="card-body p-2">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover table-bordered mb-0 align-middle" id="contactTable" style="font-size: 0.85rem; width:100%;">
+                    <thead class="bg-dark text-white">
+                        <tr>
+                            <th width="40" class="text-center">#</th>
+                            <th>Bağlı Olduğu Müşteri</th>
+                            <th>Kontak Adı</th>
+                            <th>Ünvan</th>
+                            <th>Telefon</th>
+                            <th>Email</th>
+                            <th width="80" class="text-center">Durum</th>
+                            <th width="80" class="text-center">İşlemler</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
+
+@push('scripts')
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.datatables.net/buttons/2.4.1/js/dataTables.buttons.min.js"></script>
+<script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.bootstrap5.min.js"></script>
+<script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.html5.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.1.53/pdfmake.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.1.53/vfs_fonts.js"></script>
+
+<script>
+$(document).ready(function() {
+    const table = $('#contactTable').DataTable({
+        processing: true,
+        serverSide: true, // SUNUCU TARAFLI İŞLEME AKTİF!
+        ajax: {
+            url: "{{ route('admin.contacts.index') }}",
+            data: function (d) {
+                d.status = $('#statusFilter').val(); 
+            }
+        },
+        lengthMenu: [10, 25, 50, 100, 250],
+        pageLength: 25,
+        language: { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
+        dom: 'Bfrtip',
+        buttons: [
+            { extend: 'excelHtml5', className: 'd-none', exportOptions: { columns: [ 0, 1, 2, 3, 4, 5, 6 ] } },
+            { extend: 'pdfHtml5', className: 'd-none', exportOptions: { columns: [ 0, 1, 2, 3, 4, 5, 6 ] } }
+        ],
+        columns: [
+            { data: 'DT_RowIndex', name: 'DT_RowIndex', orderable: false, searchable: false, className: 'text-center text-muted' },
+            { data: 'customer_name', name: 'customer.name' }, // İlişkisel arama için name: customer.name
+            { data: 'full_name', name: 'full_name' },
+            { data: 'title', name: 'title' },
+            { data: 'mobile_phone', name: 'mobile_phone' },
+            { data: 'email', name: 'email' },
+            { data: 'is_active', name: 'is_active', className: 'text-center' },
+            { data: 'actions', name: 'actions', orderable: false, searchable: false, className: 'text-center' }
+        ]
+    });
+
+    // Satır Tıklama (Detaya Git)
+    $('#contactTable tbody').on('click', 'tr', function(e) {
+        if (!$(e.target).closest('a, button, form').length) {
+            const rowData = table.row(this).data();
+            if (rowData && rowData.id) window.location.href = `/admin/contacts/${rowData.id}/edit`;
+        }
+    });
+
+    // Durum Filtresi
+    $('#statusFilter').on('change', function() {
+        table.draw(); 
+    });
+
+    // Dışa Aktar Tetikleyicileri
+    $('#btnExportXLS').click(function(){ table.button('.buttons-excel').trigger(); });
+    $('#btnExportPDF').click(function(){ table.button('.buttons-pdf').trigger(); });
+});
+</script>
+@endpush

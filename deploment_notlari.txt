@@ -1,0 +1,20 @@
+=========================================================
+CANLI SUNUCU KURULUM NOTLARI (UNUTMA!)
+=========================================================
+
+1. Veritabanı Migration:
+   php artisan migrate
+
+2. Klasör İzinleri (Storage):
+   chmod -R 775 storage bootstrap/cache
+
+3. CRON JOB (ZAMANLAYICI) AYARI - ÇOK ÖNEMLİ !!!
+   Eğitim hatırlatmalarının otomatik gitmesi için sunucuda (Cpanel/Plesk/Terminal)
+   aşağıdaki Cron Job'ın ayarlanması lazım:
+
+   * * * * * cd /path-to-your-project && php artisan schedule:run >> /dev/null 2>&1
+
+   (Bu ayar yapılmazsa, Admin Panel > Eğitim Dashboard > "Sistemi Manuel Tetikle"
+   butonuna her gün basılması gerekir!)
+
+=========================================================

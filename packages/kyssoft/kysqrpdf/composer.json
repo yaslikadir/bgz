@@ -1,0 +1,56 @@
+{
+    "name": "kyssoft/kysqrpdf",
+    "description": "100% Saf PHP PDF Kütüphanesi - PDF Birleştirme ve SVG Watermark. Hiçbir harici bağımlılık gerektirmez!",
+    
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "pdf",
+        "merge",
+        "watermark",
+        "svg",
+        "qr",
+        "qrcode",
+        "pure-php",
+        "no-dependency",
+        "laravel"
+    ],
+    "authors": [
+        {
+            "name": "KysSoft",
+            "email": "info@kyssoft.com"
+        }
+    ],
+    "require": {
+        "php": ">=7.4",
+        "ext-simplexml": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^9.0|^10.0"
+    },
+    "suggest": {
+        "ext-zlib": "Sıkıştırılmış PDF'leri açmak için (genellikle varsayılan yüklü)"
+    },
+    "autoload": {
+        "psr-4": {
+            "KysSoft\\KysQrPdf\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "KysSoft\\KysQrPdf\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "KysSoft\\KysQrPdf\\KysQrPdfServiceProvider"
+            ],
+            "aliases": {
+                "KysQrPdf": "KysSoft\\KysQrPdf\\Facades\\KysQrPdf"
+            }
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

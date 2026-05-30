@@ -1,0 +1,727 @@
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   KULLANICI SIDENAV - PROFESYONEL & CREATIVE TASARIM
+═══════════════════════════════════════════════════════════════ */
+/* Karanlık Modda Üst Bar Düzeltmeleri */
+body.dark-mode .topnav {
+    background-color: #1e293b !important; /* Lacivert-Siyah tonu */
+    border-bottom: 1px solid #334155 !important;
+}
+
+body.dark-mode .topnav .btn-transparent-dark, 
+body.dark-mode .topnav .nav-link, 
+body.dark-mode .topnav .navbar-brand,
+body.dark-mode .topnav .text-muted {
+    color: #f1f5f9 !important; /* Yazıları ve ikonları beyaza yakın yap */
+}
+
+body.dark-mode .topnav #sidebarToggle {
+    color: #f1f5f9 !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DARK MODE - SIDENAV ADAPTASYONU
+═══════════════════════════════════════════════════════════════ */
+
+body.dark-mode .sidenav {
+    background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%) !important;
+    border-right: 1px solid rgba(255,255,255,0.05);
+}
+
+/* Sidebar Başlıkları */
+body.dark-mode .sidenav-menu-heading {
+    color: rgba(255,255,255,0.4) !important;
+}
+
+body.dark-mode .sidenav-menu-heading::before {
+    background: linear-gradient(90deg, rgba(255,255,255,0.1) 0%, transparent 100%);
+}
+
+/* Menü Linkleri */
+body.dark-mode .sidenav .nav-link {
+    color: #cbd5e1 !important; /* Açık gri yazı */
+}
+
+body.dark-mode .sidenav .nav-link:hover {
+    color: #fff !important;
+    background: rgba(102, 126, 234, 0.15) !important;
+}
+
+body.dark-mode .sidenav .nav-link.active {
+    color: #818cf8 !important; /* İndigo tonu */
+    background: linear-gradient(90deg, rgba(102, 126, 234, 0.2) 0%, transparent 100%) !important;
+}
+
+/* Alt Menü (Nested) Alanı */
+body.dark-mode .sidenav-menu-nested {
+    background: rgba(0,0,0,0.2);
+    border-left: 2px solid rgba(102, 126, 234, 0.3);
+}
+
+body.dark-mode .sidenav-menu-nested .nav-link {
+    color: #94a3b8 !important;
+}
+
+/* Profil Kartı Karanlık Modda Çok Parlarsa Hafifletelim */
+body.dark-mode .sidenav .profile-card {
+    background: linear-gradient(135deg, #312e81 0%, #4c1d95 100%);
+}
+/* Sabit Sidebar */
+.sidenav {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 225px;
+    z-index: 1038;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, #f8f9fc 0%, #eef1f6 100%);
+    border-right: 1px solid rgba(0,0,0,0.08);
+}
+
+#layoutSidenav_content {
+    margin-left: 225px;
+    width: calc(100% - 225px);
+}
+
+.sb-topnav {
+    padding-left: 225px;
+}
+
+/* Profil Kartı - Modern Gradient */
+.sidenav .profile-card {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border-radius: 0;
+    padding: 1.25rem;
+    margin: 0;
+    position: relative;
+    overflow: hidden;
+}
+
+.sidenav .profile-card::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    right: -50%;
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+    pointer-events: none;
+}
+
+.sidenav .profile-card .user-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+
+.sidenav .profile-card .user-role {
+    font-size: 0.65rem;
+    color: rgba(255,255,255,0.75);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    background: rgba(0,0,0,0.2);
+    padding: 2px 8px;
+    border-radius: 10px;
+    display: inline-block;
+    margin-top: 4px;
+}
+
+.sidenav .profile-card .welcome-text {
+    font-size: 0.7rem;
+    color: rgba(255,255,255,0.9);
+    font-weight: 500;
+}
+
+/* Menü Scroll Alanı */
+.sidenav-menu {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-bottom: 1rem;
+}
+
+.sidenav-menu::-webkit-scrollbar {
+    width: 4px;
+}
+
+.sidenav-menu::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.sidenav-menu::-webkit-scrollbar-thumb {
+    background: rgba(0,0,0,0.12);
+    border-radius: 4px;
+}
+
+.sidenav-menu::-webkit-scrollbar-thumb:hover {
+    background: rgba(0,0,0,0.2);
+}
+
+/* Menü Başlıkları (Bölüm Ayırıcılar) */
+.sidenav-menu-heading {
+    font-size: 0.65rem !important;
+    font-weight: 700 !important;
+    letter-spacing: 1.5px !important;
+    text-transform: uppercase !important;
+    color: rgba(0,0,0,0.4) !important;
+    padding: 1.25rem 1rem 0.5rem 1rem !important;
+    margin-top: 0.5rem;
+    position: relative;
+}
+
+.sidenav-menu-heading::before {
+    content: '';
+    position: absolute;
+    left: 1rem;
+    right: 1rem;
+    top: 0.5rem;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(0,0,0,0.08) 0%, transparent 100%);
+}
+
+/* Ana Menü Linkleri */
+.sidenav .nav-link {
+    color: #4a5568 !important;
+    padding: 0.75rem 1rem !important;
+    font-size: 0.8rem !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.3px;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    border-left: 3px solid transparent;
+    margin: 2px 0;
+    position: relative;
+}
+
+.sidenav .nav-link:hover {
+    color: #1a202c !important;
+    background: rgba(102, 126, 234, 0.08) !important;
+    border-left-color: rgba(102, 126, 234, 0.5);
+}
+
+.sidenav .nav-link.active {
+    color: #667eea !important;
+    background: linear-gradient(90deg, rgba(102, 126, 234, 0.12) 0%, transparent 100%) !important;
+    border-left-color: #667eea !important;
+}
+
+.sidenav .nav-link-icon.icon-inventory { background: rgba(245, 158, 11, 0.15); color: #f59e0b !important; }
+
+/* İkon Stilleri */
+.sidenav .nav-link-icon {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    margin-right: 0.75rem !important;
+    transition: all 0.25s ease;
+    font-size: 0.9rem;
+    flex-shrink: 0;
+}
+
+.sidenav .nav-link-icon svg,
+.sidenav .nav-link-icon i {
+    width: 16px !important;
+    height: 16px !important;
+    display: block;
+}
+
+/* Renk Kodlu İkonlar - Her Modül İçin */
+.sidenav .nav-link-icon.icon-home { background: rgba(99, 102, 241, 0.15); color: #818cf8 !important; }
+.sidenav .nav-link-icon.icon-customer { background: rgba(16, 185, 129, 0.15); color: #34d399 !important; }
+.sidenav .nav-link-icon.icon-activity { background: rgba(14, 165, 233, 0.15); color: #38bdf8 !important; }
+.sidenav .nav-link-icon.icon-request { background: rgba(245, 158, 11, 0.15); color: #fbbf24 !important; }
+.sidenav .nav-link-icon.icon-offer { background: rgba(99, 102, 241, 0.15); color: #818cf8 !important; }
+.sidenav .nav-link-icon.icon-sample { background: rgba(239, 68, 68, 0.15); color: #f87171 !important; }
+.sidenav .nav-link-icon.icon-planning { background: rgba(168, 85, 247, 0.15); color: #c084fc !important; }
+.sidenav .nav-link-icon.icon-analysis { background: rgba(34, 197, 94, 0.15); color: #4ade80 !important; }
+.sidenav .nav-link-icon.icon-device { background: rgba(107, 114, 128, 0.15); color: #9ca3af !important; }
+.sidenav .nav-link-icon.icon-report { background: rgba(59, 130, 246, 0.15); color: #60a5fa !important; }
+
+.sidenav .nav-link:hover .nav-link-icon {
+    transform: scale(1.05);
+}
+
+/* Collapse Ok İkonu */
+.sidenav-collapse-arrow {
+    margin-left: auto;
+    transition: transform 0.3s ease;
+}
+
+.sidenav .nav-link:not(.collapsed) .sidenav-collapse-arrow {
+    transform: rotate(180deg);
+}
+
+/* Alt Menü (Nested) Stilleri */
+.sidenav-menu-nested {
+    background: rgba(102, 126, 234, 0.04);
+    border-left: 2px solid rgba(102, 126, 234, 0.15);
+    margin-left: 1.5rem;
+    padding: 0.5rem 0;
+    border-radius: 0 0 0 8px;
+}
+
+.sidenav-menu-nested .nav-link {
+    padding: 0.5rem 1rem 0.5rem 0.75rem !important;
+    font-size: 0.75rem !important;
+    font-weight: 400 !important;
+    color: #64748b !important;
+    border-left: none !important;
+}
+
+.sidenav-menu-nested .nav-link:hover {
+    color: #1a202c !important;
+    background: rgba(102, 126, 234, 0.06) !important;
+    padding-left: 1rem !important;
+}
+
+.sidenav-menu-nested .nav-link.active {
+    color: #667eea !important;
+    background: transparent !important;
+}
+
+/* Alt Menü Nokta İkonları */
+.sidenav-menu-nested .nav-link .dot-icon {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 0.75rem;
+    transition: all 0.2s ease;
+}
+
+.sidenav-menu-nested .nav-link:hover .dot-icon {
+    transform: scale(1.3);
+    box-shadow: 0 0 8px currentColor;
+}
+
+/* Mobil Responsive */
+@media (max-width: 991.98px) {
+    .sidenav {
+        transform: translateX(-225px);
+    }
+    
+    #layoutSidenav_content {
+        margin-left: 0;
+        width: 100%;
+    }
+    
+    .sb-topnav {
+        padding-left: 0;
+    }
+    
+    .sb-sidenav-toggled .sidenav {
+        transform: translateX(0);
+    }
+}
+</style>
+
+@php
+    $user = auth()->user();
+    // User.php içine eklediğimiz "isAdmin()" fonksiyonu zaten aktif rolü kontrol ediyor!
+    $isAdmin = $user->isAdmin();
+@endphp
+
+<nav class="sidenav shadow-right sidenav-light">
+    <div class="sidenav-menu">
+        
+        {{-- PROFIL KARTI --}}
+        <div class="profile-card">
+            <div class="d-flex flex-column align-items-start">
+                <span class="welcome-text">Hoşgeldin</span>
+                <span class="user-name">{{ $user->name }}</span>
+                <span class="user-role">{{ $user->activeRole?->name ?? 'Kullanıcı' }}</span>
+            </div>
+        </div>
+
+        <div class="nav accordion" id="accordionUserSidenav">
+            
+            {{-- ANA SAYFA (Herkes Görür) --}}
+            <a class="nav-link {{ request()->routeIs('dashboard') ? 'active' : '' }}" href="{{ route('dashboard') }}">
+                <div class="nav-link-icon icon-home"><i data-feather="home"></i></div>
+                Ana Sayfa
+            </a>
+
+            {{-- =================================================== --}}
+            {{-- 1. BÖLÜM: CRM & SATIŞ YÖNETİMİ                      --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('customers') || $user->hasModuleAccess('requests') || $user->hasModuleAccess('offers') || $user->hasModuleAccess('contacts') || $user->hasModuleAccess('activities'))
+            <div class="sidenav-menu-heading small text-muted">Müşteri İlişkileri</div>
+
+                {{-- MÜŞTERİLER --}}
+                @if($isAdmin || $user->hasModuleAccess('customers') || $user->hasModuleAccess('contacts') || $user->hasModuleAccess('activities'))
+                <a class="nav-link {{ request()->is('admin/customers*') || request()->is('admin/contacts*') ? 'active' : '' }} {{ request()->is('admin/customers*') || request()->is('admin/contacts*') ? '' : 'collapsed' }}" 
+                   href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseMusteri">
+                    <div class="nav-link-icon icon-customer"><i data-feather="users"></i></div>
+                    Müşteri Yönetimi
+                    <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+                </a>
+                <div class="collapse {{ request()->is('admin/customers*') || request()->is('admin/contacts*') ? 'show' : '' }}" id="collapseMusteri" data-bs-parent="#accordionUserSidenav">
+                    <nav class="sidenav-menu-nested nav">
+                        @if($isAdmin || $user->hasModuleAccess('customers'))
+                        <a class="nav-link" href="{{ route('admin.customers.index') }}"><span class="dot-icon" style="background: #34d399;"></span>Müşteriler</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('contacts'))
+                        <a class="nav-link" href="{{ route('admin.contacts.index') }}"><span class="dot-icon" style="background: #34d399;"></span>Kontaklar</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('activities'))
+                        <a class="nav-link" href="{{ route('admin.activities.index') }}"><span class="dot-icon" style="background: #38bdf8;"></span>Görüşme Kayıtları</a>
+                        @endif
+                    </nav>
+                </div>
+                @endif
+
+                {{-- SATIŞ SÜRECİ --}}
+                @if($isAdmin || $user->hasModuleAccess('requests') || $user->hasModuleAccess('offers') || $user->hasModuleAccess('offer_templates'))
+                <a class="nav-link {{ request()->is('admin/requests*') || request()->is('admin/offers*') ? 'active' : '' }} {{ request()->is('admin/requests*') || request()->is('admin/offers*') ? '' : 'collapsed' }}" 
+                   href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseSatis">
+                    <div class="nav-link-icon icon-offer"><i data-feather="briefcase"></i></div>
+                    Satış Yönetimi
+                    <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+                </a>
+                <div class="collapse {{ request()->is('admin/requests*') || request()->is('admin/offers*') ? 'show' : '' }}" id="collapseSatis" data-bs-parent="#accordionUserSidenav">
+                    <nav class="sidenav-menu-nested nav">
+                        @if($isAdmin || $user->hasModuleAccess('requests'))
+                        <a class="nav-link" href="{{ route('admin.requests.index') }}"><span class="dot-icon" style="background: #fbbf24;"></span>Müşteri Talepleri</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('offers'))
+                        <a class="nav-link" href="{{ route('admin.offers.index') }}"><span class="dot-icon" style="background: #818cf8;"></span>Teklifler</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('offer_templates'))
+                        <a class="nav-link" href="{{ route('admin.offer-templates.index') }}"><span class="dot-icon" style="background: #64748b;"></span>Teklif Şablonları</a>
+                        @endif
+                    </nav>
+                </div>
+                @endif
+            @endif
+
+
+            {{-- =================================================== --}}
+            {{-- 2. BÖLÜM: LABORATUVAR & NUMUNE (LIMS)               --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('lims') || $user->hasModuleAccess('sample_management') || $user->hasModuleAccess('test_management') || $user->hasModuleAccess('reporting'))
+            <div class="sidenav-menu-heading small text-muted">Laboratuvar (LIMS)</div>
+
+                {{-- NUMUNE YÖNETİMİ --}}
+                @if($isAdmin || $user->hasModuleAccess('sample_management') || $user->hasModuleAccess('sample_transfers') || $user->hasModuleAccess('storage_locations') || $user->hasModuleAccess('sample_disposals'))
+                <a class="nav-link {{ request()->is('admin/samples*') || request()->is('admin/sample-*') ? 'active' : '' }} {{ request()->is('admin/samples*') || request()->is('admin/sample-*') ? '' : 'collapsed' }}" 
+                   href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseNumune">
+                    <div class="nav-link-icon icon-sample"><i data-feather="package"></i></div>
+                    Numune Yönetimi
+                    <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+                </a>
+                <div class="collapse {{ request()->is('admin/samples*') || request()->is('admin/sample-*') ? 'show' : '' }}" id="collapseNumune" data-bs-parent="#accordionUserSidenav">
+                    <nav class="sidenav-menu-nested nav">
+                        @if($isAdmin || $user->hasModuleAccess('sample_management'))
+                        <a class="nav-link" href="{{ route('admin.samples.create') }}"><span class="dot-icon" style="background: #f87171;"></span>Barkod Oluştur</a>
+                        <a class="nav-link" href="{{ route('admin.sample-management.index') }}"><span class="dot-icon" style="background: #f87171;"></span>Kabul & Takip</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('sample_transfers'))
+                        <a class="nav-link" href="{{ route('admin.sample-transfers.index') }}"><span class="dot-icon" style="background: #f87171;"></span>Transfer & Lojistik</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('sample_disposals'))
+                        <a class="nav-link" href="{{ route('admin.sample-disposals.index') }}"><span class="dot-icon" style="background: #dc2626;"></span>Numune İmha</a>
+                        @endif
+                        @if($isAdmin || $user->hasModuleAccess('storage_locations'))
+                        <a class="nav-link" href="{{ route('admin.storage-locations.index') }}"><span class="dot-icon" style="background: #9ca3af;"></span>Depo Tanımları</a>
+                        @endif
+                    </nav>
+                </div>
+                @endif
+
+                {{-- ANALİZ & RAPORLAMA --}}
+@if($isAdmin || $user->hasModuleAccess('test_management') || $user->hasModuleAccess('reporting') || $user->hasModuleAccess('methods') || $user->hasModuleAccess('sample_preparations') || $user->hasModuleAccess('parameters'))
+<a class="nav-link {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') ? 'active' : '' }} {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') ? '' : 'collapsed' }}" 
+   href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseAnaliz">
+    <div class="nav-link-icon icon-analysis"><i class="fas fa-flask"></i></div>
+    Analiz & Rapor
+    <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+</a>
+<div class="collapse {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') ? 'show' : '' }}" id="collapseAnaliz" data-bs-parent="#accordionUserSidenav">
+    <nav class="sidenav-menu-nested nav">
+        @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
+        <a class="nav-link" href="{{ route('admin.sample-preparations.index') }}"><span class="dot-icon" style="background: #4ade80;"></span>Ön İşlem & Hazırlık</a>
+        @endif
+        
+        {{-- ANALİZ MODÜLÜ ERİŞİMİ --}}
+        @if($isAdmin || $user->hasModuleAccess('test_management'))
+            @if($user->hasRole('analyst'))
+                {{-- Giriş yapan kullanıcı Analist (Örn: ID 4) ise bu başlığı görsün --}}
+                <a class="nav-link {{ request()->is('admin/test-management*') ? 'active' : '' }}" href="{{ route('admin.test-management.index') }}">
+                    <span class="dot-icon" style="background: #3b82f6;"></span>Analiz Görevlerim
+                </a>
+            @else
+                {{-- Yönetici veya Admin ise klasik başlığı görsün --}}
+                <a class="nav-link {{ request()->is('admin/test-management*') ? 'active' : '' }}" href="{{ route('admin.test-management.index') }}">
+                    <span class="dot-icon" style="background: #4ade80;"></span>Analiz İş Emirleri
+                </a>
+            @endif
+        @endif
+
+        @if($isAdmin || $user->hasModuleAccess('reporting'))
+        <a class="nav-link" href="{{ route('admin.reporting.index') }}"><span class="dot-icon" style="background: #16a34a;"></span>Raporlama & Onay</a>
+        @endif
+        @if($isAdmin || $user->hasModuleAccess('methods'))
+        <a class="nav-link" href="{{ route('admin.methods.index') }}"><span class="dot-icon" style="background: #86efac;"></span>Metot Yönetimi</a>
+        @endif
+        @if($isAdmin || $user->hasModuleAccess('parameters'))
+        <a class="nav-link" href="{{ route('admin.scope-parameters.index') }}"><span class="dot-icon" style="background: #86efac;"></span>Parametreler</a>
+        @endif
+    </nav>
+</div>
+@endif
+            @endif
+
+            {{-- =================================================== --}}
+            {{-- 3. BÖLÜM: PLANLAMA & SAHA OPERASYON                 --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('planning') || $user->hasModuleAccess('tasks'))
+            <div class="sidenav-menu-heading small text-muted">Planlama & Saha Operasyon</div>
+
+            <a class="nav-link {{ request()->is('admin/planning*') || request()->is('admin/tasks*') ? 'active' : '' }} {{ request()->is('admin/planning*') || request()->is('admin/tasks*') ? '' : 'collapsed' }}" 
+               href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapsePlanlama">
+                <div class="nav-link-icon icon-planning"><i data-feather="trello"></i></div>
+                İş Planlama
+                <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+            </a>
+            <div class="collapse {{ request()->is('admin/planning*') || request()->is('admin/tasks*') ? 'show' : '' }}" id="collapsePlanlama" data-bs-parent="#accordionUserSidenav">
+                <nav class="sidenav-menu-nested nav">
+                    @if($isAdmin || $user->hasModuleAccess('planning'))
+                    <a class="nav-link" href="{{ route('admin.planning.index') }}"><span class="dot-icon" style="background: #c084fc;"></span>Ölçüm Planlama</a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('tasks'))
+                    <a class="nav-link" href="{{ route('admin.tasks.index') }}"><span class="dot-icon" style="background: #c084fc;"></span>Görev Yönetimi</a>
+                    @endif
+                </nav>
+            </div>
+            @endif
+
+
+            {{-- =================================================== --}}
+            {{-- 4. BÖLÜM: ENVANTER & KAYNAKLAR                      --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('materials') || $user->hasModuleAccess('devices'))
+            <div class="sidenav-menu-heading small text-muted">Kaynak Yönetimi</div>
+            <a class="nav-link {{ request()->is('admin/materials*') || request()->is('admin/devices*') ? 'active' : '' }} {{ request()->is('admin/materials*') || request()->is('admin/devices*') ? '' : 'collapsed' }}" 
+               href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseStok">
+                <div class="nav-link-icon icon-inventory"><i data-feather="box"></i></div>
+                Stok & Cihaz
+                <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+            </a>
+            <div class="collapse {{ request()->is('admin/materials*') || request()->is('admin/devices*') ? 'show' : '' }}" id="collapseStok" data-bs-parent="#accordionUserSidenav">
+                <nav class="sidenav-menu-nested nav">
+                    @if($isAdmin || $user->hasModuleAccess('materials'))
+                    <a class="nav-link" href="{{ route('admin.materials.index') }}"><span class="dot-icon" style="background: #f59e0b;"></span>RM / CRM / Kimyasal</a>
+                    <a class="nav-link" href="{{ route('admin.materials.movements') }}"><span class="dot-icon" style="background: #f59e0b;"></span>Stok Hareketleri</a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('devices'))
+                    <a class="nav-link" href="{{ route('admin.devices.index') }}"><span class="dot-icon" style="background: #f59e0b;"></span>Cihazlar & Kalibrasyon</a>
+                    @endif
+                </nav>
+            </div>
+            @endif
+
+            
+            {{-- =================================================== --}}
+            {{-- 5. BÖLÜM: SATIN ALMA & TEDARİK                      --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('purchase') || $user->hasModuleAccess('suppliers') || $user->hasModuleAccess('purchase_requests') || $user->hasModuleAccess('purchase_offers') || $user->hasModuleAccess('purchase_orders'))
+            <div class="sidenav-menu-heading small text-muted">Satın Alma & Lojistik</div>
+
+            <a class="nav-link {{ request()->is('admin/purchase*') || request()->is('admin/suppliers*') ? 'active' : '' }} {{ request()->is('admin/purchase*') || request()->is('admin/suppliers*') ? '' : 'collapsed' }}" 
+               href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseSatinAlma">
+                <div class="nav-link-icon" style="background: rgba(236, 72, 153, 0.15); color: #ec4899;"><i data-feather="shopping-cart"></i></div>
+                Satın Alma
+                <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+            </a>
+            <div class="collapse {{ request()->is('admin/purchase*') || request()->is('admin/suppliers*') ? 'show' : '' }}" id="collapseSatinAlma" data-bs-parent="#accordionUserSidenav">
+                <nav class="sidenav-menu-nested nav">
+                    @if($isAdmin || $user->hasModuleAccess('suppliers'))
+                    <a class="nav-link" href="{{ route('admin.suppliers.index') }}"><span class="dot-icon" style="background: #ec4899;"></span>Tedarikçiler</a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('purchase_requests'))
+                    <a class="nav-link" href="{{ route('admin.purchase.requests.index') }}"><span class="dot-icon" style="background: #ec4899;"></span>Satın Alma Talepleri</a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('purchase_offers'))
+                    <a class="nav-link" href="{{ route('admin.purchase.offers.index') }}"><span class="dot-icon" style="background: #ec4899;"></span>Alınan Teklifler</a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('purchase_orders'))
+                    <a class="nav-link" href="{{ route('admin.purchase.orders.index') }}"><span class="dot-icon" style="background: #ec4899;"></span>Siparişler</a>
+                    @endif
+                </nav>
+            </div>
+            @endif
+            
+            {{-- =================================================== --}}
+            {{-- 6. BÖLÜM: KALİTE YÖNETİMİ (QMS)                     --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('qms') || $user->hasModuleAccess('qms_documents') || $user->hasModuleAccess('qms_changes') || $user->hasModuleAccess('qms_trainings') || $user->hasModuleAccess('qms_audits') || $user->hasModuleAccess('qms_capas') || $user->hasModuleAccess('qms_feedbacks') || $user->hasModuleAccess('qms_risks'))
+            <div class="sidenav-menu-heading small text-muted">Kalite & Uyumluluk</div>
+
+            <a class="nav-link {{ request()->is('admin/qms*') ? 'active' : '' }} {{ request()->is('admin/qms*') ? '' : 'collapsed' }}" 
+               href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseQMS">
+                <div class="nav-link-icon text-info"><i class="fas fa-certificate"></i></div>
+                Kalite Yönetimi (QMS)
+                <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+            </a>
+
+            <div class="collapse {{ request()->is('admin/qms*') ? 'show' : '' }}" id="collapseQMS" data-bs-parent="#accordionUserSidenav">
+                <nav class="sidenav-menu-nested nav accordion" id="accordionQMSPages">
+                    @if($isAdmin || $user->hasModuleAccess('qms_documents'))
+                    <a class="nav-link" href="{{ route('admin.qms.documents.index') }}">
+                        <span class="dot-icon" style="background: #0ea5e9;"></span>Doküman Yönetimi
+                    </a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('qms_changes'))
+                    <a class="nav-link" href="{{ route('admin.qms.changes.index') }}">
+                        <span class="dot-icon" style="background: #6366f1;"></span>Değişiklik Yönetimi
+                    </a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('qms_trainings'))
+                    <a class="nav-link collapsed" href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseEgitim">
+                        <span class="dot-icon" style="background: #8b5cf6;"></span>Eğitim Yönetimi
+                        <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+                    </a>
+                    <div class="collapse" id="collapseEgitim" data-bs-parent="#accordionQMSPages">
+                        <nav class="sidenav-menu-nested nav">
+                            <a class="nav-link" href="{{ route('admin.qms.trainings.dashboard') }}">Eğitim Paneli</a>
+                            <a class="nav-link" href="{{ route('admin.qms.trainings.index') }}">Eğitim Tanımları</a>
+                            <a class="nav-link" href="{{ route('admin.qms.plans.index') }}">Yıllık Planlar</a>
+                            <a class="nav-link" href="{{ route('admin.qms.requests.index') }}">Eğitim Talepleri</a>
+                            <a class="nav-link" href="{{ route('admin.qms.my-trainings.index') }}">Eğitimlerim (Personel)</a>
+                        </nav>
+                    </div>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('qms_audits'))
+                    <a class="nav-link" href="{{ route('admin.qms.audits.plans.index') }}">
+                        <span class="dot-icon" style="background: #f59e0b;"></span>Denetimler (Audit)
+                    </a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('qms_capas'))
+                    <a class="nav-link" href="{{ route('admin.qms.capas.index') }}">
+                        <span class="dot-icon" style="background: #e11d48;"></span>DÖF / CAPA
+                    </a>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('qms_feedbacks'))
+                    <a class="nav-link collapsed" href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapsefedSub">
+                        <span class="dot-icon" style="background: #14b8a6;"></span>Geri Bildirimler
+                        <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+                    </a>
+                    <div class="collapse" id="collapsefedSub" data-bs-parent="#accordionQMSPages">
+                        <nav class="sidenav-menu-nested nav">
+                            <a class="nav-link" href="{{ route('admin.qms.feedbacks.index') }}">Geri Bildirimler</a>
+                            <a class="nav-link" href="{{ route('admin.qms.feedbacks.forms') }}">Linkler</a>
+                        </nav>
+                    </div>
+                    @endif
+                    @if($isAdmin || $user->hasModuleAccess('qms_risks'))
+                    <a class="nav-link collapsed" href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseRiskSub">
+                        <span class="dot-icon" style="background: #dc2626;"></span>Risk & Acil Durum
+                        <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+                    </a>
+                    <div class="collapse" id="collapseRiskSub" data-bs-parent="#accordionQMSPages">
+                        <nav class="sidenav-menu-nested nav">
+                            <a class="nav-link" href="{{ route('admin.qms.risks.dashboard') }}">Risk Paneli</a>
+                            <a class="nav-link" href="{{ route('admin.qms.risks.index') }}">Risk Kayıtları</a>
+                            <a class="nav-link" href="{{ route('admin.qms.emergency-plans.index') }}">Acil Durum Planları</a>
+                        </nav>
+                    </div>
+                    @endif
+                </nav>
+            </div>
+            @endif
+
+            {{-- =================================================== --}}
+            {{-- 7. BÖLÜM: HABERLEŞME & DUYURU (HİBRİT MENÜ)         --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasMenuAccess('announcements_csb') || $user->hasMenuAccess('announcements_turkak') || $user->hasMenuAccess('turkak_documents') || $user->hasMenuAccess('bots'))
+            <div class="sidenav-menu-heading small text-muted">Haberleşme</div>
+
+            <a class="nav-link {{ request()->is('admin/announcements*') || request()->is('admin/turkak-documents*') ? 'active' : '' }} {{ request()->is('admin/announcements*') || request()->is('admin/turkak-documents*') ? '' : 'collapsed' }}" 
+               href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseHaber">
+                <div class="nav-link-icon text-primary"><i data-feather="rss"></i></div>
+                Duyuru & Entegrasyon
+                <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+            </a>
+            <div class="collapse {{ request()->is('admin/announcements*') || request()->is('admin/turkak-documents*') ? 'show' : '' }}" id="collapseHaber" data-bs-parent="#accordionUserSidenav">
+                <nav class="sidenav-menu-nested nav">
+                    @if($isAdmin || $user->hasMenuAccess('announcements_csb'))
+                    <a class="nav-link" href="{{ route('admin.announcements.index', ['source' => 'CSB']) }}">
+                        <span class="dot-icon" style="background: #e11d48;"></span>ÇŞB Duyuruları
+                    </a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('announcements_turkak'))
+                    <a class="nav-link" href="{{ route('admin.announcements.index', ['source' => 'TURKAK']) }}">
+                        <span class="dot-icon" style="background: #0284c7;"></span>TÜRKAK Duyuruları
+                    </a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('turkak_documents'))
+                    <a class="nav-link" href="{{ route('admin.turkak-documents.index') }}">
+                        <span class="dot-icon" style="background: #0284c7;"></span>Asist Dokümanlarım
+                    </a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('bots'))
+                    <a class="nav-link" href="{{ route('admin.bots.index') }}">
+                        <span class="dot-icon" style="background: #64748b;"></span>Robot Yönetimi
+                    </a>
+                    @endif
+                </nav>
+            </div>
+            @endif
+
+            {{-- =================================================== --}}
+            {{-- 8. BÖLÜM: SİSTEM YÖNETİMİ (HİBRİT MENÜ)             --}}
+            {{-- =================================================== --}}
+            @if($isAdmin || $user->hasModuleAccess('users') || $user->hasModuleAccess('settings') || $user->hasMenuAccess('personnel') || $user->hasMenuAccess('departments') || $user->hasMenuAccess('permissions') || $user->hasMenuAccess('logs') || $user->hasMenuAccess('definitions'))
+            <div class="sidenav-menu-heading small text-muted">Sistem</div>
+            
+            <a class="nav-link {{ request()->is('admin/users*') || request()->is('admin/settings*') || request()->is('admin/permissions*') ? 'active' : '' }} {{ request()->is('admin/users*') || request()->is('admin/settings*') || request()->is('admin/permissions*') ? '' : 'collapsed' }}" 
+               href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseSystem">
+                <div class="nav-link-icon text-secondary"><i data-feather="settings"></i></div>
+                Yönetim Paneli
+                <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+            </a>
+            <div class="collapse {{ request()->is('admin/users*') || request()->is('admin/settings*') || request()->is('admin/permissions*') ? 'show' : '' }}" id="collapseSystem" data-bs-parent="#accordionUserSidenav">
+                <nav class="sidenav-menu-nested nav">
+                    @if($isAdmin || $user->hasModuleAccess('users'))
+                    <a class="nav-link" href="{{ route('admin.users.index') }}">Kullanıcılar</a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('personnel'))
+                    <a class="nav-link" href="{{ route('admin.personnel.index') }}">Personel Listesi</a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('departments'))
+                    <a class="nav-link" href="{{ route('admin.departments.index') }}">Departmanlar</a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('permissions'))
+                    <a class="nav-link" href="{{ route('admin.permissions.index') }}">Yetki & Roller</a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasModuleAccess('settings'))
+                    <a class="nav-link" href="{{ route('admin.settings.index') }}">Genel Ayarlar</a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('logs'))
+                    <a class="nav-link" href="{{ route('admin.logs.index') }}">İşlem Kayıtları (Log)</a>
+                    @endif
+                    
+                    @if($isAdmin || $user->hasMenuAccess('definitions'))
+                    <a class="nav-link" href="{{ route('admin.definitions.index') }}">Sistem Tanımları</a>
+                    @endif
+                </nav>
+            </div>
+            @endif
+
+        </div>
+    </div>
+</nav>
