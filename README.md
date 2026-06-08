@@ -1,8 +1,14 @@
+
 O standart, herkesin projesinde duran sıkıcı Laravel README'sini çöpe atıyoruz! Senin projene yakışır, "Ben devasa bir laboratuvar ve kalite yönetim ERP sistemiyim" diye bağıran, okuyanın saygı duyacağı afilli bir README hazırladım.
 
 Bunu doğrudan kopyalayıp reponun içindeki README.md dosyasına yapıştırabilirsin. 😎
 
 🌍 Proje Hakkında (Boğaziçi / Akademi Çevre LIMS & ERP)
+
+
+
+🌍 Proje Hakkında (LIMS & ERP)
+
 Bu proje; endüstriyel atık yönetimi, kalite yönetim sistemleri (QMS) ve kapsamlı laboratuvar süreçlerini (LIMS) tek bir çatı altında toplayan, özel geliştirilmiş bir otomasyon sistemidir. Manuel ve hataya açık operasyonları ortadan kaldırarak; numune takibinden cihaz bakımına, yetkilendirme katmanlarından bakanlık entegrasyonlarına kadar tüm süreçleri dijitalleştirir.
 
 Sistem, personelin günlük iş yükünü hafifletmek için tasarlanmış arka plan işçileri (queue/worker) ve güçlü zamanlanmış görevlerle (cron) donatılmıştır.
@@ -18,6 +24,7 @@ Sistem, personelin günlük iş yükünü hafifletmek için tasarlanmış arka p
 
 📦 Akıllı ve Otonom Yedekleme: Spatie altyapısı ile çalışan, her gece 00:00'da projenin/veritabanının yedeğini alan ve diskin dolmasını engellemek için 10 günden eski arşivleri 23:30'da otomatik temizleyen zamanlanmış mekanizma.
 
+<<<<<<< HEAD
 🚀 Kurulum
 Sistemi lokal ortamınızda veya yeni bir sunucuda ayağa kaldırmak için aşağıdaki adımları izleyin:
 
@@ -71,3 +78,11 @@ Bu yazılım kapalı kaynak kodlu ve özel bir projedir (Proprietary). İzinsiz 
 Güvenlik açıkları veya operasyonel hatalar için sistem yöneticisi ile iletişime geçin.
 
 Developed with ☕ and robust background workers.
+=======
+🔒 Lisans & Güvenlik
+Bu yazılım kapalı kaynak kodlu ve özel bir projedir (Proprietary). İzinsiz kopyalanması, dağıtılması veya ticari amaçla kullanılması kesinlikle yasaktır.
+
+Güvenlik açıkları veya operasyonel hatalar için sistem yöneticisi ile iletişime geçin.
+
+Developed with ☕ and robust background workers.
+>>>>>>> c44b0c3cf14a9a6a1964d45be693b49562c3ad44
