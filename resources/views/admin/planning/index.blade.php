@@ -181,27 +181,32 @@
                                 <span class="badge {{ $badgeClass }}">{{ $plan->status }}</span>
                             </td>
                             <td class="text-center">
-                                {{-- GÖRÜNTÜLEME (DETAY) YETKİSİ --}}
-                                @if(canDo('planning', 'view', $plan))
-                                    <a href="{{ route('admin.planning.show', $plan->id) }}" class="action-icon text-primary" title="Detay">
-                                        <i class="fas fa-eye"></i>
-                                    </a>
-                                @endif
+    {{-- GÖRÜNTÜLEME (DETAY) YETKİSİ --}}
+    @if(canDo('planning', 'view', $plan))
+        <a href="{{ route('admin.planning.show', $plan->id) }}" class="action-icon text-primary" title="Detay">
+            <i class="fas fa-eye"></i>
+        </a>
+        
+        {{-- YENİ: DİREKT YAZDIRMA İKONU (Gizli Iframe Tetikler) --}}
+        <a href="javascript:void(0);" onclick="silentPrint({{ $plan->id }}, 'olcum-plani')" class="action-icon text-info" title="Ölçüm Planı Yazdır">
+            <i class="fas fa-print"></i>
+        </a>
+    @endif
 
-                                {{-- GÜNCELLEME (DÜZENLE) YETKİSİ --}}
-                                @if(canDo('planning', 'update', $plan))
-                                    <a href="{{ route('admin.planning.edit', $plan->id) }}" class="action-icon text-warning" title="Düzenle">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
-                                @endif
+    {{-- GÜNCELLEME (DÜZENLE) YETKİSİ --}}
+    @if(canDo('planning', 'update', $plan))
+        <a href="{{ route('admin.planning.edit', $plan->id) }}" class="action-icon text-warning" title="Düzenle">
+            <i class="fas fa-edit"></i>
+        </a>
+    @endif
 
-                                {{-- SİLME YETKİSİ --}}
-                                @if(canDo('planning', 'delete', $plan))
-                                    <a href="#" class="action-icon text-danger" onclick="deletePlan({{ $plan->id }}); return false;" title="Sil">
-                                        <i class="fas fa-trash"></i>
-                                    </a>
-                                @endif
-                            </td>
+    {{-- SİLME YETKİSİ --}}
+    @if(canDo('planning', 'delete', $plan))
+        <a href="#" class="action-icon text-danger" onclick="deletePlan({{ $plan->id }}); return false;" title="Sil">
+            <i class="fas fa-trash"></i>
+        </a>
+    @endif
+</td>
                         </tr>
                         @endforeach
                     </tbody>
@@ -355,6 +360,28 @@ $(document).ready(function() {
             });
         }
     });
+
+    window.silentPrint = function(planId, docType) {
+    // Varsa eski iframe'i sayfadan temizle
+    let printFrame = document.getElementById('printFrame');
+    if (!printFrame) {
+        printFrame = document.createElement('iframe');
+        printFrame.id = 'printFrame';
+        // Iframe'i sayfada görünmez yapıyoruz (display:none yapmıyoruz çünkü bazı tarayıcılar display:none olan iframe'i yazdırmaz)
+        printFrame.style.position = 'absolute';
+        printFrame.style.width = '0';
+        printFrame.style.height = '0';
+        printFrame.style.border = 'none';
+        document.body.appendChild(printFrame);
+    }
+    
+    // Kullanıcıya bilgi verelim
+    toastr.info('Yazdırma belgesi hazırlanıyor, lütfen bekleyin...');
+    
+    // Iframe'in kaynağını show sayfasına yönlendir (print parametresi ile)
+    printFrame.src = `/admin/planning/${planId}?print=${docType}`;
+};
+
 });
 </script>
 @endpush

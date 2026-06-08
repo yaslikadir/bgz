@@ -86,26 +86,26 @@
                         
                         {{-- MÜŞTERİ SEÇİMİ (AJAX UYUMLU BOŞALTILDI) --}}
                         <div class="mb-1 row align-items-center">
-                            <label class="col-sm-4 text-danger fw-bold">Müşteri Adı:*</label>
-                            <div class="col-sm-8">
-                                <select name="customer_id" id="customer_id" class="form-select form-select-sm border-primary shadow-none select2">
-                                    <option value="">Müşteri Seçiniz</option>
-                                    
-                                    {{-- URL'den (request) veya Form Hatası Sonrası (old) Gelen ID Varsa Kontrol Ediyoruz --}}
-                                    @if($selectedId = old('customer_id', request('customer_id')))
-                                        @php
-                                            // Controller'dan gelen tüm aktif müşteriler arasından ilgili ID'li müşteriyi buluyoruz
-                                            $selectedCustomer = $customers->firstWhere('id', $selectedId);
-                                        @endphp
-                                        
-                                        {{-- Müşteri sistemde varsa, Select2'nin algılaması için tek bir option basıyoruz --}}
-                                        @if($selectedCustomer)
-                                            <option value="{{ $selectedCustomer->id }}" selected>{{ $selectedCustomer->name }}</option>
-                                        @endif
-                                    @endif
-                                </select>
-                            </div>
-                        </div>
+    <label class="col-sm-4 text-danger fw-bold">Müşteri Adı:*</label>
+    <div class="col-sm-8">
+        <select name="customer_id" id="customer_id" class="form-select form-select-sm border-primary shadow-none select2">
+            <option value="">Müşteri Seçiniz</option>
+            
+            {{-- URL'den (request) veya Form Hatası Sonrası (old) Gelen ID Varsa Kontrol Ediyoruz --}}
+            @if($selectedId = old('customer_id', request('customer_id')))
+                @php
+                    // Controller'dan gelen tüm aktif müşteriler arasından ilgili ID'li müşteriyi buluyoruz
+                    $selectedCustomer = $customers->firstWhere('id', $selectedId);
+                @endphp
+                
+                {{-- Müşteri sistemde varsa, Select2'nin algılaması için tek bir option basıyoruz --}}
+                @if($selectedCustomer)
+                    <option value="{{ $selectedCustomer->id }}" selected>{{ $selectedCustomer->name }}</option>
+                @endif
+            @endif
+        </select>
+    </div>
+</div>
                         
                         <div class="mb-1 row align-items-center">
                             <label class="col-sm-4">Kontak Adı:</label>
@@ -249,7 +249,6 @@
                                 <th width="40">Sıra</th>
                                 <th>Kapsam Tipi</th>
                                 <th style="min-width: 250px;">Parametre Adı</th>
-                                <th width="120">Kaynak Adı</th> {{-- YENİ EKLENEN --}}
                                 <th width="80">Miktar</th>
                                 <th width="120">Birim Fiyat</th>
                                 <th width="40">PB</th>
@@ -263,8 +262,7 @@
                         <tbody id="offerLines" class="bg-white"></tbody>
                         <tfoot class="bg-light fw-bold border-top-2">
                             <tr>
-                                {{-- colspan 4'ten 5'e çıkarıldı --}}
-                                <td colspan="5" class="text-end pe-3 text-uppercase small">Genel Toplam</td>
+                                <td colspan="4" class="text-end pe-3 text-uppercase small">Genel Toplam</td>
                                 <td id="footerQty" class="text-center">0</td>
                                 <td colspan="4"></td>
                                 <td id="footerSubTotal" class="text-end pe-2">0,00</td>
@@ -497,7 +495,6 @@ $(document).ready(function() {
                 <td class="row-index text-muted small">${rowCount}</td>
                 <td class="text-muted small">${p.scope}</td>
                 <td class="text-start ps-2 fw-bold text-dark small">${p.name}</td>
-                <td class="p-0"><input type="text" class="form-control form-control-sm border-0 text-center source_name" placeholder="Kaynak adı..." value="${p.source_name || ''}"></td>
                 <td class="p-0"><input type="number" class="form-control form-control-sm border-0 text-center qty fw-bold" value="1" step="1"></td>
                 <td class="p-0"><input type="number" class="form-control form-control-sm border-0 text-end price bg-yellow-soft fw-bold text-dark" value="${p.price}" step="0.01"></td>
                 <td class="small fw-bold text-muted pb-text">${currentCurrency}</td>
@@ -570,10 +567,6 @@ $(document).ready(function() {
 
         $('.line-row').each(function(i) {
             formData.append(`items[${i}][scope_parameter_id]`, $(this).data('id'));
-            
-            // YENİ EKLENEN: Kaynak Adını form datasına ekle
-            formData.append(`items[${i}][source_name]`, $(this).find('.source_name').val());
-
             formData.append(`items[${i}][quantity]`, $(this).find('.qty').val());
             formData.append(`items[${i}][unit_price]`, $(this).find('.price').val());
             formData.append(`items[${i}][discount_rate]`, $(this).find('.disc_rate').val());

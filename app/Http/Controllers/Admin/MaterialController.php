@@ -76,6 +76,9 @@ class MaterialController extends Controller
             'categories' => \App\Models\InventoryCategory::count(),
         ];
 
+        // YENİ EKLENEN: Kullanıcının bulunduğu sayfayı ve filtreleri hafızaya al
+        session(['material_list_url' => request()->fullUrl()]);
+
         return view('admin.inventory.materials.index', compact('materials', 'stats'));
     }
 
@@ -114,7 +117,14 @@ class MaterialController extends Controller
                                 ->first();
                                 
         $sequence = $lastMaterial ? (int) substr($lastMaterial->sku, -4) + 1 : 1;
-        $validated['sku'] = $prefix . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+        $sku = $prefix . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+
+        // YENİ EKLENEN: Stok Kodunun benzersiz olduğundan %100 emin olana kadar döngüye sok
+        while (\App\Models\Material::where('sku', $sku)->exists()) {
+            $sequence++;
+            $sku = $prefix . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+        }
+        $validated['sku'] = $sku;
 
         if ($request->hasFile('msds_file')) {
             $path = $request->file('msds_file')->store('inventory/msds', 'public');
@@ -123,7 +133,8 @@ class MaterialController extends Controller
 
         Material::create($validated);
 
-        return redirect()->route('admin.materials.index')
+        // YENİ EKLENEN: Hafızadaki son listeleme sayfasına dön (Örn: sayfa 3)
+        return redirect(session('material_list_url', route('admin.materials.index')))
             ->with('success', 'Kayıt başarıyla tanımlandı. Kod: ' . $validated['sku']);
     }
 
@@ -174,12 +185,20 @@ class MaterialController extends Controller
                                     ->first();
                                     
             $sequence = $lastMaterial ? (int) substr($lastMaterial->sku, -4) + 1 : 1;
-            $validated['sku'] = $prefix . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+            $sku = $prefix . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+            
+            // YENİ EKLENEN: Stok kodu çakışma kontrolü
+            while (\App\Models\Material::where('sku', $sku)->exists()) {
+                $sequence++;
+                $sku = $prefix . $year . '-' . str_pad($sequence, 4, '0', STR_PAD_LEFT);
+            }
+            $validated['sku'] = $sku;
         }
 
         $material->update($validated);
 
-        return redirect()->route('admin.materials.index')
+        // YENİ EKLENEN: Düzenlenen kaydın olduğu o anki sayfaya geri yönlendir
+        return redirect(session('material_list_url', route('admin.materials.index')))
             ->with('success', 'Kayıt başarıyla güncellendi.');
     }
 

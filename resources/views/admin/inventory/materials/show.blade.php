@@ -26,7 +26,9 @@
             <a href="{{ route('admin.materials.edit', $material->id) }}" class="btn btn-warning text-dark fw-bold btn-sm shadow-sm">
                 <i class="fas fa-edit me-1"></i> Düzenle
             </a>
-            <a href="{{ route('admin.materials.index', ['filter_type' => $isService ? 'service' : 'material']) }}" class="btn btn-secondary btn-sm shadow-sm ms-2">
+            
+            {{-- YENİ EKLENEN: HAFIZADAKİ LİSTE SAYFASINA DÖNÜŞ (Örn: sayfa 3) --}}
+            <a href="{{ session('material_list_url', route('admin.materials.index', ['filter_type' => $isService ? 'service' : 'material'])) }}" class="btn btn-secondary btn-sm shadow-sm ms-2">
                 <i class="fas fa-arrow-left me-1"></i> Listeye Dön
             </a>
         </div>

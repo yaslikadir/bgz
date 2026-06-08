@@ -44,30 +44,6 @@
         body.dark-mode .table { color: #d1d5db !important; }
         body { transition: background-color 0.3s ease, color 0.3s ease; }
 
-        /* ==========================================================
-           MOBİL UYUMLULUK VE HAMBURGER MENÜ DÜZELTMESİ
-        ========================================================== */
-        @media (max-width: 991.98px) {
-            .topnav { padding-left: 0.25rem; padding-right: 0.25rem; z-index: 1039; }
-            
-            /* Menü Kapalıyken (Ekranın Dışında) */
-            #layoutSidenav_nav { position: fixed; top: 0; left: 0; height: 100vh; z-index: 1038; }
-            #layoutSidenav_nav .sidenav { transform: translateX(-250px); transition: transform 0.3s ease-in-out; width: 225px; }
-            
-            /* Hamburger Butonuna Basılınca (Ekranın İçine Kayar) */
-            body.sidenav-toggled #layoutSidenav_nav .sidenav { transform: translateX(0) !important; box-shadow: 0 0.15rem 1.75rem 0 rgba(33, 40, 50, 0.15); }
-            
-            .navbar-brand { font-size: 0.9rem; padding-left: 0.25rem !important; }
-            .navbar-brand img { height: 26px !important; margin-right: 0 !important; }
-            .topnav .btn-icon:not(.profile-btn) { width: 2.2rem; height: 2.2rem; }
-        }
-        
-        @media (max-width: 575.98px) {
-            .navbar-nav .nav-item { margin-right: 0 !important; }
-            .topnav .btn-icon:not(.profile-btn) { width: 1.8rem; height: 1.8rem; padding: 0.25rem; }
-            .navbar-brand img { height: 22px !important; }
-        }
-
         /* Profil Fotoğrafının Kaybolmasını Engelleyen Kod */
         .profile-btn { width: 36px !important; height: 36px !important; padding: 0 !important; border: none !important; }
         .profile-btn img { width: 100% !important; height: 100% !important; border-radius: 50% !important; object-fit: cover !important; }
@@ -248,7 +224,7 @@
     </div>
 
     {{-- Modallar --}}
-    <div class="modal fade" id="modalDoviz" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-primary text-white py-2"><h6 class="modal-title small">Güncel Döviz Kurları</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-0"><table class="table table-sm mb-0 small text-center"><tbody id="exchange-rates-body"><tr><td class="py-3">Yükleniyor...</td></tr></tbody></table></div></div></div></div>
+    <div class="modal fade" id="modalDoviz" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-primary text-white py-2"><h6 class="modal-title small">Döviz Kurları</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><table class="table table-sm table-borderless mb-0"><tbody><tr class="border-bottom"><td><b>DOLAR (USD)</b></td><td id="dolar-rate">Yükleniyor...</td></tr><tr><td><b>EURO (EUR)</b></td><td id="euro-rate">Yükleniyor...</td></tr></tbody></table></div></div></div></div>
     <div class="modal fade" id="modalNotlar" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow"><div class="modal-header bg-warning py-2"><h6 class="modal-title small fw-bold text-dark">Kişisel Notlarım</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div id="notes-list" class="mb-3" style="max-height: 300px; overflow-y: auto;"></div><div class="input-group"><input type="text" id="new-note-input" class="form-control form-control-sm" placeholder="Notunuzu yazın..."><button class="btn btn-sm btn-success" id="add-note-btn">Ekle</button></div></div></div></div></div>
     <div class="modal fade" id="modalDestek" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-info text-white py-2"><h6 class="modal-title small">Destek Hattı</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body text-center small"><p class="mb-1 fw-bold">QDYS Qbilgi Yazılım Destek</p><p class="mb-1 text-primary fw-bold"><i class="fas fa-phone me-1"></i> 08508888888</p><p class="text-muted mb-0" style="font-size: 11px;">Hafta içi: 10:00 - 18:00</p></div></div></div></div>
 
@@ -262,10 +238,19 @@
         $(document).ready(function() {
             feather.replace();
 
-            // HAMBURGER MENÜ MOBİL & MASAÜSTÜ KONTROLÜ
+            // HAMBURGER MENÜ MOBİL & MASAÜSTÜ KONTROLÜ (SB Admin Pro standardına uygun)
             $('#sidebarToggle').on('click', function(e) {
                 e.preventDefault();
-                $('body').toggleClass('sidenav-toggled');
+                $('body').toggleClass('sb-sidenav-toggled'); // SB Admin Pro sınıfı
+            });
+
+            // Mobilde dışarı tıklandığında menüyü kapat (Overlay mantığı)
+            $(document).on('click', function (e) {
+                if ($(window).width() < 992) { // Bootstrap'in 'lg' breakpoint'i
+                    if (!$('#layoutSidenav_nav').is(e.target) && $('#layoutSidenav_nav').has(e.target).length === 0 && !$(e.target).closest('#sidebarToggle').length && $('body').hasClass('sb-sidenav-toggled')) {
+                        $('body').removeClass('sb-sidenav-toggled');
+                    }
+                }
             });
 
             $(document).on('click', '.notification-item', function(e) {
@@ -278,10 +263,15 @@
             });
 
             $('#modalDoviz').on('show.bs.modal', function () {
-                $('#exchange-rates-body').html('<tr><td class="py-3">Yükleniyor...</td></tr>');
+                $('#dolar-rate').html('Yükleniyor...');
+                $('#euro-rate').html('Yükleniyor...');
                 $.get('/admin/get-exchange-rates', function(d) {
-                    $('#exchange-rates-body').html(`<tr class="border-bottom"><td><b>DOLAR (USD)</b></td><td>${d.USD} ₺</td></tr><tr><td><b>EURO (EUR)</b></td><td>${d.EUR} ₺</td></tr>`);
-                }).fail(function() { $('#exchange-rates-body').html('<tr><td class="py-3 text-danger">Kur alınamadı.</td></tr>'); });
+                    $('#dolar-rate').html(`${d.USD} ₺`);
+                    $('#euro-rate').html(`${d.EUR} ₺`);
+                }).fail(function() { 
+                    $('#dolar-rate').html('<span class="text-danger">Hata</span>');
+                    $('#euro-rate').html('<span class="text-danger">Hata</span>');
+                });
             });
 
             function refreshNotes() {

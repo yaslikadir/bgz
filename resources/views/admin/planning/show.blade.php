@@ -1024,19 +1024,28 @@
 @push('scripts')
 <script>
     function printDocument(docType) {
-        // Body üzerindeki eski yazdırma sınıflarını temizle
         document.body.classList.remove('printing-is-emri', 'printing-olcum-plani');
-        
-        // Hangi butona basıldıysa ona uygun class'ı ekle
         document.body.classList.add('printing-' + docType);
         
-        // Yazdır
+        // Iframe içindeysek odağı iframe'e alıp yazdırıyoruz
+        window.focus();
         window.print();
         
-        // Modal vb bir sıkışma olmasın diye kısa süre sonra sınıfı temizle
         setTimeout(function() {
             document.body.classList.remove('printing-is-emri', 'printing-olcum-plani');
         }, 1000);
     }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const printParam = urlParams.get('print');
+        
+        if (printParam) {
+            // Eğer iframe içinde açıldıysa DOM'un hazır olması için ufak bir bekleme
+            setTimeout(function() {
+                printDocument(printParam);
+            }, 500); 
+        }
+    });
 </script>
 @endpush

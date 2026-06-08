@@ -144,6 +144,9 @@ class CustomerController extends Controller
         $data['created_by'] = Auth::id(); // Kaydı yapanı damgalıyoruz
         $data['is_active']  = $request->has('is_active') ? $request->is_active : true;
 
+        $data['discount_rate'] = !empty($request->discount_rate) ? floatval($request->discount_rate) : 0;
+        $data['balance']       = !empty($request->balance) ? floatval($request->balance) : 0;
+
         Customer::create($data);
 
         return redirect()->route('admin.customers.index')

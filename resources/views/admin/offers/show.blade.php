@@ -113,9 +113,9 @@
                         </div>
                     </div>
                     <div class="mb-1 row align-items-center">
-                        <label class="col-sm-4">Teklif Kapsamı:</label>
+                        <label class="col-sm-4 text-dark fw-bold">Teklif Kapsamı:</label>
                         <div class="col-sm-8">
-                            <input type="text" class="form-control form-control-sm readonly-field" value="{{ $offer->subject ?? '-' }}" readonly>
+                            <input type="text" class="form-control form-control-sm readonly-field fw-bold" value="{{ $offer->scopeType->name ?? '-' }}" readonly>
                         </div>
                     </div>
                     <div class="mb-1 row align-items-center">
@@ -163,7 +163,8 @@
                     </div>
                     <div class="mb-2">
                         <label class="small text-muted fw-bold">Müşteri Adresi:</label>
-                        <textarea class="form-control form-control-sm readonly-field" rows="2" readonly>{{ $offer->address ?? '-' }}</textarea>
+                        {{-- Akıllı Yedek: Teklifte adres boşsa, otomatik olarak Müşteri kartındaki address1 veya address bilgisini çeker --}}
+                        <textarea class="form-control form-control-sm readonly-field" rows="3" readonly>{{ !empty($offer->address) ? $offer->address : ($offer->customer->address1 ?? $offer->customer->address ?? 'Adres belirtilmemiş') }}</textarea>
                     </div>
                     <div class="mb-2">
                         <label class="small text-muted fw-bold">Açıklama / Notlar:</label>

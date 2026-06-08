@@ -580,4 +580,59 @@ class SampleManagementController extends Controller
 
         return view('admin.sample_management.print_delivery_form', compact('samples', 'offer', 'commonTemps', 'commonSeals', 'commonDates'));
     }
+
+    /**
+     * AJAX: Kabul edilmiş numunenin detaylarını günceller (Düzenle Modalı)
+     */
+    public function updateAcceptedDetails(Request $request, $id)
+    {
+        try {
+            $sample = Sample::findOrFail($id);
+
+            // Sadece kabul edilmiş numuneler düzenlenebilir
+            if ($sample->status !== 'Kabul Edildi') {
+                return response()->json(['status' => 'error', 'message' => 'Sadece kabul edilmiş numuneler düzenlenebilir.']);
+            }
+
+            // Gelen verilerle güncelleme yap
+            $sample->update([
+                'storage_location_id' => $request->storage_location_id,
+                'sampling_location'   => $request->sampling_location,
+                'packaging_type'      => $request->packaging_type,
+                'seal_number'         => $request->seal_number,
+                'environment_temp'    => $request->environment_temp,
+                'transport_method'    => $request->transport_method,
+                'is_protected'        => $request->is_protected,
+                'report_number'       => $request->report_number,
+            ]);
+
+            return response()->json(['status' => 'success', 'message' => 'Numune detayları başarıyla güncellendi.']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Güncelleme hatası: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * AJAX: Numune kabulünü iptal eder ve "Pending" durumuna geri çeker
+     */
+    public function revertAcceptance($id)
+    {
+        try {
+            $sample = Sample::findOrFail($id);
+
+            // Kabul edilmiş durumu geri alınıyor
+            $sample->update([
+                'status'              => 'Pending', // Bekliyor konumuna al
+                'storage_location_id' => null,      // Depodan çıkar
+                'accepted_at'         => null,      // Kabul tarihini sil
+                'acceptor_id'         => null,      // Kabul eden kişiyi sil
+                // İsterseniz gelişmiş seçenekleri (sıcaklık vs.) burada silebilirsiniz, 
+                // ancak yanlışlıkla geri alınanlarda verinin kaybolmaması için tutmak daha mantıklıdır.
+            ]);
+
+            return response()->json(['status' => 'success', 'message' => 'Kabul işlemi geri alındı. Numune tekrar bekleyenler listesine taşındı.']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Geri alma hatası: ' . $e->getMessage()], 500);
+        }
+    }
 }

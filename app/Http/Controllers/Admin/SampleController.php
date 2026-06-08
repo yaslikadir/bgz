@@ -51,37 +51,62 @@ class SampleController extends Controller
         return response()->json(['success' => true, 'message' => 'Numune kabul edildi']);
     }
 
+    
     /**
      * Numune Oluşturma Sayfası
      */
     public function create()
     {
+        // 1. Yeni Barkod Oluşturma Tablosu için (Barkodu hiç olmayanlar)
         $offers = Offer::where('status', 'Onaylandı')
-                        ->where('has_samples', false) 
+                        // ->where('has_samples', false) 
                         ->orderBy('created_at', 'desc')
                         ->get();
 
-        $pendingSamples = Sample::with('offer.customer')
-                                ->where('status', 'Pending') 
-                                ->orderBy('created_at', 'desc')
-                                ->get();
-
-        // Planlama Tabı İçin Personel ve Cihazlar
         $users = User::where('is_active', true)->orderBy('name')->get();
         $devices = Device::where('status', 'Aktif')->orderBy('name')->get();
-
-        // 3. Sekme: Geçmiş Tutanaklar ve Planlar
+        
         $deliveryPlans = MeasurementPlan::with(['offer.customer', 'users'])
                                         ->orderBy('created_at', 'desc')
                                         ->get();
 
-        // YENİ: İlave barkod eklenebilmesi için sistemdeki tüm parametre listesini çekiyoruz
-        $allParameters = \App\Models\ScopeParameter::where('is_active', true)->orderBy('name', 'asc')->get();
+        // ------------------------------------------------------------------
+        // YENİ NESİL GRUPLAMA MANTIĞI (Teklif Bazlı Tablolar İçin)
+        // ------------------------------------------------------------------
+        // Sistemdeki barkodu basılmış tüm teklifleri ve içindeki barkodları tek sorguda çekiyoruz
+        $allSampledOffers = Offer::with(['customer', 'samples'])
+            ->whereHas('samples')
+            ->orderBy('created_at', 'desc')
+            ->get();
 
-        return view('admin.samples.create', compact('offers', 'pendingSamples', 'users', 'devices', 'deliveryPlans', 'allParameters'));
+        // Koleksiyon (Collection) üzerinden filtreleme yaparak veritabanını ekstra yormuyoruz
+        $pendingOffers = $allSampledOffers->filter(function($offer) {
+            return $offer->samples->contains('status', 'Pending');
+        });
+
+        $acceptedOffers = $allSampledOffers->filter(function($offer) {
+            return $offer->samples->contains('status', 'Kabul Edildi');
+        });
+
+        // YENİ SEKME MANTIĞI: Analizcinin laboratuvarda teslim aldığı numuneleri barındıran teklifler
+        // (lab_accepted_at alanı boş olmayan en az 1 numunesi olan teklifler)
+        $labAcceptedOffers = $allSampledOffers->filter(function($offer) {
+            return $offer->samples->whereNotNull('lab_accepted_at')->count() > 0;
+        });
+
+        // 5. TAB: Analiz işlemi tamamlanmış barkodu barındıran teklifler
+        $completedOffers = $allSampledOffers->filter(function($offer) {
+            return $offer->samples->contains('status', 'Tamamlandı');
+        });
+
+        return view('admin.samples.create', compact(
+            'offers', 'users', 'devices', 'deliveryPlans', 
+            'allSampledOffers', 'pendingOffers', 'acceptedOffers', 'completedOffers',
+            'labAcceptedOffers' // Yeni sekme verisi blade dosyasına gönderildi
+        ));
     }
 
-    /**
+   /**
      * Teslim Formu ve Plan Kaydetme (Kriptolu Kayıt Sistemi)
      */
     public function storeDeliveryPlan(Request $request)
@@ -93,7 +118,7 @@ class SampleController extends Controller
             $count = MeasurementPlan::whereYear('created_at', $year)->count() + 1;
             $planCode = 'PLN-' . $year . '-' . str_pad($count, 4, '0', STR_PAD_LEFT);
 
-            // --- ZIRHLI KONTROL BAŞLIYOR ---
+            // Dış laboratuvar / Müşteri kontrolü (Plansız form Bypass'ı)
             $isExternal = $request->has('is_external_lab') && $request->is_external_lab == 1;
 
             $startDate = $isExternal ? now()->format('Y-m-d') : $request->start_date;
@@ -111,7 +136,8 @@ class SampleController extends Controller
                 'offer_id'    => $request->offer_id ?: null,
                 'start_date'  => $startDate,
                 'end_date'    => $endDate,
-                'status'      => 'Planlandı', // DÜZELTİLDİ: Veritabanı ENUM hatası vermesin diye standart değer bırakıldı
+                // İŞTE ÇÖZÜM BURADA: Plansız ise anında "Tamamlandı" oluyor!
+                'status'      => $isExternal ? 'Tamamlandı' : 'Planlandı', 
                 'description' => $kriptoluAciklama
             ]);
 
@@ -129,6 +155,13 @@ class SampleController extends Controller
                 if($request->devices) {
                     $plan->devices()->sync($request->devices);
                 }
+            } 
+            // Eğer plansız ise sadece teslim alan kişiyi yetkili olarak atayalım (sistem patlamaması için)
+            else {
+                 $teslimAlanUser = \App\Models\User::where('name', $teslimAlan)->first();
+                 if($teslimAlanUser) {
+                     $plan->users()->sync([$teslimAlanUser->id]);
+                 }
             }
 
             DB::commit();
@@ -136,7 +169,8 @@ class SampleController extends Controller
             return response()->json([
                 'success' => true,
                 'plan_id' => $plan->id,
-                'message' => $isExternal ? 'Dış laboratuvar tutanağı başarıyla oluşturuldu.' : 'Ölçüm Planı oluşturuldu ve tutanak kaydedildi.'
+                'is_planless' => $isExternal, // Frontend'in yönlendirme yapabilmesi için geri dönüyoruz
+                'message' => $isExternal ? 'Direkt teslim alındı. Numune Kabul ekranına yönlendiriliyorsunuz.' : 'Ölçüm Planı oluşturuldu ve tutanak kaydedildi.'
             ]);
 
         } catch (\Exception $e) {
@@ -166,6 +200,29 @@ class SampleController extends Controller
         ];
 
         return view('admin.samples.print_delivery', compact('plan', 'formData'));
+    }
+
+    /**
+     * YENİ METOD: Analizci (Laboratuvar) Teslim Formunu Yazdırma (F-16/01)
+     */
+    public function printLabReceipt($offerId)
+    {
+        $offer = Offer::with('customer')->findOrFail($offerId);
+        
+        // Sadece laboratuvarın kabul ettiği barkodları çekiyoruz
+        $samples = Sample::with(['acceptor', 'labAcceptor'])
+            ->where('offer_id', $offerId)
+            ->whereNotNull('lab_accepted_at')
+            ->get();
+
+        if($samples->isEmpty()) {
+            return back()->with('error', 'Bu teklife ait laboratuvara teslim alınmış numune bulunamadı.');
+        }
+
+        // Sizin mevcut F-16/01 formunuzu (print_delivery.blade.php) çağırıyoruz
+        // "plan" ve "formData" değişkenlerini bu rotada kullanmadığımız için null olarak gönderebiliriz, 
+        // blade tarafında zaten "isset($samples)" kontrolünüz var.
+        return view('admin.samples.print_delivery', compact('offer', 'samples')); 
     }
 
     /**
@@ -218,7 +275,7 @@ class SampleController extends Controller
     {
         try {
             $offer = null;
-            $prefix = 'NUMUNE'; // Teklif seçilmediyse kullanılacak varsayılan kod öneki
+            $prefix = '1000'; // Teklif seçilmediyse kullanılacak varsayılan kod öneki
 
             // Eğer teklif seçilmişse, onu bul ve öneki teklif no yap
             if (!empty($request->offer_id)) {
@@ -238,13 +295,14 @@ class SampleController extends Controller
             }
 
             foreach ($request->items as $item) {
-                // Her parametre için 1 tane ANA barkod kodu üret
-                $baseRandomCode = strtoupper(Str::random(4));
+                // YENİ: 0000 ile 9999 arasında tam 4 haneli rastgele bir sayı üretir
+                $baseRandomCode = sprintf('%04d', random_int(0, 9999));
                 $baseBarcode = $prefix . '-' . $baseRandomCode;
 
                 // Ana barkodun çakışmadığından emin ol
                 while(Sample::where('barcode', 'like', $baseBarcode . '%')->exists()) {
-                    $baseRandomCode = strtoupper(Str::random(4));
+                    // YENİ: Çakışma varsa yeni bir 4 haneli sayı üret
+                    $baseRandomCode = sprintf('%04d', random_int(0, 9999));
                     $baseBarcode = $prefix . '-' . $baseRandomCode;
                 }
 
@@ -341,5 +399,23 @@ class SampleController extends Controller
         }
 
         return response()->json(['results' => $formatted]);
+    }
+
+    // YENİ CİHAZ (GoDEX 4'lü Etiket) İÇİN TOPLU YAZDIRMA
+    public function printBulkV2(Request $request)
+    {
+        if (!$request->has('ids')) {
+            abort(404);
+        }
+
+        $ids = explode(',', $request->ids);
+        $samples = \App\Models\Sample::with('offer.customer')
+                         ->whereIn('id', $ids)
+                         ->get();
+
+        // 4'lü etiket olduğu için verileri 4'erli paketlere bölüyoruz
+        $chunks = $samples->chunk(4);
+
+        return view('admin.samples.print_bulk_v2', compact('chunks'));
     }
 }

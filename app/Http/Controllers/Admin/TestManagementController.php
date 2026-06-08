@@ -4,13 +4,10 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Sample;
+use App\Models\Offer;
 use App\Models\AnalysisWorkOrder;
-use App\Models\User;
-use App\Models\AnalysisMethod;
-use App\Models\ScopeParameter;
-use App\Models\Inventory;
-use App\Models\StockMovement;
 use App\Models\AnalysisResult;
+use App\Models\AnalysisMethod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -19,215 +16,214 @@ class TestManagementController extends Controller
 {
     public function index()
     {
-        $user = Auth::user();
+        // GÜNCELLEME: İlerleme durumlarını hesaplayabilmek için 'items' ve 'samples.workOrders.result' ilişkileri eklendi.
+        $offersForAnalysis = Offer::with(['customer', 'items', 'samples.workOrders.result'])
+            ->whereHas('samples', function($q) {
+                $q->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında']);
+            })->orderBy('created_at', 'desc')->get();
 
-        // 1. ANALİST İSE: Kendi üzerine atanan görevleri görür
-        if ($user->hasRole('analyst')) {
-    $myTasks = AnalysisWorkOrder::with(['sample.offer.customer', 'parameter', 'method'])
-        ->where('analyst_id', $user->id)
-        ->whereIn('status', ['Assigned', 'In_Progress'])
-        ->orderBy('target_date', 'asc')
-        ->get();
-        
-    // Malzemeleri burada çekiyoruz
-    $materials = \App\Models\Material::select('id', 'name', 'unit', 'sku')->get();
-
-    return view('admin.test_management.analyst_dashboard', compact('myTasks', 'materials'));
-}
-
-        // 2. YÖNETİCİ İSE: İş emri verilecek uygun numuneleri görür
-        $pendingSamples = Sample::with(['offer.offerItems.parameter', 'workOrders'])
-            ->whereNotNull('accepted_at') // Kabulü yapılmış olmalı
-            ->whereIn('status', ['Kabul Edildi', 'Analiz Bekliyor', 'Analiz Aşamasında']) // Statü filtresi genişletildi
-            ->where(function ($query) {
-                // Ön işlemden geçip 'Analize Hazır' olanlar VEYA hiç ön işlem gerektirmeyen (null) olanlar
-                $query->where('global_status', 'Analize Hazır')
-                      ->orWhereNull('global_status');
-            })
-            ->orderBy('accepted_at', 'asc')
+        $materials = \App\Models\Material::select('id', 'name', 'unit', 'sku')
+            ->where('is_active', true)
             ->get();
 
-        $analysts = User::role('analyst')->where('is_active', true)->get();
-        
-        return view('admin.test_management.manager_index', compact('pendingSamples', 'analysts'));
+        return view('admin.test_management.index', compact('offersForAnalysis', 'materials'));
     }
 
     /**
-     * İŞ EMRİ OLUŞTURMA VE ATAMA (Yönetici)
+     * AJAX: Modal açıldığında teklife ait numuneleri ve parametreleri getirir
      */
-    public function assign(Request $request, $sampleId)
+    public function getOfferDetails($offerId)
     {
-        $assignments = $request->input('assignments', []); 
-        $targetDate = $request->input('target_date', now()->addDays(3));
+        // GÜNCELLEME: 'items.parameter.scopeType' ilişkisi eklendi ki ekrana kırmızı kapsamı basabilsin!
+        $offer = Offer::with(['items.parameter.subParameters', 'items.parameter.scopeType'])->findOrFail($offerId);
+        
+        $samples = Sample::with(['workOrders.result', 'workOrders.analyst'])
+            ->where('offer_id', $offerId)
+            ->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında'])
+            ->get();
+
+        // Metotları linkleyebilmek için tüm metotları çekiyoruz
+        $methods = AnalysisMethod::select('id', 'code', 'name')->get();
+
+        if ($samples->isEmpty()) {
+            return response()->json(['status' => 'error', 'message' => 'İşlem yapılacak numune bulunamadı.']);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'offer' => $offer,
+            'samples' => $samples,
+            'methods' => $methods
+        ]);
+    }
+
+    /**
+     * YENİ AJAX: Tablodaki tüm doldurulmuş sonuçları TEK SEFERDE kaydeder ve Referans kıyaslamasını yapar
+     */
+    public function saveBulkResults(Request $request, $offerId)
+    {
+        $results = $request->input('results', []);
 
         try {
             DB::beginTransaction();
 
-            $sample = Sample::findOrFail($sampleId);
+            $offerHasUpdates = false;
 
-            foreach ($assignments as $paramId => $analystId) {
-                if ($analystId) {
-                    AnalysisWorkOrder::updateOrCreate(
+            // $sampleId => $parameters array'i içinde dönüyoruz
+            foreach ($results as $sampleId => $parameters) {
+                $sample = Sample::find($sampleId);
+                if (!$sample) continue;
+
+                $sampleUpdated = false;
+
+                foreach ($parameters as $paramId => $data) {
+                    // Sadece "Sonuç Değeri" girilmişse işlem yap (Boş bırakılanları beklemede bırak)
+                    if (!isset($data['value']) || trim($data['value']) === '') {
+                        continue;
+                    }
+
+                    $val = floatval(str_replace(',', '.', $data['value'])); 
+                    $param = \App\Models\ScopeParameter::find($paramId);
+                    
+                    // Referanslara Göre Uygunluk Hesaplama (Renklendirme İçin)
+                    $conformance = 'Bilgi Amaçlı';
+                    if ($param && ($param->limit_min !== null || $param->limit_max !== null)) {
+                        $min = $param->limit_min !== null ? floatval($param->limit_min) : -999999;
+                        $max = $param->limit_max !== null ? floatval($param->limit_max) : 999999;
+                        $conformance = ($val >= $min && $val <= $max) ? 'Uygun' : 'Uygun Değil';
+                    }
+
+                    // İş emrini bul veya dinamik oluştur
+                    $order = AnalysisWorkOrder::firstOrCreate(
+                        ['sample_id' => $sample->id, 'scope_parameter_id' => $paramId],
+                        ['assigned_by' => Auth::id(), 'target_date' => now()]
+                    );
+
+                    $order->update([
+                        'analyst_id' => Auth::id(),
+                        'status' => 'Completed',
+                        'completed_at' => now(),
+                    ]);
+
+                    // Sonucu kaydet
+                    AnalysisResult::updateOrCreate(
+                        ['analysis_work_order_id' => $order->id],
                         [
-                            'sample_id' => $sampleId,
-                            'scope_parameter_id' => $paramId
-                        ],
-                        [
-                            'analyst_id' => $analystId,
-                            'assigned_by' => Auth::id(),
-                            'status' => 'Assigned',
-                            'target_date' => $targetDate,
+                            'result_value'      => $data['value'],
+                            'result_unit'       => $param->unit ?? '',
+                            'uncertainty'       => $data['uncertainty'] ?? null,
+                            'applied_limit_min' => $param->limit_min ?? null,
+                            'applied_limit_max' => $param->limit_max ?? null,
+                            'conformance'       => $conformance,
+                            'raw_data'          => $data['note'] ?? null,
+                            'recorded_by'       => Auth::id(),
                         ]
                     );
+
+                    $sampleUpdated = true;
+                    $offerHasUpdates = true;
+                }
+
+                // Eğer numuneye ilk sonuçlar girildiyse statüyü "Analiz Aşamasında" yap
+                if ($sampleUpdated && $sample->global_status === 'Analize Hazır') {
+                    $sample->update(['global_status' => 'Analiz Aşamasında', 'status' => 'Analiz Aşamasında']);
                 }
             }
 
-            // Atama yapıldıktan sonra numune durumunu Analiz Aşamasında yap
-            $sample->update(['status' => 'Analiz Aşamasında']);
-
             DB::commit();
-            return back()->with('success', 'İş emirleri oluşturuldu ve personele atandı.');
+
+            if ($offerHasUpdates) {
+                return response()->json(['status' => 'success', 'message' => 'Girilen tüm sonuçlar başarıyla kaydedildi ve referans karşılaştırmaları yapıldı.']);
+            } else {
+                return response()->json(['status' => 'info', 'message' => 'Kaydedilecek yeni bir sonuç bulunamadı.']);
+            }
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Hata: ' . $e->getMessage());
+            return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
         }
     }
 
-    /**
-     * ANALİZ SONUCUNU KAYDET VE STOKTAN DÜŞ (Analist)
-     */
-    public function saveResult(Request $request, $id)
+    public function uploadOfferRawData(Request $request, $offerId)
     {
         $request->validate([
-            'result_value' => 'required',
-            'used_materials' => 'nullable|array',
-            'used_materials.*.id' => 'required_with:used_materials|exists:materials,id',
-            'used_materials.*.quantity' => 'required_with:used_materials|numeric|min:0.0001',
+            'raw_data_file' => 'required|file|mimes:pdf,xls,xlsx,csv,zip,rar,jpg,png|max:20480', 
         ]);
 
         try {
+            $offer = Offer::findOrFail($offerId);
+
+            if ($request->hasFile('raw_data_file')) {
+                $path = $request->file('raw_data_file')->store('analysis_raw_data/offers', 'public');
+                $offer->update(['raw_data_file' => $path]);
+                
+                return response()->json([
+                    'status' => 'success', 
+                    'message' => 'Ham data başarıyla yüklendi.',
+                    'file_url' => asset('storage/' . $path)
+                ]);
+            }
+            return response()->json(['status' => 'error', 'message' => 'Dosya bulunamadı.']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function completeOfferAnalysis($offerId)
+    {
+        try {
             DB::beginTransaction();
 
-            $order = AnalysisWorkOrder::with(['parameter', 'sample'])->findOrFail($id);
-            $param = $order->parameter;
+            $samples = Sample::where('offer_id', $offerId)
+                ->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında'])
+                ->get();
 
-            // 1. Uygunluk Kontrolü
-            $conformance = 'Bilgi Amaçlı';
-            $val = floatval(str_replace(',', '.', $request->result_value)); 
-            
-            if ($param->limit_min !== null || $param->limit_max !== null) {
-                $min = $param->limit_min !== null ? floatval($param->limit_min) : -999999;
-                $max = $param->limit_max !== null ? floatval($param->limit_max) : 999999;
-                $conformance = ($val >= $min && $val <= $max) ? 'Uygun' : 'Uygun Değil';
-            }
-
-            // 2. Sonucu Kaydet
-            AnalysisResult::create([
-                'analysis_work_order_id' => $order->id,
-                'result_value'      => $request->result_value,
-                'result_unit'       => $param->unit,
-                'uncertainty'       => $request->uncertainty,
-                'applied_limit_min' => $param->limit_min,
-                'applied_limit_max' => $param->limit_max,
-                'conformance'       => $conformance,
-                'raw_data'          => $request->note,
-                'recorded_by'       => Auth::id(),
-            ]);
-
-            // 3. STOKTAN DÜŞÜŞ İŞLEMİ (Dinamik Malzeme Kullanımı)
-            if ($request->has('used_materials')) {
-                foreach ($request->used_materials as $item) {
-                    $this->deductStock($item['id'], $item['quantity'], "Analiz Kullanımı: " . $order->sample->barcode);
-                }
-            }
-
-            // 4. İş Emrini Kapat
-            $order->update([
-                'status' => 'Completed',
-                'completed_at' => now(),
-                'analyst_notes' => $request->note
-            ]);
-
-            // 5. Numune Durum Kontrolü
-            $sample = $order->sample;
-            $pendingOrders = $sample->workOrders()->where('status', '!=', 'Completed')->count();
-            
-            if ($pendingOrders == 0) {
-                $sample->update(['status' => 'Raporlama Bekliyor', 'global_status' => 'Analiz Tamamlandı']);
+            foreach ($samples as $sample) {
+                $sample->update([
+                    'status' => 'Raporlama Bekliyor', 
+                    'global_status' => 'Analiz Tamamlandı'
+                ]);
             }
 
             DB::commit();
-            return back()->with('success', 'Sonuç kaydedildi ve stoklar güncellendi. Değerlendirme: ' . $conformance);
+            return response()->json(['status' => 'success', 'message' => 'Tüm analiz işlemleri tamamlandı ve Raporlama departmanına sevk edildi.']);
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Hata: ' . $e->getMessage());
+            return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
         }
     }
 
     /**
-     * ÖZEL METOT: FEFO MANTIĞI İLE STOKTAN DÜŞÜŞ
+     * AJAX: Seçilen Ana Parametrenin Alt Parametrelerini Getir
      */
-    private function deductStock($materialId, $quantity, $reason)
+    public function getSubParameters($parameterId)
     {
-        $remainingToDrop = (float) $quantity;
-        
-        // 1. Önce bu malzeme için toplam erişilebilir stoğu hesapla
-        $totalAvailableStock = Inventory::where('material_id', $materialId)->sum('quantity');
-        
-        // 2. Stok kontrolü: İstenen miktar mevcut stoktan fazlaysa işlemi durdur
-        if ($totalAvailableStock < $remainingToDrop) {
-            // Exception fırlatıyoruz. 
-            // saveResult metodundaki DB::beginTransaction() sayesinde tüm işlemler geri alınır (Rollback).
-            throw new \Exception("Eksik stok! Seçilen malzeme için yeterli stok bulunmuyor. İstenen: {$remainingToDrop}, Mevcut: {$totalAvailableStock}");
-        }
-
-        // 3. Stok yeterliyse FEFO mantığı ile düşüş yap
-        $stocks = Inventory::where('material_id', $materialId)
-            ->where('quantity', '>', 0)
-            ->orderBy('expiration_date', 'asc') 
-            ->get();
-
-        foreach ($stocks as $stock) {
-            if ($remainingToDrop <= 0) break;
-
-            $take = min($stock->quantity, $remainingToDrop);
-            $stock->decrement('quantity', $take);
-            $remainingToDrop -= $take;
-
-            StockMovement::create([
-                'material_id'  => $materialId,
-                'inventory_id' => $stock->id,
-                'type'         => 'out',
-                'quantity'     => $take,
-                'user_id'      => Auth::id(),
-                'reason'       => $reason,
-            ]);
-        }
+        $subParams = \App\Models\SubParameter::where('scope_parameter_id', $parameterId)->get();
+        return response()->json(['status' => 'success', 'data' => $subParams]);
     }
 
     /**
-     * ANALİZE BAŞLAMA (Start)
+     * AJAX: Yeni Alt Parametre Kaydet
      */
-    public function start(Request $request, $id)
+    public function storeSubParameter(Request $request)
     {
-        try {
-            $order = AnalysisWorkOrder::findOrFail($id);
+        $request->validate([
+            'scope_parameter_id' => 'required|exists:scope_parameters,id',
+            'name' => 'required|string|max:255'
+        ]);
 
-            if ($order->status !== 'Assigned') {
-                return back()->with('error', 'Bu analiz zaten başlatılmış veya işlem görmüş.');
-            }
+        $sub = \App\Models\SubParameter::create($request->all());
 
-            $order->update([
-                'status' => 'In_Progress',
-                'started_at' => now()
-            ]);
+        return response()->json(['status' => 'success', 'message' => 'Alt parametre eklendi.', 'data' => $sub]);
+    }
 
-            return back()->with('success', 'Analiz süreci başlatıldı. Başarılar! 🧪');
-
-        } catch (\Exception $e) {
-            return back()->with('error', 'Hata: ' . $e->getMessage());
-        }
+    /**
+     * AJAX: Alt Parametre Sil
+     */
+    public function destroySubParameter($id)
+    {
+        \App\Models\SubParameter::destroy($id);
+        return response()->json(['status' => 'success', 'message' => 'Alt parametre silindi.']);
     }
 }

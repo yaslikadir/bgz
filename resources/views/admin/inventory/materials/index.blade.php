@@ -186,6 +186,7 @@
                                 <th>Talep Edilen Özellikler</th>
                             @else
                                 <th>Lot No</th>
+                                <th>Raf No</th>
                                 <th>SKT (Miad)</th>
                                 <th>Mevcut Stok</th>
                                 <th>Birim</th>
@@ -226,6 +227,7 @@
                             @else
                                 {{-- MALZEME/KİMYASAL İSE KALAN SÜTUNLAR --}}
                                 <td class="fw-bold text-secondary">{{ $material->lot_no ?? '-' }}</td>
+                                <td class="text-dark fw-bold">{{ $material->shelf_no ?? '-' }}</td>
                                 <td>
                                     @if($material->expiry_date)
                                         <span class="{{ \Carbon\Carbon::parse($material->expiry_date)->isPast() ? 'text-danger fw-bold' : 'text-dark' }}">
@@ -272,7 +274,7 @@
                         @empty
                         <tr>
                             {{-- Sütun sayısına göre dinamik colspan ayarı --}}
-                            <td colspan="{{ $isService ? '6' : '11' }}" class="text-center py-5 text-muted">
+                            <td colspan="{{ $isService ? '6' : '12' }}" class="text-center py-5 text-muted">
                                 <i class="fas fa-inbox fa-3x mb-3 opacity-25"></i>
                                 <p>Aradığınız kritere uygun kayıt bulunamadı.</p>
                             </td>

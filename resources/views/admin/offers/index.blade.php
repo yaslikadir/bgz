@@ -148,6 +148,7 @@
                             <th>Kontak Adı</th>
                             <th>Teklif Tarihi</th>
                             <th>Geçerlilik Tarihi</th>
+                            <th>Açıklama</th>
                             <th>Toplam Tutar</th>
                             <th width="50">PB</th>
                             <th>Teklif Durumu</th>
@@ -169,6 +170,7 @@
                             <td>{{ $offer->contact->name ?? '-' }}</td>
                             <td>{{ \Carbon\Carbon::parse($offer->offer_date)->format('d.m.Y') }}</td>
                             <td>{{ $offer->valid_until ? \Carbon\Carbon::parse($offer->valid_until)->format('d.m.Y') : '-' }}</td>
+                            <td title="{{ $offer->description }}">{{ \Illuminate\Support\Str::limit($offer->description, 30) ?: '-' }}</td>
                             <td class="text-end fw-bold">{{ number_format($offer->grand_total, 2, ',', '.') }}</td>
                             <td class="text-center fw-bold">{{ $offer->currency ?? 'TL' }}</td>
                             <td class="text-center">
@@ -210,12 +212,13 @@
                         @endforelse
                     </tbody>
                     <tfoot class="bg-light fw-bold">
-                        <tr>
-                            <td colspan="8" class="text-end pe-3">TOPLAM:</td>
-                            <td class="text-end pe-3 text-primary">{{ number_format($offers->sum('grand_total'), 2, ',', '.') }}</td>
-                            <td colspan="5"></td>
-                        </tr>
-                    </tfoot>
+    <tr>
+        <td colspan="9" class="text-end pe-3">TOPLAM:</td>
+        <!-- id="filteredTotal" eklendi, içindeki PHP kodu kaldırıldı (JS dolduracak) -->
+        <td class="text-end pe-3 text-primary" id="filteredTotal">0,00</td>
+        <td colspan="5"></td>
+    </tr>
+</tfoot>
                 </table>
             </div>
         </div>
@@ -322,14 +325,17 @@
             </div>
             <div class="modal-body">
                 <div class="row g-2">
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="2" checked id="col2"><label class="form-check-label" for="col2">Teklif No</label></div></div>
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="4" checked id="col4"><label class="form-check-label" for="col4">Müşteri Adı</label></div></div>
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="5" checked id="col5"><label class="form-check-label" for="col5">Kontak Adı</label></div></div>
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="6" checked id="col6"><label class="form-check-label" for="col6">Teklif Tarihi</label></div></div>
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="7" checked id="col7"><label class="form-check-label" for="col7">Geçerlilik Tarihi</label></div></div>
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="8" checked id="col8"><label class="form-check-label" for="col8">Toplam Tutar</label></div></div>
-                    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="11" checked id="col11"><label class="form-check-label" for="col11">Gerç. İhtimali</label></div></div>
-                </div>
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="2" checked id="col2"><label class="form-check-label" for="col2">Teklif No</label></div></div>
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="4" checked id="col4"><label class="form-check-label" for="col4">Müşteri Adı</label></div></div>
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="5" checked id="col5"><label class="form-check-label" for="col5">Kontak Adı</label></div></div>
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="6" checked id="col6"><label class="form-check-label" for="col6">Teklif Tarihi</label></div></div>
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="7" checked id="col7"><label class="form-check-label" for="col7">Geçerlilik Tarihi</label></div></div>
+    
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="8" checked id="col8"><label class="form-check-label" for="col8">Açıklama</label></div></div>
+    
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="9" checked id="col9"><label class="form-check-label" for="col9">Toplam Tutar</label></div></div>
+    <div class="col-md-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="12" checked id="col12"><label class="form-check-label" for="col12">Gerç. İhtimali</label></div></div>
+</div>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Kapat</button>
@@ -458,12 +464,42 @@ $(document).ready(function() {
             }
         ],
         columnDefs: [
-            { orderable: false, targets: [0, 13] }
-        ]
+        { orderable: false, targets: [0, 14] }
+    ],
+    // YENİ EKLENEN KISIM: Tablo her çizildiğinde/filtrelendiğinde toplamı hesaplar
+    drawCallback: function () {
+        let api = this.api();
+
+        // 1.234,56 TL gibi string formatındaki parayı matematiksel işleme uygun hale getiren fonksiyon
+        let parseCurrency = function(val) {
+            if (!val) return 0;
+            if (typeof val === 'number') return val;
+            // Noktaları (binlik ayracı) sil, Virgülü (ondalık ayracı) noktaya çevir
+            return parseFloat(val.toString().replace(/\./g, '').replace(',', '.')) || 0;
+        };
+
+        // 9 Numaralı Sütun (Toplam Tutar) verilerinden "sadece filtrelenenleri" al ve topla
+        let total = api
+            .column(9, { search: 'applied' }) 
+            .data()
+            .reduce(function (a, b) {
+                return parseCurrency(a) + parseCurrency(b);
+            }, 0);
+
+        // Çıkan sonucu tekrar TR para birimi formatına (1.234,56) çevir
+        let formattedTotal = new Intl.NumberFormat('tr-TR', { 
+            minimumFractionDigits: 2, 
+            maximumFractionDigits: 2 
+        }).format(total);
+
+        // Hesaplanıp formatlanan tutarı footer'daki ID'ye yazdır
+        $('#filteredTotal').text(formattedTotal);
+    }
+    // EKLEME BİTİŞİ
     });
 
     // VARSAYILAN AÇILIŞ FİLTRESİ (SADECE AÇIK/BEKLEYEN TEKLİFLER)
-    table.column(10).search('Açık').draw();
+    table.column(11).search('Açık').draw();
 
     // Checkbox Tümünü Seç
     $('#checkAllOffers').on('change', function() {
@@ -473,10 +509,10 @@ $(document).ready(function() {
     // Filtreleme İşlemleri
     $('#listeTuru').on('change', function() {
         const value = $(this).val();
-        if (value === 'tum') table.column(10).search('').draw();
-        else if (value === 'aktif') table.column(10).search('Açık').draw();
-        else if (value === 'onaylanan') table.column(10).search('Onaylandı').draw();
-        else if (value === 'iptal') table.column(10).search('İptal').draw();
+        if (value === 'tum') table.column(11).search('').draw(); // 10 yerine 11
+        else if (value === 'aktif') table.column(11).search('Açık').draw(); // 10 yerine 11
+        else if (value === 'onaylanan') table.column(11).search('Onaylandı').draw(); // 10 yerine 11
+        else if (value === 'iptal') table.column(11).search('İptal').draw(); // 10 yerine 11
     });
 
     $('#tumListe').on('change', function() {

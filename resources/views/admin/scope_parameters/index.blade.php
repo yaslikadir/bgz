@@ -300,15 +300,8 @@
 
 @section('content')
 @php
-    $canAccess = auth()->user()->hasRole('admin') || auth()->user()->hasPermissionToAccessModule('parameters');
-    // HATA ÇÖZÜMÜ BURASI: $isAdmin değişkenini tanımladık
-    $isAdmin = auth()->user()->hasRole('admin');
+    $isAdmin = auth()->user()->hasRole('admin'); 
 @endphp
-
-@if(!$canAccess)
-    <div class="alert alert-danger">Bu sayfaya erişim yetkiniz bulunmamaktadır.</div>
-    @php exit; @endphp
-@endif
 
 <div class="container-fluid px-4 mt-4">
     
@@ -322,7 +315,7 @@
     {{-- ÜST SEÇİM ALANI --}}
     <div class="scope-selector-card mb-4 p-4 shadow-sm">
         <div class="row align-items-center">
-            <div class="col-lg-5 col-md-6">
+            <div class="col-lg-5 col-md-5">
                 <label class="form-label fw-bold text-primary mb-2">
                     <i class="fas fa-layer-group me-2"></i>Kapsam Tipi Seçiniz
                 </label>
@@ -333,12 +326,24 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-lg-7 col-md-6 text-md-end mt-3 mt-md-0">
-                <a href="{{ route('admin.scope-parameters.report.all') }}" class="btn btn-danger shadow-sm me-2" target="_blank">
-                    <i class="fas fa-file-pdf me-1"></i> Tüm Kapsam Raporu
+            
+            <div class="col-lg-7 col-md-7 text-md-end mt-3 mt-md-0 d-flex justify-content-md-end align-items-end gap-2 flex-wrap">
+                
+                {{-- YENİ EKLENEN ARAMA KUTUSU (Başlangıçta Gizli) --}}
+                <div id="searchContainer" style="display: none; min-width: 250px;" class="me-auto me-md-2">
+                    <div class="input-group">
+                        <span class="input-group-text bg-white border-primary text-primary">
+                            <i class="fas fa-search"></i>
+                        </span>
+                        <input type="text" id="paramSearch" class="form-control border-primary shadow-none" placeholder="Tabloda parametre ara...">
+                    </div>
+                </div>
+
+                <a href="{{ route('admin.scope-parameters.report.all') }}" class="btn btn-danger shadow-sm" target="_blank">
+                    <i class="fas fa-file-pdf me-1"></i> Tüm Kapsam Rapor
                 </a>
                 <button class="btn btn-outline-secondary" onclick="location.reload()">
-                    <i class="fas fa-sync me-1"></i> Sayfayı Yenile
+                    <i class="fas fa-sync me-1"></i> Yenile
                 </button>
             </div>
         </div>
@@ -562,7 +567,13 @@
         // KAPSAM SEÇİMİ
         $('#scopeSelector').on('change', function() {
             const id = $(this).val();
-            if (!id) { $('#mainContent').hide(); return; }
+            if (!id) { 
+                $('#mainContent').hide(); 
+                $('#searchContainer').fadeOut(); // YENİ EKLENEN
+                return; 
+            }
+            $('#searchContainer').fadeIn();
+            $('#paramSearch').val('');
             $('#btnScopeReport').hide();
             $('#btnScopeReport').attr('href', '/admin/scope-parameters/report/' + id).show();
             $('#hiddenTypeId').val(id);
@@ -612,8 +623,12 @@
 
             parameters.forEach((p, index) => {
                 let priceAttr = isAdmin ? '' : 'readonly disabled';
+                
+                // YENİ EKLENEN: Arama için satırdaki tüm önemli verileri tek bir metinde topluyoruz
+                let searchableText = `${p.name || ''} ${p.scope_category || ''} ${p.analysis_methods || ''} ${p.analysis_techniques || ''} ${p.standard_ref || ''}`.toLowerCase();
 
-                rows += `<tr data-id="${p.id}">
+                // YENİ EKLENEN: data-search="${searchableText}" kısmı tr etiketine eklendi
+                rows += `<tr data-id="${p.id}" data-search="${searchableText}">
                     <td class="text-center">
                         ${isAdmin ? `<input type="checkbox" class="param-check form-check-input" value="${p.id}">` : `<span class="text-muted small">${index + 1}</span>`}
                     </td>
@@ -966,6 +981,34 @@
         $(document).on('change', '#checkAll', function() { 
             $('.param-check').prop('checked', $(this).prop('checked')); 
         });
+
+        // YENİ VE OPTİMİZE ARAMA MOTORU
+        let searchTimeout = null;
+
+        $('#paramSearch').on('keyup', function() {
+            clearTimeout(searchTimeout); // Kullanıcı yazmaya devam ediyorsa eski aramayı iptal et
+            
+            let searchTerm = $(this).val().toLowerCase();
+            
+            // Kullanıcı tuşa basmayı bıraktıktan 300ms sonra aramayı başlat
+            searchTimeout = setTimeout(function() {
+                
+                $('#paramsTable tbody tr').each(function() {
+                    let row = $(this);
+                    
+                    // Inputların içine girmek yerine, satıra gizlediğimiz veriyi (data-search) okuyacağız
+                    let rowData = row.attr('data-search'); 
+                    
+                    if(rowData && rowData.indexOf(searchTerm) > -1) {
+                        row.show();
+                    } else {
+                        row.hide();
+                    }
+                });
+                
+            }, 300); // 300 milisaniye sihirli rakamdır, kasılmayı bitirir.
+        });
+        
     });
 </script>
 @endpush

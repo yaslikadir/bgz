@@ -15,5 +15,7 @@ class Role extends SpatieRole
     protected $casts = [
         'menu_permissions' => 'array',
     ];
+
+    
     
 }

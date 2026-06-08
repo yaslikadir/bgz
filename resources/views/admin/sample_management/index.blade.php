@@ -19,6 +19,7 @@
         /* Daha Fazlası Paneli Stili */
         #advancedOptionsPanel { border-top: 2px dashed #ffc107; background-color: #fffdf5; }
         .adv-label { font-size: 0.75rem; font-weight: 600; color: #555; margin-bottom: 2px; }
+        .modal-barcode-search:focus { box-shadow: none; border-color: #ced4da; }
     </style>
 @endpush
 
@@ -111,7 +112,6 @@
                             <input type="datetime-local" class="form-control border-warning shadow-none" id="masterDate">
                         </div>
                         
-                        {{-- GÖRKEMLİ YENİLİK: DAHA FAZLASI BUTONU --}}
                         <button class="btn btn-sm btn-outline-dark fw-bold shadow-sm ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#advancedOptionsPanel" aria-expanded="false">
                             <i class="fas fa-cogs me-1"></i> Gelişmiş Seçenekler  <i class="fas fa-chevron-down ms-1"></i>
                         </button>
@@ -121,10 +121,8 @@
                     <div class="collapse p-4 shadow-inner" id="advancedOptionsPanel">
                         <h6 class="fw-bold text-dark mb-3 border-bottom pb-2">
                             <i class="fas fa-info-circle me-1 text-warning"></i> Gelişmiş Numune Saha Detayları 
-                            <small class="text-muted fw-normal fst-italic"></small>
                         </h6>
                         <div class="row g-3">
-                            {{-- PDF İÇİN KRİTİK İKİ ALAN --}}
                             <div class="col-md-3">
                                 <label class="adv-label text-primary">Alındığı Yer</label>
                                 <input type="text" id="adv_location" class="form-control form-control-sm border-primary" placeholder="Örn: X Tesis Çıkışı">
@@ -137,7 +135,6 @@
                                 </select>
                             </div>
                             
-                            {{-- DİĞER DETAYLAR --}}
                             <div class="col-md-2"><label class="adv-label">Koordinat (X)</label><input type="text" id="adv_coord_x" class="form-control form-control-sm"></div>
                             <div class="col-md-2"><label class="adv-label">Koordinat (Y)</label><input type="text" id="adv_coord_y" class="form-control form-control-sm"></div>
                             <div class="col-md-3"><label class="adv-label">Alış Başlangıç</label><input type="datetime-local" id="adv_start_date" class="form-control form-control-sm"></div>
@@ -205,12 +202,11 @@
                     </div>
                 </div>
 
-                {{-- 2. SEKME: GEÇMİŞ LİSTE --}}
+                {{-- 2. SEKME: GEÇMİŞ LİSTE (TEKLİF BAZLI) --}}
                 <div class="tab-pane fade" id="historyPane" role="tabpanel">
                     <div class="p-3 d-flex justify-content-between align-items-center bg-light border-bottom flex-wrap gap-2">
-                        <h6 class="m-0 font-weight-bold text-success"><i class="fas fa-check-circle me-1"></i> Son Kabul Edilen Numuneler</h6>
+                        <h6 class="m-0 font-weight-bold text-success"><i class="fas fa-check-circle me-1"></i> Son Kabul Edilen Numuneler (Teklif Bazlı)</h6>
                         
-                        {{-- FİLTRELEME VE YENİLEME ALANI --}}
                         <div class="d-flex align-items-center gap-2">
                             <div class="input-group input-group-sm" style="width: 280px;">
                                 <span class="input-group-text bg-white"><i class="fas fa-filter text-muted"></i></span>
@@ -227,7 +223,6 @@
                                 </select>
                             </div>
                             
-                            {{-- YENİ EKLENEN YAZDIR BUTONU (Başlangıçta gizli) --}}
                             <button id="btnPrintHistory" class="btn btn-sm btn-dark fw-bold shadow-sm" style="display:none;" title="Numune İletim Formu Yazdır">
                                 <i class="fas fa-print me-1"></i> Formu Yazdır
                             </button>
@@ -240,66 +235,36 @@
                             <table class="table table-bordered table-hover table-striped" id="acceptedSamplesTable" style="font-size: 0.85rem; width: 100%;">
                                 <thead class="table-dark">
                                     <tr>
-                                        <th>Barkod</th>
                                         <th>Teklif No</th>
-                                        <th width="200">Parametre / Metot</th>
-                                        <th>Açıklama / İçerik</th>
-                                        <th>Depo Yeri</th>
-                                        <th>Kabul Tarihi</th>
-                                        <th width="70" class="text-center">İşlem</th>
+                                        <th>Müşteri Bilgisi</th>
+                                        <th class="text-center">Kabul Edilen Numune</th>
+                                        <th class="text-center">Son Kabul Tarihi</th>
+                                        <th width="150" class="text-center">İşlem</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach($recentSamples as $s)
-                                   @php
-                                        $matchedMethods = [];
-                                        $paramNames = [];
-                                        $allOfferMethods = []; // Eski kayıtları kurtarmak için teklifteki tüm metotları yedekte tutuyoruz
-
-                                        if ($s->offer && $s->offer->items) {
-                                            foreach ($s->offer->items as $oItem) {
-                                                if ($oItem->parameter) {
-                                                    $pName = $oItem->parameter->name ?? '';
-                                                    $pMethod = $oItem->parameter->analysis_methods ?? '';
-                                                    
-                                                    // Teklifte bulunan tüm metotları havuza at
-                                                    if ($pMethod && !in_array($pMethod, $allOfferMethods)) {
-                                                        $allOfferMethods[] = $pMethod;
-                                                    }
-
-                                                    // Eşleşme kontrolü
-                                                    if ($s->analysis_summary && (mb_stripos($s->analysis_summary, $pName) !== false || mb_stripos($pName, $s->analysis_summary) !== false)) {
-                                                        if ($pMethod && !in_array($pMethod, $matchedMethods)) $matchedMethods[] = $pMethod;
-                                                        if ($pName && !in_array($pName, $paramNames)) $paramNames[] = $pName;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        
-                                        // DÜZELTME: Eğer isim ezildiği için eşleşme bulunamadıysa, "Metot Yok" yazmak yerine teklifteki metotları göster
-                                        if (count($matchedMethods) == 0 && count($allOfferMethods) > 0) {
-                                            $matchedMethods = $allOfferMethods;
-                                        }
-
-                                        $methodText = count($matchedMethods) > 0 ? implode(', ', $matchedMethods) : 'Metot Yok';
-                                        $paramText = count($paramNames) > 0 ? implode(', ', $paramNames) : ($s->analysis_summary ?: 'Parametre Belirtilmedi');
+                                    @php
+                                        $groupedRecent = $recentSamples->groupBy('offer_id');
                                     @endphp
+                                    @foreach($groupedRecent as $offerId => $samples)
+                                        @php
+                                            $firstSample = $samples->first();
+                                            $offer = $firstSample->offer;
+                                            $customerName = $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmeyen Müşteri';
+                                            $lastAccepted = $samples->max('accepted_at');
+                                        @endphp
                                     <tr>
-                                        <td class="font-monospace fw-bold text-primary">{{ $s->barcode }}</td>
-                                        <td class="fw-bold text-secondary">{{ $s->offer->offer_no ?? '-' }}</td>
-                                        <td>
-                                            <div class="fw-bold text-dark">{{ $paramText }}</div>
-                                            <div class="small text-muted mt-1"><i class="fas fa-microscope me-1"></i>{{ $methodText }}</div>
+                                        <td class="fw-bold text-primary fs-5 align-middle">{{ $offer->offer_no ?? '-' }}</td>
+                                        <td class="fw-bold text-danger align-middle"><i class="fas fa-building me-1"></i> {{ $customerName }}</td>
+                                        <td class="text-center align-middle">
+                                            <span class="badge bg-dark fs-6">{{ $samples->count() }} Numune</span>
                                         </td>
-                                        <td class="text-muted">{{ Str::limit($s->description, 60) ?: '-' }}</td>
-                                        <td>
-                                            <span class="badge bg-secondary px-2 py-1">{{ $s->storageLocation->code ?? '' }}</span>
-                                            <small class="ms-1 text-muted">{{ $s->storageLocation->name ?? '-' }}</small>
+                                        <td class="text-center text-muted align-middle">
+                                            {{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('d.m.Y H:i') : '-' }}
                                         </td>
-                                        <td class="text-muted">{{ $s->accepted_at ? \Carbon\Carbon::parse($s->accepted_at)->format('d.m.Y H:i') : '-' }}</td>
-                                        <td class="text-center">
-                                            <button type="button" class="btn btn-sm btn-info text-white btn-view-details" data-id="{{ $s->id }}">
-                                                <i class="fas fa-eye"></i>
+                                        <td class="text-center align-middle">
+                                            <button type="button" class="btn btn-sm btn-dark w-100 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#offerHistoryModal{{ $offerId }}">
+                                                <i class="fas fa-list me-1"></i> DETAY GÖR
                                             </button>
                                         </td>
                                     </tr>
@@ -315,7 +280,111 @@
     </div>
 </div>
 
-{{-- GEÇMİŞ KABULLER DETAY MODALI --}}
+{{-- GEÇMİŞ KABULLER: TEKLİF BAZLI NUMUNELER MODALLARI (DÖNGÜ İLE OLUŞTURULUYOR) --}}
+@foreach($groupedRecent as $offerId => $samples)
+<div class="modal fade" id="offerHistoryModal{{ $offerId }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-dark text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="fas fa-history me-2"></i> Kabul Detayları - Teklif: <span class="text-warning">{{ $samples->first()->offer->offer_no ?? '-' }}</span></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body bg-light p-4">
+                
+                {{-- YENİ EKLENEN ARAMA KUTUSU --}}
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="m-0 fw-bold text-muted"><i class="fas fa-vials me-1"></i> Numune Listesi</h6>
+                    <div class="input-group input-group-sm shadow-sm" style="width: 250px;">
+                        <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
+                        <input type="text" class="form-control border-start-0 modal-barcode-search shadow-none" data-target="historyTable{{ $offerId }}" placeholder="Barkod Ara...">
+                    </div>
+                </div>
+
+                <div class="table-responsive border rounded bg-white">
+                    <table class="table table-hover table-sm align-middle mb-0" id="historyTable{{ $offerId }}">
+                        <thead class="table-light">
+                            <tr>
+                                <th width="150">Barkod</th>
+                                <th width="280">Parametre / Metot</th>
+                                <th>Açıklama / İçerik</th>
+                                <th width="120">Depo Yeri</th>
+                                <th width="130">Kabul Tarihi</th>
+                                <th width="100" class="text-center">İşlem</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($samples as $s)
+                                @php
+                                    $matchedMethods = [];
+                                    $paramNames = [];
+                                    $allOfferMethods = [];
+
+                                    if ($s->offer && $s->offer->items) {
+                                        foreach ($s->offer->items as $oItem) {
+                                            if ($oItem->parameter) {
+                                                $pName = $oItem->parameter->name ?? '';
+                                                $pMethod = $oItem->parameter->analysis_methods ?? '';
+                                                
+                                                if ($pMethod && !in_array($pMethod, $allOfferMethods)) {
+                                                    $allOfferMethods[] = $pMethod;
+                                                }
+
+                                                if ($s->analysis_summary && (mb_stripos($s->analysis_summary, $pName) !== false || mb_stripos($pName, $s->analysis_summary) !== false)) {
+                                                    if ($pMethod && !in_array($pMethod, $matchedMethods)) $matchedMethods[] = $pMethod;
+                                                    if ($pName && !in_array($pName, $paramNames)) $paramNames[] = $pName;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    
+                                    if (count($matchedMethods) == 0 && count($allOfferMethods) > 0) {
+                                        $matchedMethods = $allOfferMethods;
+                                    }
+
+                                    $methodText = count($matchedMethods) > 0 ? implode(', ', $matchedMethods) : 'Metot Yok';
+                                    $paramText = count($paramNames) > 0 ? implode(', ', $paramNames) : ($s->analysis_summary ?: 'Parametre Belirtilmedi');
+                                @endphp
+                                <tr>
+                                    <td class="font-monospace fw-bold text-primary">{{ $s->barcode }}</td>
+                                    <td>
+                                        {{-- YENİ EKLENEN Str::limit ve title ÖZELLİĞİ --}}
+                                        <div class="fw-bold text-dark" title="{{ $paramText }}">{{ \Illuminate\Support\Str::limit($paramText, 40) }}</div>
+                                        <div class="small text-muted mt-1" title="{{ $methodText }}"><i class="fas fa-microscope me-1"></i>{{ \Illuminate\Support\Str::limit($methodText, 50) }}</div>
+                                    </td>
+                                    <td class="text-muted">{{ Str::limit($s->description, 60) ?: '-' }}</td>
+                                    <td>
+                                        <span class="badge bg-secondary px-2 py-1">{{ $s->storageLocation->code ?? '' }}</span>
+                                        <div class="small ms-1 text-muted">{{ $s->storageLocation->name ?? '-' }}</div>
+                                    </td>
+                                    <td class="text-muted small">{{ $s->accepted_at ? \Carbon\Carbon::parse($s->accepted_at)->format('d.m.Y H:i') : '-' }}</td>
+                                    <td class="text-center">
+                                        <div class="btn-group btn-group-sm shadow-sm">
+                                            <button type="button" class="btn btn-info text-white btn-view-details" data-id="{{ $s->id }}" title="Görüntüle">
+                                                <i class="fas fa-eye"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-warning btn-edit-details" data-id="{{ $s->id }}" title="Detayları Düzenle">
+                                                <i class="fas fa-edit"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-danger btn-revert-acceptance" data-id="{{ $s->id }}" title="Kabulü Geri Al (İptal)">
+                                                <i class="fas fa-undo-alt"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer bg-light py-2">
+                <button type="button" class="btn btn-secondary fw-bold px-4" data-bs-dismiss="modal">KAPAT</button>
+            </div>
+        </div>
+    </div>
+</div>
+@endforeach
+
+{{-- GEÇMİŞ KABULLER DETAY MODALI (GÖZ İKONU) --}}
 <div class="modal fade" id="sampleDetailsModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
@@ -329,6 +398,73 @@
             <div class="modal-footer py-1">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Kapat</button>
             </div>
+        </div>
+    </div>
+</div>
+
+{{-- NUMUNE DÜZENLEME MODALI (KALEM İKONU) --}}
+<div class="modal fade" id="sampleEditModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+            <form id="editSampleForm">
+                @csrf
+                <input type="hidden" id="edit_sample_id" name="sample_id">
+                <div class="modal-header bg-warning text-dark py-3">
+                    <h6 class="modal-title fw-bold"><i class="fas fa-edit me-1"></i> Numune Detaylarını Düzenle - <span id="editModalBarcode" class="text-primary font-monospace"></span></h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body bg-light">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Depolama Alanı</label>
+                            <select class="form-select form-select-sm" name="storage_location_id" id="edit_storage_location_id">
+                                @foreach($locations as $loc)
+                                    <option value="{{ $loc->id }}">{{ $loc->name }} ({{ $loc->code }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Alındığı Yer</label>
+                            <input type="text" class="form-control form-control-sm" name="sampling_location" id="edit_sampling_location">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Ambalaj Tipi</label>
+                            <input type="text" class="form-control form-control-sm" name="packaging_type" id="edit_packaging_type">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Mühür No</label>
+                            <input type="text" class="form-control form-control-sm" name="seal_number" id="edit_seal_number">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Ortam Sıcaklığı (°C)</label>
+                            <input type="text" class="form-control form-control-sm" name="environment_temp" id="edit_environment_temp">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Nasıl Taşındı</label>
+                            <select class="form-select form-select-sm" name="transport_method" id="edit_transport_method">
+                                <option value="Uygun">Uygun</option>
+                                <option value="Uygun Değil">Uygun Değil</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Korumalı Mı?</label>
+                            <select class="form-select form-select-sm" name="is_protected" id="edit_is_protected">
+                                <option value="">Seçiniz</option>
+                                <option value="Evet">Evet</option>
+                                <option value="Hayır">Hayır</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Tutanak No</label>
+                            <input type="text" class="form-control form-control-sm" name="report_number" id="edit_report_number">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-white py-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-warning btn-sm fw-bold"><i class="fas fa-save me-1"></i> Değişiklikleri Kaydet</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -362,12 +498,10 @@ $(document).ready(function() {
 
     $('#historyFilter').select2({ theme: 'bootstrap-5', dropdownParent: $('#historyPane') });
     
-    // YENİ YAZDIRMA BUTONU KONTROLÜ BURAYA TAŞINDI
     $('#historyFilter').on('change', function() {
         let val = $(this).val();
-        historyTable.column(1).search(val ? '^' + $.fn.dataTable.util.escapeRegex(val) + '$' : '', true, false).draw();
+        historyTable.column(0).search(val ? '^' + $.fn.dataTable.util.escapeRegex(val) + '$' : '', true, false).draw();
         
-        // Teklif seçiliyse yazdır butonunu göster, boşsa gizle
         if (val) {
             $('#btnPrintHistory').fadeIn();
         } else {
@@ -375,7 +509,6 @@ $(document).ready(function() {
         }
     });
 
-    // YAZDIR BUTONUNA TIKLAMA OLAYI BURAYA TAŞINDI
     $('#btnPrintHistory').on('click', function() {
         let offerNo = $('#historyFilter').val();
         if (offerNo) {
@@ -441,7 +574,6 @@ $(document).ready(function() {
                                     let pMethod = oItem.parameter.analysis_methods || '';
                                     let pStorage = oItem.parameter.storage_conditions || '';
 
-                                    // JS Tarafı Harf Duyarlılığı Güncellemesi
                                     if (paramName.toLowerCase().includes(pName.toLowerCase()) || pName.toLowerCase().includes(paramName.toLowerCase())) {
                                         if (pMethod && !matchedMethods.includes(pMethod)) matchedMethods.push(pMethod);
                                         if (pStorage && !storageConditions.includes(pStorage)) storageConditions.push(pStorage);
@@ -555,7 +687,6 @@ $(document).ready(function() {
         $('.sample-checkbox').prop('checked', isChecked).trigger('change');
     });
 
-    // BARKOD "BUL" BUTONU
     $('#btnFetchBarcode').on('click', function() {
         try { document.getElementById('pending-tab').click(); } catch(e) {}
 
@@ -597,7 +728,6 @@ $(document).ready(function() {
         }
     });
 
-    // 4. İÇERİKLERİ VE GELİŞMİŞ SEÇENEKLERİ (ADVANCED) TOPLU KAYDETME
     $('#btnAcceptMultiple').on('click', function(e) {
         e.preventDefault();
 
@@ -623,7 +753,6 @@ $(document).ready(function() {
             return;
         }
 
-        // DAHA FAZLASI KISMINDAKİ VERİLERİ (ADVANCED OPTIONS) TOPLUYORUZ
         let advancedData = {
             sampling_location: $('#adv_location').val(),
             coordinate_x: $('#adv_coord_x').val(),
@@ -671,8 +800,19 @@ $(document).ready(function() {
         });
     });
 
-    // 5. GEÇMİŞ KABULLER: GÖZ (DETAY) İKONUNA TIKLAYINCA MODAL AÇ
-    $('.btn-view-details').on('click', function() {
+    // YENİ EKLENEN: MODAL İÇİ BARKOD ARAMA MOTORU
+    $(document).on('keyup', '.modal-barcode-search', function() {
+        let targetId = $(this).data('target');
+        let value = $(this).val().toLowerCase();
+        
+        $('#' + targetId + ' tbody tr').filter(function() {
+            // Sadece tablonun ilk hücresindeki (Barkod) sütununu arar
+            let barcodeText = $(this).find('td:first').text().toLowerCase();
+            $(this).toggle(barcodeText.indexOf(value) > -1);
+        });
+    });
+
+    $(document).on('click', '.btn-view-details', function() {
         let id = $(this).data('id');
         let modal = new bootstrap.Modal(document.getElementById('sampleDetailsModal'));
         $('#modalBodyContent').html('<div class="text-center py-4"><i class="fas fa-spinner fa-spin fa-2x text-primary"></i><br>Detaylar Çekiliyor...</div>');
@@ -709,6 +849,95 @@ $(document).ready(function() {
                 $('#modalBodyContent').html(`<div class="alert alert-danger fw-bold"><i class="fas fa-exclamation-triangle me-2"></i>${errorMsg}</div>`);
             }
         });
+    });
+
+    $(document).on('click', '.btn-edit-details', function() {
+        let id = $(this).data('id');
+        
+        $.ajax({
+            url: "/admin/sample-management/get-details/" + id,
+            type: "GET",
+            success: function(res) {
+                if(res.status === 'success') {
+                    let d = res.data;
+                    $('#edit_sample_id').val(d.id);
+                    $('#editModalBarcode').text(d.barcode);
+                    
+                    $('#edit_storage_location_id').val(d.storage_location_id);
+                    $('#edit_sampling_location').val(d.sampling_location);
+                    $('#edit_packaging_type').val(d.packaging_type);
+                    $('#edit_seal_number').val(d.seal_number);
+                    $('#edit_environment_temp').val(d.environment_temp);
+                    $('#edit_transport_method').val(d.transport_method || 'Uygun');
+                    $('#edit_is_protected').val(d.is_protected);
+                    $('#edit_report_number').val(d.report_number);
+
+                    new bootstrap.Modal(document.getElementById('sampleEditModal')).show();
+                } else {
+                    toastr.error(res.message);
+                }
+            },
+            error: function() {
+                toastr.error('Veriler çekilirken hata oluştu.');
+            }
+        });
+    });
+
+    $('#editSampleForm').on('submit', function(e) {
+        e.preventDefault();
+        let id = $('#edit_sample_id').val();
+        let btn = $(this).find('button[type="submit"]');
+        let origText = btn.html();
+        
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Kaydediliyor...');
+
+        $.ajax({
+            url: "/admin/sample-management/update-accepted-details/" + id,
+            type: "POST",
+            data: $(this).serialize(),
+            success: function(res) {
+                if(res.status === 'success') {
+                    toastr.success(res.message);
+                    $('#sampleEditModal').modal('hide');
+                    setTimeout(() => location.reload(), 1000); 
+                } else {
+                    toastr.error(res.message);
+                }
+            },
+            error: function(xhr) {
+                toastr.error('Güncelleme sırasında hata oluştu.');
+            },
+            complete: function() {
+                btn.prop('disabled', false).html(origText);
+            }
+        });
+    });
+
+    $(document).on('click', '.btn-revert-acceptance', function() {
+        let id = $(this).data('id');
+        let row = $(this).closest('tr'); 
+        
+        if(confirm('DİKKAT: Bu numunenin kabul işlemini iptal edip tekrar bekleyenler listesine almak istediğinize emin misiniz?')) {
+            
+            $.ajax({
+                url: "/admin/sample-management/revert-acceptance/" + id,
+                type: "POST",
+                data: { _token: "{{ csrf_token() }}" },
+                success: function(res) {
+                    if(res.status === 'success') {
+                        toastr.success(res.message);
+                        row.fadeOut(400, function() {
+                            setTimeout(() => location.reload(), 500);
+                        });
+                    } else {
+                        toastr.error(res.message);
+                    }
+                },
+                error: function(xhr) {
+                    toastr.error('Geri alma işlemi sırasında bir hata oluştu.');
+                }
+            });
+        }
     });
 
 });

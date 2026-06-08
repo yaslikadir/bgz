@@ -225,8 +225,23 @@
                                 <div class="small text-muted">{{ $device->serial_no ?? '-' }}</div>
                             </td>
                             <td>
-                                <div class="small"><i class="fas fa-map-marker-alt text-muted me-1"></i> {{ $device->location->label ?? '-' }}</div>
-                                <div class="small text-muted"><i class="fas fa-user me-1"></i> {{ $device->responsible->name ?? 'Atanmamış' }}</div>
+                                {{-- GÜNCELLEME: İsim Çakışmasını (Shadowing) engellemek için getRelation() kullanıldı ve label çekildi --}}
+                                <div class="small fw-bold text-dark mb-1">
+                                    <i class="fas fa-map-marker-alt text-danger me-1"></i> 
+                                    @php
+                                        // Laravel eski boş 'location' sütunu ile 'location' ilişkisini karıştırmasın diye ilişkiyi direk çağırıyoruz:
+                                        $relLoc = $device->relationLoaded('location') ? $device->getRelation('location') : $device->location()->first();
+                                    @endphp
+                                    {{ $relLoc ? $relLoc->label : '-' }}
+                                </div>
+                                <div class="small text-muted">
+                                    <i class="fas fa-user-tag text-primary me-1"></i> 
+                                    @if($device->responsibles && $device->responsibles->count() > 0)
+                                        {{ $device->responsibles->pluck('name')->join(', ') }}
+                                    @else
+                                        <span class="fst-italic">Atanmamış</span>
+                                    @endif
+                                </div>
                             </td>
                             <td>
                                 @php
@@ -263,13 +278,18 @@
                                     <span class="text-muted">-</span>
                                 @endif
                             </td>
-                            <td class="text-end">
+                            <td class="text-end text-nowrap">
                                 <a href="{{ route('admin.devices.show', $device->id) }}" class="btn btn-sm btn-info shadow-sm" title="Detay & Geçmiş"><i class="fas fa-eye"></i></a>
                                 <a href="{{ route('admin.devices.edit', $device->id) }}" class="btn btn-sm btn-primary shadow-sm" title="Düzenle"><i class="fas fa-edit"></i></a>
+                                
+                                <form action="{{ route('admin.devices.destroy', $device->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Bu cihazı silmek (arşive kaldırmak) istediğinize emin misiniz?');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-danger shadow-sm" title="Sil"><i class="fas fa-trash"></i></button>
+                                </form>
                             </td>
                         </tr>
                         @empty
-                        {{-- DataTables bu boş satırda patlıyor, JS'de bunu kontrol edeceğiz --}}
                         <tr class="no-data-row">
                             <td colspan="8" class="text-center py-5 text-muted">
                                 <i class="fas fa-search fa-3x mb-3 opacity-50"></i><br>
@@ -305,21 +325,20 @@
 
 <script>
     $(document).ready(function() {
-        // Eğer tabloda veri yoksa (no-data-row sınıfı varsa) DataTables'ı başlatma!
         if ($('#devicesTable tbody tr.no-data-row').length === 0) {
             var table = $('#devicesTable').DataTable({
-                paging: false,      // Sayfalamayı Laravel yapıyor, JS kapalı
-                searching: false,   // Arama inputu gizli (Laravel yapıyor)
-                ordering: false,    // Sıralama sunucu tarafında
-                info: false,        // "Showing 1 to 10" yazısı gizli
-                dom: 'Bfrtip',      // Butonların render edilmesi için gerekli
+                paging: false,      
+                searching: false,   
+                ordering: false,    
+                info: false,        
+                dom: 'Bfrtip',      
                 buttons: [
                     {
                         extend: 'excelHtml5',
                         text: '<i class="fas fa-file-excel me-1"></i> Excel',
                         className: 'btn btn-success btn-sm shadow-sm',
                         title: 'Cihaz_Listesi_' + new Date().toLocaleDateString(),
-                        exportOptions: { columns: ':not(:last-child)' } // Son sütun (İşlemler) hariç
+                        exportOptions: { columns: ':not(:last-child)' }
                     },
                     {
                         extend: 'pdfHtml5',
@@ -341,7 +360,6 @@
                 }
             });
 
-            // Butonları formun içindeki özel alana (#exportArea) taşıyalım
             table.buttons().container().appendTo('#exportArea');
         }
     });

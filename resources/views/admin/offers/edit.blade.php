@@ -66,11 +66,9 @@
                             <div class="col-sm-8">
                                 <select name="customer_id" id="customer_id" class="form-select form-select-sm border-primary shadow-none">
                                     <option value="">-- Müşteri Seçiniz --</option>
-                                    @foreach($customers as $c) 
+                                   @foreach($customers as $c) 
                                         <option value="{{ $c->id }}" 
-                                                data-address-merkez="{{ $c->address ?? '' }}" 
-                                                data-address-sube="{{ $c->branch_address ?? '' }}" 
-                                                data-address-depo="{{ $c->warehouse_address ?? '' }}"
+                                                data-address="{{ $c->address1 ?? $c->address ?? '' }}" 
                                                 {{ $offer->customer_id == $c->id ? 'selected' : '' }}>
                                             {{ $c->name }}
                                         </option> 
@@ -153,7 +151,8 @@
                         </div>
                         <div class="mb-2">
                             <label class="small text-muted fw-bold">Müşteri Adresi:</label>
-                            <textarea name="address" id="address" class="form-control form-control-sm" rows="2" placeholder="Adres detayları...">{{ $offer->address ?? '' }}</textarea>
+                            {{-- Akıllı Yedek: Teklifte adres boş kalmışsa (eski hata), Müşteri kartından otomatik doldurur --}}
+                            <textarea name="address" id="address" class="form-control form-control-sm" rows="2" placeholder="Adres detayları...">{{ !empty($offer->address) ? $offer->address : ($offer->customer->address1 ?? $offer->customer->address ?? '') }}</textarea>
                         </div>
                         <div class="mb-2">
                             <label class="small text-muted fw-bold">Açıklama / Notlar:</label>
@@ -409,15 +408,24 @@ $(document).ready(function() {
 
     $('#customer_id').on('change', function() {
         let cid = $(this).val();
-        updateCustomerAddress();
+        
+        // Seçilen option'dan data-address'i al ve direkt kutuya yapıştır!
+        let addr = $(this).find('option:selected').data('address') || '';
+        $('#address').val(addr);
+        
         if(!cid) {
             $('#contact_id').html('<option value="">Önce Müşteri Seçin</option>');
             return;
         }
+        
         axios.get('{{ url("admin/get-contacts") }}/' + cid).then(res => {
             let opts = '<option value="">-- Kontak Seçiniz --</option>';
-            res.data.forEach(c => opts += `<option value="${c.id}">${c.full_name}</option>`);
+            if(res.data && res.data.contacts) {
+                res.data.contacts.forEach(c => opts += `<option value="${c.id}">${c.full_name}</option>`);
+            }
             $('#contact_id').html(opts);
+        }).catch(err => {
+            toastr.error("Kontaklar yüklenirken hata oluştu.");
         });
     });
 

@@ -204,10 +204,15 @@ class DeviceController extends Controller
         }
     }
 
-    public function destroy(Device $device)
+   public function destroy(Device $device)
     {
-        $device->delete();
-        return redirect()->route('admin.devices.index')->with('success', 'Cihaz silindi.');
+        // 1. Arka planda cihazın durumunu Pasif'e çekiyoruz
+        $device->update(['status' => 'Pasif']);
+        
+        // 2. SoftDeletes aktif olduğu için veritabanından kalıcı olarak SİLİNMEZ, sadece deleted_at sütunu dolar ve listelerde görünmez.
+        $device->delete(); 
+
+        return redirect()->route('admin.devices.index')->with('success', 'Cihaz başarıyla silindi (arşive kaldırıldı).');
     }
 
     // --- BAKIM VE DOĞRULAMA İŞLEMLERİ (VALUE DESTEKLİ) ---
@@ -398,26 +403,55 @@ class DeviceController extends Controller
     {
         $search = $request->get('term');
         $page = $request->get('page', 1);
-        $perPage = 10; // Her sayfada kaç cihaz gösterileceği
+        $startDate = $request->get('start_date');
+        $endDate = $request->get('end_date');
+        $scope = $request->get('scope'); // YENİ: Kapsam filtresini yakalıyoruz
+        $perPage = 15; 
 
-        $devices = Device::query()
+        $devices = \App\Models\Device::query()
             ->when($search, function ($query, $search) {
-                $query->where('name', 'like', '%' . $search . '%')
+                $query->where(function($q) use ($search) {
+                    $q->where('name', 'like', '%' . $search . '%')
                       ->orWhere('brand', 'like', '%' . $search . '%')
                       ->orWhere('model', 'like', '%' . $search . '%')
-                      ->orWhere('serial_no', 'like', '%' . $search . '%');
+                      ->orWhere('serial_no', 'like', '%' . $search . '%')
+                      ->orWhere('inventory_no', 'like', '%' . $search . '%'); 
+                });
+            })
+            ->when($scope, function ($query, $scope) {
+                // YENİ: Dropdown'dan bir filtre seçilmişse sadece o ölçüm kapsamındakileri getirir
+                $query->where('measurement_scope', $scope);
             })
             ->paginate($perPage, ['*'], 'page', $page);
 
-        $formattedDevices = $devices->map(function ($dev) {
-            $isExp = $dev->next_calibration_date && Carbon::parse($dev->next_calibration_date)->isPast();
+        $formattedDevices = $devices->map(function ($dev) use ($startDate, $endDate) {
+            $isExp = $dev->next_calibration_date && \Carbon\Carbon::parse($dev->next_calibration_date)->isPast();
+            
+            // Cihazın planda olup olmadığını kontrol et
+            $inUseCount = \Illuminate\Support\Facades\DB::table('measurement_plan_device')
+                ->join('measurement_plans', 'measurement_plan_device.measurement_plan_id', '=', 'measurement_plans.id')
+                ->where('measurement_plan_device.device_id', $dev->id)
+                ->whereIn('measurement_plans.status', ['Planlandı', 'Devam Ediyor'])
+                ->whereNull('measurement_plans.deleted_at') 
+                ->where(function($q) use ($startDate, $endDate) {
+                    if ($startDate && $endDate) {
+                        $q->where('measurement_plans.start_date', '<=', $endDate)
+                          ->where('measurement_plans.end_date', '>=', $startDate);
+                    } else {
+                        $q->where('measurement_plans.end_date', '>=', \Carbon\Carbon::today());
+                    }
+                })
+                ->count();
+
             return [
                 'id' => $dev->id,
-                'text' => $dev->name . ' ' . $dev->brand . ' ' . $dev->serial_no, // Select2'nin görüntüleyeceği metin
+                'text' => $dev->name . ' ' . $dev->brand . ' ' . $dev->model . ' ' . $dev->serial_no . ' ' . $dev->inventory_no,
                 'name' => $dev->name,
                 'brand' => $dev->brand . ' / ' . $dev->model,
                 'serial' => $dev->serial_no,
-                'cal' => $isExp ? 'Süresi Dolmuş' : 'Geçerli'
+                'inventory' => $dev->inventory_no,
+                'cal' => $isExp ? 'Süresi Dolmuş' : 'Geçerli',
+                'in_use_count' => $inUseCount 
             ];
         });
 

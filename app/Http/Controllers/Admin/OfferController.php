@@ -357,9 +357,9 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
 
         // 3. İkisini tek bir paket yapıp ön yüze (JS'e) gönderiyoruz
         return response()->json([
-            'contacts' => $contacts,
-            'customer' => $customer
-        ]);
+    'contacts' => $contacts,
+    'customer' => $customer
+]);
     }
 
     /**

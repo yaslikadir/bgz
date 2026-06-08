@@ -56,4 +56,9 @@ class ScopeParameter extends Model
             'scope_table_id'
         )->withTimestamps();
     }
+
+    public function subParameters()
+    {
+        return $this->hasMany(SubParameter::class, 'scope_parameter_id');
+    }
 }

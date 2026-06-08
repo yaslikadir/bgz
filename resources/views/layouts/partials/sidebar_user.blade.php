@@ -66,6 +66,22 @@ body.dark-mode .sidenav-menu-nested .nav-link {
 body.dark-mode .sidenav .profile-card {
     background: linear-gradient(135deg, #312e81 0%, #4c1d95 100%);
 }
+
+/* Profil Resmi Stilleri */
+.sidenav .profile-image-wrapper {
+    width: 50px;
+    height: 50px;
+    flex-shrink: 0;
+}
+
+.sidenav .profile-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border: 2px solid rgba(255,255,255,0.3);
+    box-shadow: 0 0 10px rgba(0,0,0,0.2);
+}
+
 /* Sabit Sidebar */
 .sidenav {
     position: fixed !important;
@@ -78,15 +94,32 @@ body.dark-mode .sidenav .profile-card {
     flex-direction: column;
     background: linear-gradient(180deg, #f8f9fc 0%, #eef1f6 100%);
     border-right: 1px solid rgba(0,0,0,0.08);
+    transition: transform 0.3s ease-in-out;
 }
 
 #layoutSidenav_content {
     margin-left: 225px;
     width: calc(100% - 225px);
+    transition: margin 0.3s ease-in-out, width 0.3s ease-in-out;
 }
 
 .sb-topnav {
     padding-left: 225px;
+    transition: padding-left 0.3s ease-in-out;
+}
+
+/* Sidebar kapalıyken */
+body.sb-sidenav-toggled #layoutSidenav_nav {
+    transform: translateX(-225px);
+}
+
+body.sb-sidenav-toggled #layoutSidenav_content {
+    margin-left: 0;
+    width: 100%;
+}
+
+body.sb-sidenav-toggled .sb-topnav {
+    padding-left: 0;
 }
 
 /* Profil Kartı - Modern Gradient */
@@ -100,7 +133,7 @@ body.dark-mode .sidenav .profile-card {
 }
 
 .sidenav .profile-card::before {
-    content: '';
+    content: "";
     position: absolute;
     top: -50%;
     right: -50%;
@@ -173,7 +206,7 @@ body.dark-mode .sidenav .profile-card {
 }
 
 .sidenav-menu-heading::before {
-    content: '';
+    content: "";
     position: absolute;
     left: 1rem;
     right: 1rem;
@@ -300,39 +333,82 @@ body.dark-mode .sidenav .profile-card {
     box-shadow: 0 0 8px currentColor;
 }
 
-/* Mobil Responsive */
+/* Rozet (Badge) Stili */
+.badge-notification {
+    background-color: #ef4444;
+    color: white;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 10px;
+    margin-left: auto;
+    box-shadow: 0 0 5px rgba(239, 68, 68, 0.4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+}
+
+/* Mobil Responsive Düzeltmeleri (SB Admin Pro ile uyumlu) */
 @media (max-width: 991.98px) {
     .sidenav {
-        transform: translateX(-225px);
+        transform: translateX(-225px); /* Varsayılan olarak gizli */
+        z-index: 1041; /* Overlay'den daha üstte olması için */
     }
-    
+
+    body.sb-sidenav-toggled .sidenav {
+        transform: translateX(0); /* Açıldığında görünür */
+    }
+
     #layoutSidenav_content {
         margin-left: 0;
         width: 100%;
     }
-    
+
     .sb-topnav {
         padding-left: 0;
     }
-    
-    .sb-sidenav-toggled .sidenav {
-        transform: translateX(0);
+
+    /* Overlay (arka plan karartması) */
+    body.sb-sidenav-toggled::after {
+        content: "";
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background: rgba(0,0,0,0.5);
+        z-index: 1030; /* Sidebar'ın altında kalması için */
+        display: block;
     }
 }
 </style>
 
 @php
     $user = auth()->user();
-    // User.php içine eklediğimiz "isAdmin()" fonksiyonu zaten aktif rolü kontrol ediyor!
     $isAdmin = $user->isAdmin();
+
+    /**
+     * BEKLEYEN TEKLİF (İŞ DOSYASI) SAYISINI HESAPLA
+     * Görseldeki tabloda kaç farklı Teklif No varsa o sayıyı sidebar'a yansıtır.
+     */
+    $pendingOfferCount = \App\Models\Offer::whereHas('samples', function($q) {
+        $q->whereIn('global_status', ['Laboratuvara Alındı', 'Ön İşlem Bekliyor', 'Ön İşlemde'])
+          ->orWhere(function($subQ) {
+              $subQ->where('status', 'Kabul Edildi')->whereNull('lab_accepted_at');
+          });
+    })->count();
 @endphp
 
-<nav class="sidenav shadow-right sidenav-light">
+<nav class="sidenav shadow-right sidenav-light" id="sidenavAccordion">
     <div class="sidenav-menu">
         
         {{-- PROFIL KARTI --}}
-        <div class="profile-card">
-            <div class="d-flex flex-column align-items-start">
+        <div class="profile-card d-flex align-items-center">
+            <div class="profile-image-wrapper me-3">
+                <img class="profile-image rounded-circle" src="{{ Auth::user()->profile_photo ? asset(Auth::user()->profile_photo) : asset('assets/img/illustrations/profiles/profile-1.png') }}" alt="Profil Resmi" />
+            </div>
+            <div class="d-flex flex-column">
                 <span class="welcome-text">Hoşgeldin</span>
                 <span class="user-name">{{ $user->name }}</span>
                 <span class="user-role">{{ $user->activeRole?->name ?? 'Kullanıcı' }}</span>
@@ -409,13 +485,13 @@ body.dark-mode .sidenav .profile-card {
 
                 {{-- NUMUNE YÖNETİMİ --}}
                 @if($isAdmin || $user->hasModuleAccess('sample_management') || $user->hasModuleAccess('sample_transfers') || $user->hasModuleAccess('storage_locations') || $user->hasModuleAccess('sample_disposals'))
-                <a class="nav-link {{ request()->is('admin/samples*') || request()->is('admin/sample-*') ? 'active' : '' }} {{ request()->is('admin/samples*') || request()->is('admin/sample-*') ? '' : 'collapsed' }}" 
+                <a class="nav-link {{ request()->is('admin/samples*') || request()->is('admin/sample-management*') || request()->is('admin/sample-transfers*') || request()->is('admin/sample-disposals*') ? 'active' : '' }} {{ request()->is('admin/samples*') || request()->is('admin/sample-management*') || request()->is('admin/sample-transfers*') || request()->is('admin/sample-disposals*') ? '' : 'collapsed' }}" 
                    href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseNumune">
                     <div class="nav-link-icon icon-sample"><i data-feather="package"></i></div>
                     Numune Yönetimi
                     <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
                 </a>
-                <div class="collapse {{ request()->is('admin/samples*') || request()->is('admin/sample-*') ? 'show' : '' }}" id="collapseNumune" data-bs-parent="#accordionUserSidenav">
+                <div class="collapse {{ request()->is('admin/samples*') || request()->is('admin/sample-management*') || request()->is('admin/sample-transfers*') || request()->is('admin/sample-disposals*') ? 'show' : '' }}" id="collapseNumune" data-bs-parent="#accordionUserSidenav">
                     <nav class="sidenav-menu-nested nav">
                         @if($isAdmin || $user->hasModuleAccess('sample_management'))
                         <a class="nav-link" href="{{ route('admin.samples.create') }}"><span class="dot-icon" style="background: #f87171;"></span>Barkod Oluştur</a>
@@ -436,16 +512,22 @@ body.dark-mode .sidenav .profile-card {
 
                 {{-- ANALİZ & RAPORLAMA --}}
 @if($isAdmin || $user->hasModuleAccess('test_management') || $user->hasModuleAccess('reporting') || $user->hasModuleAccess('methods') || $user->hasModuleAccess('sample_preparations') || $user->hasModuleAccess('parameters'))
-<a class="nav-link {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') ? 'active' : '' }} {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') ? '' : 'collapsed' }}" 
+<a class="nav-link {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? 'active' : '' }} {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? '' : 'collapsed' }}" 
    href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseAnaliz">
     <div class="nav-link-icon icon-analysis"><i class="fas fa-flask"></i></div>
     Analiz & Rapor
     <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
 </a>
-<div class="collapse {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') ? 'show' : '' }}" id="collapseAnaliz" data-bs-parent="#accordionUserSidenav">
+<div class="collapse {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? 'show' : '' }}" id="collapseAnaliz" data-bs-parent="#accordionUserSidenav">
     <nav class="sidenav-menu-nested nav">
         @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
-        <a class="nav-link" href="{{ route('admin.sample-preparations.index') }}"><span class="dot-icon" style="background: #4ade80;"></span>Ön İşlem & Hazırlık</a>
+        <a class="nav-link d-flex align-items-center" href="{{ route('admin.sample-preparations.index') }}">
+            <span class="dot-icon" style="background: #4ade80;"></span>
+            Ön İşlem & Hazırlık
+            @if($pendingOfferCount > 0)
+                <span class="badge-notification">{{ $pendingOfferCount }}</span>
+            @endif
+        </a>
         @endif
         
         {{-- ANALİZ MODÜLÜ ERİŞİMİ --}}
@@ -589,7 +671,6 @@ body.dark-mode .sidenav .profile-card {
                     </a>
                     <div class="collapse" id="collapseEgitim" data-bs-parent="#accordionQMSPages">
                         <nav class="sidenav-menu-nested nav">
-                            <a class="nav-link" href="{{ route('admin.qms.trainings.dashboard') }}">Eğitim Paneli</a>
                             <a class="nav-link" href="{{ route('admin.qms.trainings.index') }}">Eğitim Tanımları</a>
                             <a class="nav-link" href="{{ route('admin.qms.plans.index') }}">Yıllık Planlar</a>
                             <a class="nav-link" href="{{ route('admin.qms.requests.index') }}">Eğitim Talepleri</a>

@@ -81,6 +81,10 @@ Route::get('/', function () {
     return redirect()->route('dashboard');
 });
 
+Route::get('/timeline_demo', function () { 
+    return view('admin.timeline_demo'); 
+});
+
 // --- DIŞA AÇIK FORM ROTALARI (HERKES ERİŞEBİLİR) ---
 Route::prefix('form')->name('public.feedback.')->group(function () {
     Route::get('/durum-sorgula', [PublicFeedbackController::class, 'trackingForm'])->name('tracking');
@@ -460,34 +464,40 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
         });
 
         // --- NUMUNE İŞLEMLERİ ---
-Route::controller(SampleController::class)->prefix('samples')->name('samples.')->group(function () {
-    Route::get('/create', 'create')->name('create');
-    Route::get('/get-items/{offerId}', 'getOfferItems')->name('get-items');
-    Route::post('/store', 'store')->name('store');
-    Route::get('/print/{id}', 'printLabel')->name('print');
-    Route::delete('/{id}', 'destroy')->name('destroy'); 
-    Route::get('/print-bulk', 'printBulk')->name('print-bulk');
-    
-    // YENİ EKLENEN SATIRIN DÜZELTİLMİŞ HALİ: 
-    Route::get('/search-parameters', 'searchParameters')->name('search-parameters');
+        Route::controller(SampleController::class)->prefix('samples')->name('samples.')->group(function () {
+            Route::get('/create', 'create')->name('create');
+            Route::get('/get-items/{offerId}', 'getOfferItems')->name('get-items');
+            Route::post('/store', 'store')->name('store');
+            Route::get('/print/{id}', 'printLabel')->name('print');
+            Route::delete('/{id}', 'destroy')->name('destroy'); 
+            Route::get('/print-bulk', 'printBulk')->name('print-bulk');
+            Route::get('/search-parameters', 'searchParameters')->name('search-parameters');
+            Route::get('/print-bulk-v2', 'printBulkV2')->name('print-bulk-v2');
+            Route::post('/store-delivery-plan', 'storeDeliveryPlan')->name('store-delivery-plan');
+            Route::get('/print-delivery/{plan_id}', 'printDelivery')->name('print-delivery');
+            
+            // YENİ EKLENEN ROTA BURADA (DOĞRU YERDE)
+            Route::get('/print-lab-receipt/{offer_id}', 'printLabReceipt')->name('print-lab-receipt');
+        });
 
-    Route::post('/store-delivery-plan', 'storeDeliveryPlan')->name('store-delivery-plan');
-    Route::get('/print-delivery/{plan_id}', 'printDelivery')->name('print-delivery');
-});
-        // --- DİĞER NUMUNE İŞLEMLERİ ---
-Route::controller(SampleManagementController::class)->prefix('sample-management')->name('sample-management.')->group(function() {
-    Route::get('/', 'index')->name('index');
-    Route::post('/find-barcode', 'findByBarcode')->name('find');
-    Route::post('/accept', 'accept')->name('accept');
-    Route::post('/update', 'update')->name('update');
-    Route::get('/get-by-offer', 'getSamplesByOffer')->name('get-by-offer');
-    Route::post('/accept-multiple', 'acceptMultiple')->name('accept-multiple');
-    Route::post('/find-offer-by-barcode', 'findOfferByBarcode')->name('find-offer-by-barcode');
-    Route::get('/get-details/{id}', 'getSampleDetails')->name('get-details');
-    
-    // YENİ EKLENEN VE DÜZELTİLEN SATIR:
-    Route::get('/print-delivery/{offer_no}', 'printDeliveryForm')->name('print-delivery');
-});
+        // --- DİĞER NUMUNE İŞLEMLERİ (YANLIŞLIKLA SİLİNEN KISIM) ---
+        Route::controller(SampleManagementController::class)->prefix('sample-management')->name('sample-management.')->group(function() {
+            Route::get('/', 'index')->name('index');
+            Route::post('/find-barcode', 'findByBarcode')->name('find');
+            Route::post('/accept', 'accept')->name('accept');
+            Route::post('/update', 'update')->name('update');
+            Route::get('/get-by-offer', 'getSamplesByOffer')->name('get-by-offer');
+            Route::post('/accept-multiple', 'acceptMultiple')->name('accept-multiple');
+            Route::post('/find-offer-by-barcode', 'findOfferByBarcode')->name('find-offer-by-barcode');
+            Route::get('/get-details/{id}', 'getSampleDetails')->name('get-details');
+            
+            // YENİ EKLENEN ROTALAR (DÜZENLEME VE GERİ ALMA)
+            Route::post('/update-accepted-details/{id}', 'updateAcceptedDetails')->name('update-accepted-details');
+            Route::post('/revert-acceptance/{id}', 'revertAcceptance')->name('revert-acceptance');
+            
+            Route::get('/print-delivery/{offer_no}', 'printDeliveryForm')->name('print-delivery');
+            
+        });
 
         Route::prefix('sample-transfers')->name('sample-transfers.')->group(function() {
             Route::get('/', [SampleTransferController::class, 'index'])->name('index');
@@ -503,6 +513,14 @@ Route::controller(SampleManagementController::class)->prefix('sample-management'
     Route::post('/complete/{id}', [SamplePreparationController::class, 'complete'])->name('complete');
     Route::get('/get-accepted-samples', [SamplePreparationController::class, 'getAcceptedSamples'])->name('get-accepted-samples');
     Route::post('/store-multiple', [SamplePreparationController::class, 'storeMultiple'])->name('store-multiple');
+
+    // YENİ: Toplu İşlem Modalı için Teklifin Numunelerini Getiren Rota
+    Route::get('/get-offer-samples-for-prep/{offerId}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'getOfferSamplesForPrep'])->name('get-offer-samples');
+    
+    // YENİ: Toplu Ön İşlem ve Stok Düşme Rotası
+    Route::post('/bulk-complete', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'bulkComplete'])->name('bulk-complete');
+    // YENİ EKLENEN ROTA: Tamamlanan işlemlerin detayını getirmek için
+    Route::get('/get-completed-offer-preps/{offerId}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'getCompletedOfferPreps'])->name('get-completed-offer-preps');
     
     // YENİ EKLENEN ROTALAR (Grup prefix'i ve isimlendirmesine uyumlu hale getirildi)
     Route::get('/get-pending-receipt', [SamplePreparationController::class, 'getPendingReceiptSamples'])->name('get-pending-receipt');
@@ -512,9 +530,15 @@ Route::controller(SampleManagementController::class)->prefix('sample-management'
         // --- TEST VE ANALİZ YÖNETİMİ ---
         Route::controller(TestManagementController::class)->prefix('test-management')->name('test-management.')->group(function() {
             Route::get('/', 'index')->name('index');
-            Route::post('/assign/{id}', 'assign')->name('assign');
-            Route::post('/start/{id}', 'start')->name('start');
-            Route::post('/result/{id}', 'saveResult')->name('save-result');
+            Route::get('/get-offer-details/{offerId}', 'getOfferDetails')->name('get-offer-details');
+            Route::post('/save-bulk-results/{offerId}', 'saveBulkResults')->name('save-bulk-results'); // YENİ: Toplu Kayıt
+            Route::post('/complete-offer-analysis/{offerId}', 'completeOfferAnalysis')->name('complete-offer-analysis');
+            Route::post('/upload-offer-raw-data/{offerId}', 'uploadOfferRawData')->name('upload-offer-raw-data');
+
+            // YENİ EKLENEN: ALT PARAMETRE YÖNETİM ROTALARI
+            Route::get('/sub-parameters/{id}/list', 'getSubParameters')->name('sub-parameters.get'); 
+            Route::post('/sub-parameters/store', 'storeSubParameter')->name('sub-parameters.store'); 
+            Route::delete('/sub-parameters/delete/{id}', 'destroySubParameter')->name('sub-parameters.destroy');
         });
 
         Route::controller(AnalysisParameterController::class)->prefix('analysis-parameters')->name('analysis-parameters.')->group(function () {
@@ -593,6 +617,20 @@ Route::controller(SampleManagementController::class)->prefix('sample-management'
                 Route::post('/sync', 'sync')->name('sync');
             });
 
+        // ==================================================
+        // ANALİZCİLER İÇİN ALT PARAMETRE YÖNETİM ROTALARI
+      
+        // ==================================================
+        Route::controller(\App\Http\Controllers\Admin\ScopeParameterController::class)
+            ->prefix('sub-parameters')
+            ->name('sub-parameters.')
+            ->group(function () {
+                Route::get('/search-ajax', 'searchParametersAjax')->name('search-ajax'); 
+                Route::get('/{id}/list', 'getSubParameters')->name('get'); 
+                Route::post('/store', 'storeSubParameter')->name('store'); 
+                Route::delete('/delete/{id}', 'destroySubParameter')->name('destroy'); 
+            });
+
 
         // --- SADECE SÜPER ADMİNLER ---
         Route::middleware(['role:admin'])->group(function () {
@@ -659,16 +697,18 @@ Route::prefix('users')->name('users.')->group(function() {
             
 
             Route::controller(ScopeParameterController::class)->prefix('scope-parameters')->name('scope-parameters.')->group(function () {
-                Route::get('/report/all', 'generateFullReport')->name('report.all');
-                Route::get('/', 'index')->name('index'); 
-                Route::get('/get-data/{typeId}', 'getData')->name('get-data');
-                Route::post('/bulk-update', 'bulkUpdate')->name('bulkUpdate');
-                Route::post('/tables/detach-parameters', 'detachParameters')->name('tables.detach-parameters');
-                Route::post('/tables/bulk-update', 'bulkUpdateTables')->name('tables.bulkUpdate');
-                Route::post('/tables/sync-parameters', 'syncParameters')->name('tables.sync-parameters');
-                Route::delete('/destroy-parameter/{id}', 'destroyParameter')->name('destroy-parameter');
-                Route::delete('/destroy-table/{id}', 'destroyTable')->name('destroy-table');
-            });
+    Route::get('/report/all', 'generateFullReport')->name('report.all');
+    Route::get('/', 'index')->name('index'); 
+    Route::get('/get-data/{typeId}', 'getData')->name('get-data');
+    Route::post('/bulk-update', 'bulkUpdate')->name('bulkUpdate');
+    Route::post('/tables/detach-parameters', 'detachParameters')->name('tables.detach-parameters');
+    Route::post('/tables/bulk-update', 'bulkUpdateTables')->name('tables.bulkUpdate');
+    Route::post('/tables/sync-parameters', 'syncParameters')->name('tables.sync-parameters');
+    Route::delete('/destroy-parameter/{id}', 'destroyParameter')->name('destroy-parameter');
+    Route::delete('/destroy-table/{id}', 'destroyTable')->name('destroy-table');
+
+    
+});
 
             // 1. Önce özel (manual) rotayı tanımla
             Route::get('offer-templates/download-test/{id}', [OfferTemplateController::class, 'downloadExample'])

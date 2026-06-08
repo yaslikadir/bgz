@@ -150,31 +150,33 @@
                     </div>
                     <div class="card-body p-0">
                         <table class="table table-bordered mb-0">
-                            <thead class="bg-light">
-                                <tr>
-                                    <th>Cihaz Adı</th>
-                                    <th>Marka / Model</th>
-                                    <th>Seri No</th>
-                                    <th width="50">Sil</th>
-                                </tr>
-                            </thead>
-                            <tbody id="selectedDevicesTable">
-                                {{-- MEVCUT CİHAZLARI LİSTELE --}}
-                                @foreach($plan->devices as $device)
-                                <tr id="device-row-{{ $device->id }}">
-                                    <input type="hidden" name="devices[]" value="{{ $device->id }}">
-                                    <td>{{ $device->name }}</td>
-                                    <td>{{ $device->brand }} / {{ $device->model }}</td>
-                                    <td>{{ $device->serial_no }}</td>
-                                    <td class="text-center">
-                                        <button type="button" class="btn btn-sm btn-danger" onclick="removeDevice({{ $device->id }})">
-                                            <i class="fas fa-trash"></i>
-                                        </button>
-                                    </td>
-                                </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
+    <thead class="bg-light">
+        <tr>
+            <th>Cihaz Adı</th>
+            <th>Marka / Model</th>
+            <th>Seri No</th>
+            <th>Envanter No</th>
+            <th width="50" class="text-center">Sil</th>
+        </tr>
+    </thead>
+    <tbody id="selectedDevicesTable">
+        {{-- MEVCUT CİHAZLARI LİSTELE --}}
+        @foreach($plan->devices as $device)
+        <tr id="device-row-{{ $device->id }}">
+            <input type="hidden" name="devices[]" value="{{ $device->id }}">
+            <td class="small fw-bold">{{ $device->name }}</td>
+            <td>{{ $device->brand }} / {{ $device->model }}</td>
+            <td>{{ $device->serial_no ?? '-' }}</td>
+            <td><span class="badge bg-info text-dark">{{ $device->inventory_no ?? '-' }}</span></td>
+            <td class="text-center">
+                <button type="button" class="btn btn-sm btn-danger py-0 px-2" onclick="removeDevice({{ $device->id }})">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </td>
+        </tr>
+        @endforeach
+    </tbody>
+</table>
                         <div class="text-center p-3 text-muted" id="noDeviceMsg" style="{{ $plan->devices->count() > 0 ? 'display:none;' : '' }}">
                             Henüz cihaz seçilmedi.
                         </div>
@@ -192,16 +194,38 @@
     </form>
 </div>
 
-{{-- CİHAZ SEÇİM MODALI (AJAX Versiyonu) --}}
+{{-- CİHAZ SEÇİM MODALI (Gelişmiş Versiyon) --}}
 <div class="modal fade" id="deviceModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header bg-success text-white">
-                <h5 class="modal-title">Cihaz Ekle</h5>
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-success text-white py-3">
+                <h5 class="modal-title fw-bold"><i class="fas fa-microscope me-2"></i>Cihaz Ekle</h5>
+                <div class="form-check form-switch ms-auto me-3 mt-1">
+                    <input class="form-check-input" type="checkbox" id="allowInUseDevices" style="cursor: pointer;">
+                    <label class="form-check-label text-white small" for="allowInUseDevices" style="cursor: pointer;">Plandaki Cihazları Seçilebilir Yap</label>
+                </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <div class="modal-body">
-                <select id="deviceSelect" class="form-select" multiple="multiple" data-placeholder="Cihaz adı, marka veya seri no arayın..." style="width:100%">
+            <div class="modal-body bg-light">
+                
+                {{-- ÖLÇÜM KAPSAMI FİLTRESİ --}}
+                <div class="mb-3 p-2 bg-white border rounded shadow-sm">
+                    <label class="form-label small fw-bold text-secondary mb-1"><i class="fas fa-filter me-1"></i> Ölçüm Kapsamı / Kapasite Filtresi (Opsiyonel)</label>
+                    <select id="scopeFilter" class="form-select select2-modal-filter">
+                        <option value="">Tümü (Filtresiz)</option>
+                        @php
+                            $scopes = \App\Models\Device::whereNotNull('measurement_scope')
+                                        ->where('measurement_scope', '!=', '')
+                                        ->distinct()
+                                        ->pluck('measurement_scope');
+                        @endphp
+                        @foreach($scopes as $scope)
+                            <option value="{{ $scope }}">{{ $scope }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <select id="deviceSelect" class="form-select" multiple="multiple" data-placeholder="Cihaz adı, marka, model, seri no veya envanter no arayın..." style="width:100%">
                 </select>
             </div>
             <div class="modal-footer">
@@ -215,10 +239,17 @@
 @endsection
 
 @push('scripts')
+@push('scripts')
+<style>
+    /* Select2 dropdown yüksekliğini zorunlu olarak artırır */
+    .select2-container--bootstrap-5 .select2-results > .select2-results__options {
+        max-height: 400px !important;
+    }
+</style>
 <script>
 $(document).ready(function() {
     
-    // --- 1. CİHAZ LİSTESİ TASARIMI (SELECT2) ---
+    // --- 1. CİHAZ LİSTESİ TASARIMI (GELİŞMİŞ FORMAT) ---
     function formatDevice(data) {
         if (!data.id) return data.text;
         
@@ -226,15 +257,34 @@ $(document).ready(function() {
             ? '<span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Geçerli</span>' 
             : '<span class="badge bg-danger"><i class="fas fa-exclamation-triangle me-1"></i>Süresi Dolmuş</span>';
 
+        // Planda Kullanım Durumu Kontrolü
+        let allowInUse = $('#allowInUseDevices').is(':checked');
+        let isBusy = data.in_use_count > 0;
+        
+        // Switch kapalıysa ve cihaz meşgulse kırmızı, soluk ve uyarıcı yap
+        let opacity = (isBusy && !allowInUse) ? '0.5' : '1'; 
+        let titleColor = (isBusy && !allowInUse) ? 'text-danger fw-bold' : 'text-dark'; 
+        
+        // Cihaz meşgulse kırmızı rozet ekle
+        let busyBadge = isBusy 
+            ? `<span class="badge bg-danger ms-2"><i class="fas fa-lock me-1"></i>${data.in_use_count} Planda Kullanımda</span>`
+            : '';
+
         return `
-            <div class="d-flex flex-column py-1 border-bottom">
+            <div class="d-flex flex-column py-1 border-bottom" style="opacity: ${opacity}; transition: opacity 0.2s;">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <strong class="text-dark" style="font-size: 0.95rem;">${data.name}</strong> 
+                    <div>
+                        <strong class="${titleColor}" style="font-size: 0.95rem;">${data.name}</strong> 
+                        ${busyBadge}
+                    </div>
                     ${calBadge}
                 </div>
-                <div class="d-flex justify-content-between text-muted" style="font-size: 0.85rem;">
+                <div class="d-flex justify-content-between text-muted mb-1" style="font-size: 0.85rem;">
                     <span><i class="fas fa-tag me-1"></i>Marka: <span class="fw-bold text-secondary">${data.brand}</span></span>
-                    <span><i class="fas fa-barcode me-1"></i>Seri: <span class="fw-bold text-secondary">${data.serial}</span></span>
+                    <span><i class="fas fa-barcode me-1"></i>Seri: <span class="fw-bold text-secondary">${data.serial || '-'}</span></span>
+                </div>
+                <div class="text-muted" style="font-size: 0.80rem;">
+                    <span><i class="fas fa-box me-1"></i>Env No: <span class="fw-bold text-primary">${data.inventory || '-'}</span></span>
                 </div>
             </div>
         `;
@@ -245,7 +295,7 @@ $(document).ready(function() {
         return data.name;
     }
 
-    // --- 2. SELECT2 BAŞLATMA (Sadece 1 Kere, AJAX ile) ---
+    // --- 2. SELECT2 BAŞLATMA (AJAX) ---
     $('#deviceSelect').select2({
         theme: 'bootstrap-5',
         width: '100%',
@@ -256,7 +306,13 @@ $(document).ready(function() {
             dataType: 'json',
             delay: 250,
             data: function (params) {
-                return { term: params.term, page: params.page || 1 };
+                return { 
+                    term: params.term, 
+                    page: params.page || 1,
+                    start_date: $('input[name="start_date"]').val(),
+                    end_date: $('input[name="end_date"]').val(),
+                    scope: $('#scopeFilter').val()
+                };
             },
             processResults: function (data, params) {
                 params.page = params.page || 1;
@@ -272,25 +328,56 @@ $(document).ready(function() {
         escapeMarkup: function(m) { return m; } 
     });
 
+    // Filtre Select2 Tasarımı
+    $('.select2-modal-filter').select2({
+        dropdownParent: $('#deviceModal'),
+        theme: 'bootstrap-5',
+        width: '100%'
+    });
+
+    // Kapsam Filtresi değiştiğinde seçili olanları SİLMEDEN aramayı yenile
+    $('#scopeFilter').on('change', function() {
+        if ($('#deviceSelect').data('select2') && $('#deviceSelect').data('select2').isOpen()) {
+            $('#deviceSelect').select2('close').select2('open');
+        }
+    });
+
+    // --- SEÇİMİ ENGELLEME VE UYARI ---
+    $('#deviceSelect').on('select2:selecting', function(e) {
+        var data = e.params.args.data;
+        var allowInUse = $('#allowInUseDevices').is(':checked');
+        
+        if (data.in_use_count > 0 && !allowInUse) {
+            e.preventDefault(); 
+        }
+    });
+
+    $('#allowInUseDevices').on('change', function() {
+        if ($('#deviceSelect').data('select2') && $('#deviceSelect').data('select2').isOpen()) {
+            $('#deviceSelect').select2('close').select2('open');
+        }
+    });
+
     // Normal selectler için
     $('select:not(#deviceSelect)').select2({ theme: 'bootstrap-5', width: '100%' });
 
-    // --- 3. SEÇİLEN CİHAZLARI TABLOYA EKLEME VE SİLME ---
+    // --- 3. SEÇİLEN CİHAZLARI TABLOYA EKLEME ---
     $('#btnAddDevice').on('click', function() {
         var selectedData = $('#deviceSelect').select2('data');
         if(!selectedData.length) { alert('Cihaz seçin!'); return; }
 
         selectedData.forEach(function(item) {
-            if(!item.id || $('#device-row-' + item.id).length) return; // Zaten varsa ekleme
+            if(!item.id || $('#device-row-' + item.id).length) return; 
             
             $('#selectedDevicesTable').append(`
                 <tr id="device-row-${item.id}">
                     <input type="hidden" name="devices[]" value="${item.id}">
-                    <td>${item.name}</td>
+                    <td class="small fw-bold">${item.name}</td>
                     <td>${item.brand}</td>
-                    <td>${item.serial}</td>
+                    <td>${item.serial || '-'}</td>
+                    <td><span class="badge bg-info text-dark">${item.inventory || '-'}</span></td>
                     <td class="text-center">
-                        <button type="button" class="btn btn-sm btn-danger" onclick="removeDevice(${item.id})"><i class="fas fa-trash"></i></button>
+                        <button type="button" class="btn btn-sm btn-danger py-0 px-2" onclick="removeDevice(${item.id})"><i class="fas fa-trash"></i></button>
                     </td>
                 </tr>
             `);
