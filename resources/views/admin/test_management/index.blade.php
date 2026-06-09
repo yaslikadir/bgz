@@ -991,6 +991,24 @@ $(document).ready(function() {
             });
         }
     });
+
+    // Kısa Ad (sub_code) alanına girilen TÜM rakamları anında alt indise çevirir
+    $('#sub_code').on('input', function() {
+        let val = $(this).val();
+        const subMap = { 
+            '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', 
+            '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' 
+        };
+
+        // Tüm rakamları bul ve haritadaki karşılığıyla değiştir
+        let newVal = val.replace(/[0-9]/g, function(match) {
+            return subMap[match];
+        });
+
+        if (val !== newVal) {
+            $(this).val(newVal);
+        }
+    });
 });
 </script>
 

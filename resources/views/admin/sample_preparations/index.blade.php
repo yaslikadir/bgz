@@ -453,13 +453,19 @@
     </div>
 </div>
 
+
 {{-- TAMAMLANAN İŞLEMLER DETAY MODALI --}}
 <div class="modal fade" id="completedPrepModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
-            <div class="modal-header bg-success text-white py-3">
-                <h5 class="modal-title fw-bold"><i class="fas fa-check-circle me-2"></i> Tamamlanan Ön İşlemler - Teklif: <span id="modalCompletedOfferNo" class="text-warning"></span></h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            <div class="modal-header bg-success text-white py-3 d-flex justify-content-between align-items-center">
+                <h5 class="modal-title fw-bold m-0"><i class="fas fa-check-circle me-2"></i> Tamamlanan Ön İşlemler - Teklif: <span id="modalCompletedOfferNo" class="text-warning"></span></h5>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-danger fw-bold shadow-sm" id="btnRevertAllPreps" data-offer-id="">
+                        <i class="fas fa-trash-restore-alt me-1"></i> TÜMÜNÜ GERİ AL
+                    </button>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
             </div>
             <div class="modal-body bg-light p-4">
                 <div class="table-responsive border rounded bg-white">
@@ -569,7 +575,9 @@ $(document).ready(function() {
             // Temel Veriler
             let baseUnit = selectedOption.data('unit');
             let currentStock = parseFloat(selectedOption.data('stock')) || 0;
-            let inputQty = parseFloat(row.find('.material-quantity').val()) || 0;
+            // Virgül ile yazılan miktarı noktaya çevirme işlemi JS tarafına da eklendi
+            let rawInputQty = row.find('.material-quantity').val().replace(',', '.');
+            let inputQty = parseFloat(rawInputQty) || 0;
             let usageUnit = row.find('.usage-unit-select').val() || baseUnit;
             
             // 1. ADIM: Yazılan miktarı Ana Stok Birimine (Örn: ml -> litre) çevir
@@ -931,6 +939,11 @@ $(document).ready(function() {
                             <td>
                                 ${obs}
                                 ${secretHtml}
+                                <div class="mt-2 text-end">
+                                    <button type="button" class="btn btn-sm btn-outline-danger fw-bold btn-revert-prep" data-id="${p.id}" data-name="${p.process_name}">
+                                        <i class="fas fa-undo me-1"></i> İşlemi Geri Al (Stoğu İade Et)
+                                    </button>
+                                </div>
                             </td>
                         </tr>`;
                     });
@@ -944,6 +957,76 @@ $(document).ready(function() {
             }
         });
     });
+
+    // İŞLEMİ GERİ ALMA (UNDO) AJAX TETİKLEYİCİSİ
+    $(document).on('click', '.btn-revert-prep', function() {
+        let prepId = $(this).data('id');
+        let processName = $(this).data('name');
+        let btn = $(this);
+
+        if(confirm(`DİKKAT: ${processName} işlemini iptal edeceksiniz. Düşülen kimyasallar stoka geri eklenecektir. Emin misiniz?`)) {
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> İade Ediliyor...');
+            
+            $.ajax({
+                url: "/admin/sample-preparations/revert/" + prepId,
+                type: "POST",
+                data: {
+                    _token: "{{ csrf_token() }}",
+                    _method: "DELETE" // Güvenli silme işlemi
+                },
+                success: function(res) {
+                    if(res.status === 'success') {
+                        toastr.success(res.message);
+                        // Satırı animasyonlu olarak yavaşça ekrandan sil
+                        btn.closest('tr').fadeOut(400, function() { $(this).remove(); });
+                    } else {
+                        toastr.error(res.message);
+                        btn.prop('disabled', false).html('<i class="fas fa-undo me-1"></i> İşlemi Geri Al (Stoğu İade Et)');
+                    }
+                },
+                error: function(xhr) {
+                    toastr.error('Sistem hatası oluştu!');
+                    btn.prop('disabled', false).html('<i class="fas fa-undo me-1"></i> İşlemi Geri Al (Stoğu İade Et)');
+                }
+            });
+        }
+    });
+
+    // MODAL AÇILDIĞINDA TOPLU GERİ ALMA BUTONUNA TEKLİF ID'SİNİ YÜKLE
+    $('.btn-view-completed').on('click', function() {
+        $('#btnRevertAllPreps').data('offer-id', $(this).data('id'));
+    });
+
+    // YENİ: TOPLU GERİ ALMA (TÜMÜNÜ İPTAL ET) AJAX TETİKLEYİCİSİ
+    $('#btnRevertAllPreps').on('click', function() {
+        let offerId = $(this).data('offer-id');
+        let btn = $(this);
+
+        if(confirm(`DİKKAT: Bu teklife ait TÜM tamamlanmış ön işlemleri geri alacaksınız. Düşülen bütün stoklar iade edilecek. Emin misiniz?`)) {
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> İADE EDİLİYOR...');
+            
+            $.ajax({
+                url: "/admin/sample-preparations/revert-all/" + offerId,
+                type: "POST",
+                data: { _token: "{{ csrf_token() }}" },
+                success: function(res) {
+                    if(res.status === 'success') {
+                        toastr.success(res.message);
+                        $('#completedPrepModal').modal('hide');
+                        setTimeout(() => location.reload(), 1500); // Ekranı yenile ki statüler düzelsin
+                    } else {
+                        toastr.error(res.message);
+                        btn.prop('disabled', false).html('<i class="fas fa-trash-restore-alt me-1"></i> TÜMÜNÜ GERİ AL');
+                    }
+                },
+                error: function(xhr) {
+                    toastr.error('Sistem hatası oluştu! Rota bulunamadı.');
+                    btn.prop('disabled', false).html('<i class="fas fa-trash-restore-alt me-1"></i> TÜMÜNÜ GERİ AL');
+                }
+            });
+        }
+    });
+
 });
 </script>
 @endpush

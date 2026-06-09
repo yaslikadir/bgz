@@ -514,11 +514,18 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
     Route::get('/get-accepted-samples', [SamplePreparationController::class, 'getAcceptedSamples'])->name('get-accepted-samples');
     Route::post('/store-multiple', [SamplePreparationController::class, 'storeMultiple'])->name('store-multiple');
 
+    // DÜZELTİLEN TEKİL GERİ ALMA ROTASI (Prefix ve Name düzeltildi)
+    Route::delete('/revert/{id}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'revertPreparation'])->name('revert');
+
+    // YENİ EKLENEN TOPLU GERİ ALMA ROTASI (Tümünü geri al butonu için)
+    Route::post('/revert-all/{offerId}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'revertAllPreparations'])->name('revert-all');
+
     // YENİ: Toplu İşlem Modalı için Teklifin Numunelerini Getiren Rota
     Route::get('/get-offer-samples-for-prep/{offerId}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'getOfferSamplesForPrep'])->name('get-offer-samples');
     
     // YENİ: Toplu Ön İşlem ve Stok Düşme Rotası
     Route::post('/bulk-complete', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'bulkComplete'])->name('bulk-complete');
+    
     // YENİ EKLENEN ROTA: Tamamlanan işlemlerin detayını getirmek için
     Route::get('/get-completed-offer-preps/{offerId}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'getCompletedOfferPreps'])->name('get-completed-offer-preps');
     

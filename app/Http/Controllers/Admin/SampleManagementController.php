@@ -47,27 +47,40 @@ class SampleManagementController extends Controller
 
         // --- ZIRHLI FİLTRE ---
         // 1. ADIM: Ölçüm Planı "Tamamlandı" olan tekliflerin ID'lerini çek
-        // (Boşluk vs. hatası olmasın diye LIKE kullanıyoruz)
         $completedPlanOfferIds = DB::table('measurement_plans')
                                     ->where('status', 'LIKE', '%Tamamlandı%')
                                     ->pluck('offer_id');
 
-        // 2. ADIM: Teklifleri SADECE bu plan ID havuzundan getir! 
-        // (Numunesi / Barkodu var mı yok mu ŞARTINI TAMAMEN SİLDİK)
+        // YENİ ADIM: Ölçüm Planı "Planlandı" VEYA "Tamamlandı" olan tekliflerin ID'lerini çek
+        $allPlannedOfferIds = DB::table('measurement_plans')
+                                    ->whereIn('status', ['Planlandı', 'Tamamlandı'])
+                                    ->pluck('offer_id');
+
+        // 2. ADIM (VARSAYILAN): Sadece planı "Tamamlandı" olanları getir
         $activeOffers = Offer::with('customer')
             ->whereIn('id', $completedPlanOfferIds)
             ->whereHas('samples', function($query) {
-                // Sadece durumu 'Kabul Edildi' olmayanları veya durumu henüz boş(null) olanları ara
                 $query->where('status', '!=', 'Kabul Edildi')
                       ->orWhereNull('status');
             })
             ->orderBy('offer_no', 'desc')
             ->get();
 
-        // Personel listesi (Numuneyi Alan dropdown'u için)
+        // 3. ADIM (DÜZELTİLEN MANTIK): Planı yapılmış ama "Planlandı" statüsünde bekleyenleri de kapsayan TÜM teklifler
+        $allPendingOffers = Offer::with('customer')
+            ->whereIn('id', $allPlannedOfferIds) // SADECE PLANI OLANLAR GELECEK
+            ->whereHas('samples', function($query) {
+                $query->where('status', '!=', 'Kabul Edildi')
+                      ->orWhereNull('status');
+            })
+            ->orderBy('offer_no', 'desc')
+            ->get();
+
+        // Personel listesi
         $personnels = User::all(); 
 
-        return view('admin.sample_management.index', compact('samples', 'recentSamples', 'locations', 'activeOffers', 'personnels'));
+        // allPendingOffers'i de compact içine ekledik
+        return view('admin.sample_management.index', compact('samples', 'recentSamples', 'locations', 'activeOffers', 'allPendingOffers', 'personnels'));
     }
 
     /**
@@ -508,15 +521,15 @@ class SampleManagementController extends Controller
             return response()->json(['status' => 'error', 'message' => "Bu numune zaten kabul edilmiş. (Kabul Tarihi: {$sample->accepted_at})"]);
         }
 
-        // Bu numunenin teklifine ait tamamlanmış plan var mı?
-        $completedPlan = MeasurementPlan::where('offer_id', $sample->offer_id)
-                                        ->where('status', 'Tamamlandı')
+        // Bu numunenin teklifine ait geçerli bir plan var mı? (Planlandı veya Tamamlandı)
+        $validPlan = MeasurementPlan::where('offer_id', $sample->offer_id)
+                                        ->whereIn('status', ['Tamamlandı', 'Planlandı'])
                                         ->first();
 
-        if (!$completedPlan) {
+        if (!$validPlan) {
             return response()->json([
                 'status' => 'error', 
-                'message' => 'Bu numunenin ölçüm planı henüz tamamlanmamış. Lütfen önce ölçüm planını tamamlayın.'
+                'message' => 'Bu numunenin ölçüm planı henüz oluşturulmamış! Lütfen önce planlama departmanının planı oluşturmasını bekleyin.'
             ]);
         }
 
@@ -525,7 +538,7 @@ class SampleManagementController extends Controller
             'offer_id' => $sample->offer_id
         ]);
     }
-
+    
     /**
      * AJAX: Geçmiş Kabuller sekmesindeki Modal için detayları getirir
      */

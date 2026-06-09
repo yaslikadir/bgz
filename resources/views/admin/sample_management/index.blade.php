@@ -31,19 +31,20 @@
         <div class="card-body py-3">
             <div class="row align-items-end">
                 <div class="col-md-6">
-                    <label class="form-label fw-bold text-primary mb-1"><i class="fas fa-file-invoice me-1"></i>Bekleyen Teklif Seçimi</label>
+                    <div class="d-flex justify-content-between align-items-end mb-1">
+                        <label class="form-label fw-bold text-primary mb-0"><i class="fas fa-file-invoice me-1"></i>Bekleyen Teklif Seçimi</label>
+                        {{-- YENİ EKLENEN SWITCH --}}
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="toggleAllOffersSwitch" style="cursor: pointer;">
+                            <label class="form-check-label small fw-bold text-danger" for="toggleAllOffersSwitch" style="cursor: pointer;" title="Planı henüz tamamlanmayan ('Planlandı' statüsündeki) teklifleri de listeler">
+                                Planlama Aşamasındakileri de Göster
+                            </label>
+                        </div>
+                    </div>
                     <div class="d-flex gap-2">
                         <div class="flex-grow-1">
                             <select id="offerSelect" class="form-select form-select-lg">
                                 <option value="">-- Tüm Numunelerini Getirmek İçin Bir Teklif Seçin --</option>
-                                @foreach($activeOffers as $offer)
-                                    @php
-                                        $customerName = $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmeyen Müşteri';
-                                    @endphp
-                                    <option value="{{ $offer->id }}">
-                                        {{ $offer->offer_no }} - {{ $customerName }}
-                                    </option>
-                                @endforeach
                             </select>
                         </div>
                         <button type="button" class="btn btn-primary fw-bold px-4 shadow-sm" id="btnFetchOfferSamples">
@@ -347,7 +348,6 @@
                                 <tr>
                                     <td class="font-monospace fw-bold text-primary">{{ $s->barcode }}</td>
                                     <td>
-                                        {{-- YENİ EKLENEN Str::limit ve title ÖZELLİĞİ --}}
                                         <div class="fw-bold text-dark" title="{{ $paramText }}">{{ \Illuminate\Support\Str::limit($paramText, 40) }}</div>
                                         <div class="small text-muted mt-1" title="{{ $methodText }}"><i class="fas fa-microscope me-1"></i>{{ \Illuminate\Support\Str::limit($methodText, 50) }}</div>
                                     </td>
@@ -480,6 +480,15 @@
 
 <script>
     const personnels = @json($personnels);
+    
+    // YENİ EKLENEN: Controller'dan gelen verileri JS dizisine çeviriyoruz
+    const completedOffers = @json($activeOffers->map(function($o) { 
+        return ['id' => $o->id, 'text' => $o->offer_no . ' - ' . ($o->customer->name ?? $o->customer->company_name ?? 'Bilinmeyen Müşteri')]; 
+    }));
+    
+    const allOffers = @json($allPendingOffers->map(function($o) { 
+        return ['id' => $o->id, 'text' => $o->offer_no . ' - ' . ($o->customer->name ?? $o->customer->company_name ?? 'Bilinmeyen Müşteri')]; 
+    }));
 </script>
 
 <script>
@@ -487,6 +496,34 @@ $(document).ready(function() {
     toastr.options = { "closeButton": true, "progressBar": true, "positionClass": "toast-top-right" };
 
     $('#offerSelect').select2({ theme: 'bootstrap-5', placeholder: "Teklif Ara veya Seçin..." });
+
+    // Select2'yi yeniden dolduran dinamik fonksiyon
+    function populateOfferDropdown(data) {
+        let select = $('#offerSelect');
+        select.empty(); 
+        select.append('<option value="">-- Tüm Numunelerini Getirmek İçin Bir Teklif Seçin --</option>');
+        
+        data.forEach(function(item) {
+            select.append(new Option(item.text, item.id, false, false));
+        });
+        
+        // Select2'ye verinin değiştiğini haber ver
+        select.trigger('change');
+    }
+
+    // Sayfa ilk yüklendiğinde sadece planı bitenleri göster
+    populateOfferDropdown(completedOffers);
+
+    // Switch butonuna tıklandığında listeyi anında değiştir
+    $('#toggleAllOffersSwitch').on('change', function() {
+        if($(this).is(':checked')) {
+            populateOfferDropdown(allOffers);
+            toastr.info('Henüz "Planlandı" aşamasında olan teklifler de listeye eklendi.', 'Genişletilmiş Liste');
+        } else {
+            populateOfferDropdown(completedOffers);
+            toastr.success('Sadece planı "Tamamlandı" olanlar listeleniyor.', 'Filtre Uygulandı');
+        }
+    });
 
     let historyTable = $('#acceptedSamplesTable').DataTable({
         "language": { "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
@@ -706,6 +743,13 @@ $(document).ready(function() {
                 success: function(res) {
                     if(res.status === 'success') {
                         pendingBarcodeToCheck = barcode; 
+                        
+                        // YENİ EKLENEN: Barkodu okutulan teklif planlanmamış bir teklifse Switch'i otomatik aç
+                        let offerExistsInCompleted = completedOffers.some(o => o.id == res.offer_id);
+                        if(!offerExistsInCompleted) {
+                            $('#toggleAllOffersSwitch').prop('checked', true).trigger('change');
+                        }
+
                         $('#offerSelect').val(res.offer_id).trigger('change');
                         $('#btnFetchOfferSamples').click();
                     } else {
@@ -800,13 +844,11 @@ $(document).ready(function() {
         });
     });
 
-    // YENİ EKLENEN: MODAL İÇİ BARKOD ARAMA MOTORU
     $(document).on('keyup', '.modal-barcode-search', function() {
         let targetId = $(this).data('target');
         let value = $(this).val().toLowerCase();
         
         $('#' + targetId + ' tbody tr').filter(function() {
-            // Sadece tablonun ilk hücresindeki (Barkod) sütununu arar
             let barcodeText = $(this).find('td:first').text().toLowerCase();
             $(this).toggle(barcodeText.indexOf(value) > -1);
         });
