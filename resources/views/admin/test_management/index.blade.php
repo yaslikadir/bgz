@@ -291,20 +291,22 @@
                     
                     <div class="card-body bg-light border-bottom" id="subParamAddSection" style="display: none;">
                         <form id="addSubParamForm">
+                            <input type="hidden" id="edit_sub_param_id" value="">
                             <div class="row g-2 align-items-end">
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="small fw-bold text-muted">Kısa Ad (Örn: Cd)</label>
                                     <input type="text" id="sub_code" class="form-control form-control-sm" placeholder="Opsiyonel">
                                 </div>
                                 <div class="col-md-5">
-                                    <label class="small fw-bold text-muted">Uzun Ad (Örn: Kadmiyum) <span class="text-danger">*</span></label>
+                                    <label class="small fw-bold text-muted">Uzun Ad <span class="text-danger">*</span></label>
                                     <input type="text" id="sub_name" class="form-control form-control-sm" required>
                                 </div>
                                 <div class="col-md-2">
                                     <label class="small fw-bold text-muted">Birim</label>
                                     <input type="text" id="sub_unit" class="form-control form-control-sm" placeholder="mg/L vb.">
                                 </div>
-                                <div class="col-md-2 text-end">
+                                <div class="col-md-3 text-end d-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-secondary w-100 fw-bold shadow-sm" id="btnCancelEdit" style="display:none;">İPTAL</button>
                                     <button type="submit" class="btn btn-sm btn-success w-100 fw-bold shadow-sm" id="btnSubmitSubParam">
                                         <i class="fas fa-save"></i> KAYDET
                                     </button>
@@ -406,6 +408,17 @@ $(document).ready(function() {
         });
     }
 
+    // KİMYASAL FORMÜL DÜZENLEYİCİ (C_3 veya C_₃ girdilerini HTML <sub> formuna çevirir)
+    function formatChem(text) {
+        if (!text) return '';
+        // Alt tireden sonra gelen sayıları, harfleri (x gibi) veya unicode alt indisleri yakala
+        return text.replace(/_([0-9₀-₉]+|[a-zA-Z]+)/g, function(match, p1) {
+            // Unicode alt indisleri (₃) normal sayılara (3) çevir ki HTML içinde düzgün dursun
+            let normalNum = p1.replace(/[₀-₉]/g, c => "₀₁₂₃₄₅₆₇₈₉".indexOf(c));
+            return '<sub>' + normalNum + '</sub>';
+        });
+    }
+
     function formatSubResultSummary(val) {
         if(!val) return '';
         try {
@@ -413,7 +426,7 @@ $(document).ready(function() {
             if(Array.isArray(arr)) {
                 return arr.filter(x => x.value).map(x => {
                     let uncertHtml = x.uncertainty ? ` <small class="text-muted">(±${x.uncertainty})</small>` : '';
-                    return `${x.code || x.name}: <span class="text-primary">${x.value}</span>${uncertHtml}`;
+                    return `${formatChem(x.code || x.name)}: <span class="text-primary">${x.value}</span>${uncertHtml}`;
                 }).join(' | ');
             }
         } catch(e) { return val; }
@@ -720,7 +733,7 @@ $(document).ready(function() {
 
             let tr = `
             <tr class="sub-result-row" data-id="${sub.id}" data-name="${sub.name}" data-code="${sub.code || ''}">
-                <td class="fw-bold">${sub.name} <small class="text-danger">(${sub.code || '-'})</small></td>
+                <td class="fw-bold">${sub.name} <small class="text-danger">(${formatChem(sub.code) || '-'})</small></td>
                 ${isHeavyMetal ? `
                 <td><input type="number" step="any" class="form-control form-control-sm sub-device-val text-center border-warning" value="${devVal}" placeholder="Cihaz"></td>
                 <td><input type="number" step="any" class="form-control form-control-sm sub-volume-val text-center border-warning" value="${volVal}" placeholder="Hacim"></td>
@@ -928,10 +941,11 @@ $(document).ready(function() {
                         html += `
                         <tr>
                             <td class="fw-bold ps-3">${sub.name}</td>
-                            <td class="text-danger fw-bold">${sub.code || '-'}</td>
+                            <td class="text-danger fw-bold">${formatChem(sub.code) || '-'}</td>
                             <td class="text-center text-muted">${sub.unit || '-'}</td>
                             <td class="text-center pe-3">
-                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-delete-sub" data-id="${sub.id}"><i class="fas fa-trash"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 btn-edit-sub me-1" data-id="${sub.id}" data-code="${sub.code || ''}" data-name="${sub.name}" data-unit="${sub.unit || ''}" title="Düzenle"><i class="fas fa-edit"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-delete-sub" data-id="${sub.id}" title="Sil"><i class="fas fa-trash"></i></button>
                             </td>
                         </tr>`;
                     });
@@ -941,19 +955,47 @@ $(document).ready(function() {
         });
     }
 
+    // DÜZENLEME MODUNA GEÇİŞ (Mavi Edit Butonuna Tıklanınca)
+    $(document).on('click', '.btn-edit-sub', function() {
+        $('#edit_sub_param_id').val($(this).data('id'));
+        $('#sub_code').val($(this).data('code'));
+        $('#sub_name').val($(this).data('name'));
+        $('#sub_unit').val($(this).data('unit'));
+        
+        // Butonu Güncelle'ye Çevir ve İptal'i Göster
+        $('#btnSubmitSubParam').removeClass('btn-success').addClass('btn-warning text-dark').html('<i class="fas fa-edit"></i> GÜNCELLE');
+        $('#btnCancelEdit').show();
+        $('#subParamAddSection').slideDown(); // Form gizliyse aç
+    });
+
+    // İPTAL BUTONU (Düzenleme Modundan Çıkış)
+    $('#btnCancelEdit').on('click', function() {
+        $('#edit_sub_param_id').val('');
+        $('#sub_code, #sub_name, #sub_unit').val('');
+        $('#btnSubmitSubParam').removeClass('btn-warning text-dark').addClass('btn-success').html('<i class="fas fa-save"></i> KAYDET');
+        $(this).hide();
+    });
+
+    // KAYDET VEYA GÜNCELLE MOTORU
     $('#addSubParamForm').on('submit', function(e) {
         e.preventDefault(); 
         let mainId = $('#mainParamSelect').val();
+        let editId = $('#edit_sub_param_id').val(); 
         if(!mainId) return;
 
         let btn = $('#btnSubmitSubParam'); 
+        let origHtml = btn.html();
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
 
+        let isEdit = (editId !== "");
+        let url = isEdit ? "/admin/test-management/sub-parameters/" + editId : "{{ route('admin.test-management.sub-parameters.store') }}";
+
         $.ajax({
-            url: "{{ route('admin.test-management.sub-parameters.store') }}", 
-            type: "POST", 
+            url: url, 
+            type: "POST", // DİKKAT: Her zaman POST gönderiyoruz!
             data: { 
                 _token: "{{ csrf_token() }}", 
+                _method: isEdit ? "PUT" : "POST", // LARAVEL'E SİHİRLİ DOKUNUŞ: Arka planda PUT yap diyoruz.
                 scope_parameter_id: mainId, 
                 code: $('#sub_code').val(), 
                 name: $('#sub_name').val(), 
@@ -962,15 +1004,21 @@ $(document).ready(function() {
             success: function(res) {
                 if(res.status === 'success') { 
                     toastr.success(res.message); 
-                    $('#sub_code, #sub_name, #sub_unit').val(''); 
-                    $('#subParamAddSection').slideUp(); 
+                    $('#btnCancelEdit').click(); 
+                    if(!isEdit) $('#subParamAddSection').slideUp(); 
                     loadSubParameters(mainId); 
+                } else {
+                    toastr.error(res.message);
                 }
             },
-            error: function() { toastr.error('Kayıt başarısız! Form verilerini kontrol edin.'); },
-            complete: function() { btn.prop('disabled', false).html('<i class="fas fa-save"></i> KAYDET'); }
+            error: function(xhr) { 
+                let errMsg = xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Kayıt başarısız! Form verilerini kontrol edin.';
+                toastr.error(errMsg); 
+            },
+            complete: function() { btn.prop('disabled', false).html(origHtml); }
         });
     });
+    
 
     $(document).on('click', '.btn-delete-sub', function() {
         if(confirm('Bu alt parametreyi silmek istediğinize emin misiniz?')) {

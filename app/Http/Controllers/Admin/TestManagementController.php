@@ -226,4 +226,29 @@ class TestManagementController extends Controller
         \App\Models\SubParameter::destroy($id);
         return response()->json(['status' => 'success', 'message' => 'Alt parametre silindi.']);
     }
+
+    /**
+     * YENİ: Alt Parametreyi Güncelle (Edit Modu)
+     */
+    public function updateSubParameter(Request $request, $id)
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+        ]);
+
+        try {
+            // Model adını kendi yapına göre kontrol et (örn: ScopeParameterItem vb.)
+            $sub = \App\Models\SubParameter::findOrFail($id);
+            
+            $sub->update([
+                'code' => $request->code,
+                'name' => $request->name,
+                'unit' => $request->unit
+            ]);
+
+            return response()->json(['status' => 'success', 'message' => 'Alt parametre başarıyla güncellendi.']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
+        }
+    }
 }
