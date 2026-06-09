@@ -41,4 +41,22 @@ class AnalysisMethod extends Model
     {
         return $this->belongsTo(User::class, 'approved_by');
     }
+
+    /**
+     * Metoda bağlı cihazlar (Many-to-Many)
+     */
+    public function devices()
+    {
+        // Eğer pivot tablonun adı farklıysa 'analysis_method_device' kısmını kendi tablo adına göre değiştir.
+        return $this->belongsToMany(Device::class, 'analysis_method_device', 'analysis_method_id', 'device_id');
+    }
+
+    /**
+     * Metoda bağlı kimyasallar/malzemeler (Many-to-Many)
+     */
+    public function materials()
+    {
+        // Eğer pivot tablonun adı farklıysa 'analysis_method_material' kısmını kendi tablo adına göre değiştir.
+        return $this->belongsToMany(Material::class, 'analysis_method_material', 'analysis_method_id', 'material_id');
+    }
 }

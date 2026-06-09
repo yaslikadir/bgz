@@ -49,17 +49,18 @@
     foreach($offersForAnalysis as $offer) {
         $totalParams = 0;
         $enteredParams = 0;
-        $activeItemsCount = $offer->items->count();
 
         foreach($offer->samples as $sample) {
             if ($sample->global_status == 'İmha Edildi') continue;
             
-            $totalParams += $activeItemsCount;
+            // 1 Barkod = 1 Parametre olduğu için her numunede sayacı 1 artırıyoruz
+            $totalParams++; 
             
+            // Numuneye ait kaydedilmiş bir sonuç var mı kontrol et
             foreach($sample->workOrders as $wo) {
-                $isOfferParam = $offer->items->contains('scope_parameter_id', $wo->scope_parameter_id);
-                if ($isOfferParam && $wo->result && !empty($wo->result->result_value)) {
+                if ($wo->result && !empty($wo->result->result_value)) {
                     $enteredParams++;
+                    break; // Bu numune için sonuç bulundu, diğer iş emirlerine bakmaya gerek yok
                 }
             }
         }
@@ -433,10 +434,54 @@ $(document).ready(function() {
         return '';
     }
 
+    // Numuneleri benzersiz id'ye göre tekilleştirir (aynı barkodun tekrar yazılmasını önler)
+    function dedupeById(list) {
+        if (!Array.isArray(list)) return [];
+        let seen = new Set();
+        return list.filter(function(s) {
+            let key = s.id != null ? s.id : s.barcode;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    }
+
+    // Teklif kalemlerini parametre id'sine göre tekilleştirir (aynı analiz parametresinin tekrarını önler)
+    function dedupeOfferItems(list) {
+        if (!Array.isArray(list)) return [];
+        let seen = new Set();
+        return list.filter(function(item) {
+            if (!item.parameter) return true;
+            let key = item.parameter.id;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    }
+
     function renderAnalysisForm(res) {
-        let samples = res.samples;
-        let offerItems = res.offer.items;
+        // BARKOD ÇOĞALTMA DÜZELTMESİ:
+        // Tablo "her numune x her parametre" çarpımı ile üretiliyor. Backend ilişkilerinden (JOIN)
+        // kaynaklı olarak res.samples içinde aynı numune veya res.offer.items içinde aynı parametre
+        // birden fazla kez gelebiliyor. Bu durumda her barkod, tekrar sayısı kadar katlanarak yazılıyor.
+        // Çözüm: render etmeden önce iki diziyi de benzersiz ID'ye göre tekilleştirmek.
+        let samples = dedupeById(res.samples);
+        let offerItems = dedupeOfferItems(res.offer.items);
         let methods = res.methods;
+
+        // YENİ EKLENEN KISIM: Backend'den gelen ilave parametreleri sanal teklif kalemi olarak havuzda topla
+        if (res.extra_parameters) {
+            res.extra_parameters.forEach(function(param) {
+                // Bu parametre zaten teklif kalemlerinde yoksa ekle
+                let exists = offerItems.find(i => i.parameter && i.parameter.id === param.id);
+                if (!exists) {
+                    offerItems.push({
+                        id: 'ext_' + param.id, // Çakışma olmasın diye prefix
+                        parameter: param
+                    });
+                }
+            });
+        }
 
         let html = `
         <div class="manual-search-container">
@@ -446,10 +491,14 @@ $(document).ready(function() {
                     <span class="badge bg-success p-2">Girilen: <span id="countEntered">0</span></span>
                     <span class="badge bg-warning text-dark p-2">Bekleyen: <span id="countPending">0</span></span>
                 </div>
-                <div class="btn-group btn-group-sm">
+                <div class="btn-group btn-group-sm me-2">
                     <button type="button" class="btn btn-outline-primary active manual-filter-btn" data-filter="all">Tümü</button>
                     <button type="button" class="btn btn-outline-success manual-filter-btn" data-filter="entered">Girilenler</button>
                     <button type="button" class="btn btn-outline-warning manual-filter-btn" data-filter="pending">Bekleyenler</button>
+                </div>
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-info manual-filter-btn" data-filter="raporlama"><i class="fas fa-lightbulb me-1"></i> Raporlama</button>
+                    <button type="button" class="btn btn-outline-dark manual-filter-btn" data-filter="analiz"><i class="fas fa-flask me-1"></i> Analiz</button>
                 </div>
             </div>
             <div class="dt-search-large">
@@ -478,117 +527,130 @@ $(document).ready(function() {
                         <tbody>`;
         
         samples.forEach(function(sample) {
-            offerItems.forEach(function(item) {
-                if(item.parameter) {
-                    let existingOrder = sample.work_orders ? sample.work_orders.find(wo => wo.scope_parameter_id == item.parameter.id) : null;
-                    let existingResult = existingOrder && existingOrder.result ? existingOrder.result : null;
-                    
-                    let rValue = existingResult ? existingResult.result_value : '';
-                    let rUncert = existingResult ? existingResult.uncertainty : '';
-                    let rNote = existingResult ? existingResult.raw_data : '';
-                    
-                    let pMin = item.parameter.limit_min !== null ? item.parameter.limit_min : '';
-                    let pMax = item.parameter.limit_max !== null ? item.parameter.limit_max : '';
-                    let refText = (pMin !== '' || pMax !== '') ? `${pMin} - ${pMax}` : '-';
+            // YENİ EKLENEN KISIM: Hem yeni (analysis_summary) hem de eski (description) numuneler için yedekli okuma
+            let contentStr = sample.analysis_summary || sample.description || '';
+            let item = offerItems.find(i => i.parameter && i.parameter.name.trim().toLowerCase() === contentStr.trim().toLowerCase());
+            
+            // Eğer numunenin parametresi teklifte bulunursa satırı çiz
+            if(item && item.parameter) {
+                // Dinamik olarak kaydedilen bir iş emri/sonuç var mı kontrolü
+                let existingOrder = sample.work_orders ? sample.work_orders.find(wo => wo.scope_parameter_id == item.parameter.id) : null;
+                let existingResult = existingOrder && existingOrder.result ? existingOrder.result : null;
+                
+                let rValue = existingResult ? existingResult.result_value : '';
+                let rUncert = existingResult ? existingResult.uncertainty : '';
+                let rNote = existingResult ? existingResult.raw_data : '';
+                
+                let pMin = item.parameter.limit_min !== null ? item.parameter.limit_min : '';
+                let pMax = item.parameter.limit_max !== null ? item.parameter.limit_max : '';
+                let refText = (pMin !== '' || pMax !== '') ? `${pMin} - ${pMax}` : '-';
 
-                    // YENİ: KAPSAM ADINI ÇEK VE AĞIR METAL KONTROLÜ YAP
-                    let scopeName = item.parameter.scope_type ? item.parameter.scope_type.name : 'Kapsam Tanımsız';
-                    let isHeavyMetal = item.parameter.name.toLowerCase().includes('ağır metal');
+                let scopeName = item.parameter.scope_type ? item.parameter.scope_type.name : 'Kapsam Tanımsız';
+                let isHeavyMetal = item.parameter.name.toLowerCase().includes('ağır metal');
 
-                    let colorClass = ''; let bgClass = '';
-                    let isFilled = false;
-                    if (existingResult && existingResult.result_value !== '') {
-                        isFilled = true;
-                        if (existingResult.conformance === 'Uygun') colorClass = 'text-success border-success bg-success-subtle';
-                        else if (existingResult.conformance === 'Uygun Değil') { colorClass = 'text-danger border-danger bg-danger-subtle'; bgClass = 'bg-danger-subtle'; }
-                        else colorClass = 'text-primary border-primary bg-light';
-                    }
+                let colorClass = ''; let bgClass = '';
+                let isFilled = false;
+                if (existingResult && existingResult.result_value !== '') {
+                    isFilled = true;
+                    if (existingResult.conformance === 'Uygun') colorClass = 'text-success border-success bg-success-subtle';
+                    else if (existingResult.conformance === 'Uygun Değil') { colorClass = 'text-danger border-danger bg-danger-subtle'; bgClass = 'bg-danger-subtle'; }
+                    else colorClass = 'text-primary border-primary bg-light';
+                }
 
-                    let methodText = item.parameter.analysis_methods || '';
-                    let methodLink = `<span class="text-muted fw-normal">${methodText || 'Metot Yok'}</span>`;
-                    if (methodText && methods) {
-                        let matchedMethod = methods.find(m => methodText.toUpperCase().includes(m.code.toUpperCase()));
-                        if (matchedMethod) methodLink = `<a href="/admin/methods/${matchedMethod.id}" target="_blank" class="metot-link"><i class="fas fa-external-link-alt me-1"></i>${methodText}</a>`;
-                    }
+                let methodText = item.parameter.analysis_methods || '';
+                let methodLink = `<span class="text-muted fw-normal">${methodText || 'Metot Yok'}</span>`;
+                if (methodText && methods) {
+                    let matchedMethod = methods.find(m => methodText.toUpperCase().includes(m.code.toUpperCase()));
+                    if (matchedMethod) methodLink = `<a href="/admin/methods/${matchedMethod.id}" target="_blank" class="metot-link"><i class="fas fa-external-link-alt me-1"></i>${methodText}</a>`;
+                }
 
-                    let barcodeCell = `
-                        <td class="fw-bold font-monospace text-primary align-middle text-center bg-light">
-                            ${sample.barcode} <br>
-                            <span class="badge ${sample.global_status == 'Analiz Aşamasında' ? 'bg-warning text-dark' : 'bg-secondary'} mt-1 fw-normal" style="font-size:0.7rem;">${sample.global_status}</span>
+                let rawSampleContent = sample.description || sample.analysis_summary || 'Belirtilmedi';
+                // Sadece Numune Kabul'de girilen Açıklama/İçerik alanını göster, parametre adını buraya karıştırma
+                // Uzun açıklamaları şık bir Tooltip hotspot'u ile göster
+                let fullDesc = sample.description ? sample.description.replace(/"/g, '&quot;') : '';
+                let displayContent = '';
+
+                if (fullDesc) {
+                    // Metin 35 karakterden uzunsa kırp ve sonuna ... ekle
+                    let shortDesc = fullDesc.length > 35 ? fullDesc.substring(0, 35) + '...' : fullDesc;
+                    // Altı noktalı çizgili, mouse imleci yardım ikonuna dönen şık bir span
+                    displayContent = `<span data-bs-toggle="tooltip" data-bs-placement="right" title="${fullDesc}" style="cursor: help; border-bottom: 1px dotted #888;">${shortDesc}</span>`;
+                } else {
+                    displayContent = '<span class="text-muted fst-italic">İçerik Girilmemiş</span>';
+                }
+
+                let barcodeCell = `
+                    <td class="fw-bold font-monospace text-primary align-middle text-center bg-light">
+                        ${sample.barcode} <br>
+                        <span class="badge ${sample.global_status == 'Analiz Aşamasında' ? 'bg-warning text-dark' : 'bg-secondary'} mt-1 fw-normal" style="font-size:0.7rem;">${sample.global_status}</span>
+                    </td>`;
+
+                let contentCell = `<td class="align-middle bg-light text-dark fw-bold" style="font-size:0.75rem;"><i class="fas fa-clipboard-list text-warning me-1"></i> ${displayContent}</td>`;
+
+                let hasSubParams = item.parameter.sub_parameters && item.parameter.sub_parameters.length > 0;
+                let valueCell = ''; let uncertaintyCell = ''; let noteCell = '';
+
+                if (hasSubParams) {
+                    let isJsonFilled = false;
+                    try {
+                        let parsed = JSON.parse(rValue);
+                        if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) isJsonFilled = true;
+                    } catch(e) {}
+                    if(isJsonFilled) isFilled = true;
+
+                    let btnClass = isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark';
+                    let btnIcon = isJsonFilled ? 'fa-edit' : 'fa-list-ol';
+                    let btnText = isJsonFilled ? 'Değerleri Düzenle' : 'Alt Değerleri Gir';
+
+                    valueCell = `
+                        <td>
+                            <input type="hidden" name="results[${sample.id}][${item.parameter.id}][value]" class="json-val-input" id="val_${sample.id}_${item.parameter.id}" value="${rValue.replace(/"/g, '&quot;')}">
+                            <button type="button" class="btn btn-sm ${btnClass} w-100 fw-bold shadow-sm btn-open-subs" data-sample="${sample.id}" data-param="${item.parameter.id}">
+                                <i class="fas ${btnIcon} me-1"></i> <span class="btn-text">${btnText}</span> (${item.parameter.sub_parameters.length})
+                            </button>
+                            <div class="small mt-1 text-muted fw-bold" id="summary_${sample.id}_${item.parameter.id}">${formatSubResultSummary(rValue)}</div>
                         </td>`;
-                    
-                    let rawSampleContent = sample.description || sample.analysis_summary || 'Belirtilmedi';
-                    let sampleContentHtml = sample.description || sample.analysis_summary ? rawSampleContent : '<span class="text-muted fst-italic">Belirtilmedi</span>';
-                    
-                    let contentCell = `<td class="align-middle bg-light text-dark fw-bold" style="font-size:0.75rem;"><i class="fas fa-clipboard-list text-warning me-1"></i> ${sampleContentHtml}</td>`;
-
-                    let hasSubParams = item.parameter.sub_parameters && item.parameter.sub_parameters.length > 0;
-                    let valueCell = ''; let uncertaintyCell = ''; let noteCell = '';
-
-                    if (hasSubParams) {
-                        let isJsonFilled = false;
-                        try {
-                            let parsed = JSON.parse(rValue);
-                            if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) isJsonFilled = true;
-                        } catch(e) {}
-                        if(isJsonFilled) isFilled = true;
-
-                        let btnClass = isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark';
-                        let btnIcon = isJsonFilled ? 'fa-edit' : 'fa-list-ol';
-                        let btnText = isJsonFilled ? 'Değerleri Düzenle' : 'Alt Değerleri Gir';
-
+                    uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][uncertainty]" class="form-control form-control-sm bg-light text-muted text-center" value="" placeholder="-" readonly tabindex="-1"></td>`;
+                    noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm bg-light text-muted" value="" placeholder="Alt detaydan giriniz" readonly tabindex="-1"></td>`;
+                } else {
+                    if (isHeavyMetal) {
                         valueCell = `
                             <td>
-                                <input type="hidden" name="results[${sample.id}][${item.parameter.id}][value]" class="json-val-input" id="val_${sample.id}_${item.parameter.id}" value="${rValue.replace(/"/g, '&quot;')}">
-                                <button type="button" class="btn btn-sm ${btnClass} w-100 fw-bold shadow-sm btn-open-subs" data-sample="${sample.id}" data-param="${item.parameter.id}">
-                                    <i class="fas ${btnIcon} me-1"></i> <span class="btn-text">${btnText}</span> (${item.parameter.sub_parameters.length})
-                                </button>
-                                <div class="small mt-1 text-muted fw-bold" id="summary_${sample.id}_${item.parameter.id}">${formatSubResultSummary(rValue)}</div>
+                                <div class="d-flex gap-1 mb-1">
+                                    <input type="number" step="any" class="form-control form-control-sm single-dev-val border-warning" placeholder="Cihaz">
+                                    <input type="number" step="any" class="form-control form-control-sm single-vol-val border-warning" value="0.05" placeholder="Hacim">
+                                </div>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="results[${sample.id}][${item.parameter.id}][value]" class="form-control result-input single-calc-res bg-light fw-bold text-primary ${colorClass}" value="${rValue}" placeholder="Sonuç" readonly tabindex="-1">
+                                    <span class="input-group-text bg-light fw-bold text-muted">${item.parameter.unit || ''}</span>
+                                </div>
                             </td>`;
-                        uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][uncertainty]" class="form-control form-control-sm bg-light text-muted text-center" value="" placeholder="-" readonly tabindex="-1"></td>`;
-                        noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm bg-light text-muted" value="" placeholder="Alt detaydan giriniz" readonly tabindex="-1"></td>`;
                     } else {
-                        // Eğer tekil parametre ama Ağır Metal ise yine cihaz/hacim hesabı yapalım
-                        if (isHeavyMetal) {
-                            valueCell = `
-                                <td>
-                                    <div class="d-flex gap-1 mb-1">
-                                        <input type="number" step="any" class="form-control form-control-sm single-dev-val border-warning" placeholder="Cihaz">
-                                        <input type="number" step="any" class="form-control form-control-sm single-vol-val border-warning" value="0.05" placeholder="Hacim">
-                                    </div>
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" name="results[${sample.id}][${item.parameter.id}][value]" class="form-control result-input single-calc-res bg-light fw-bold text-primary ${colorClass}" value="${rValue}" placeholder="Sonuç" readonly tabindex="-1">
-                                        <span class="input-group-text bg-light fw-bold text-muted">${item.parameter.unit || ''}</span>
-                                    </div>
-                                </td>`;
-                        } else {
-                            valueCell = `
-                                <td>
-                                    <div class="input-group input-group-sm">
-                                        <input type="text" name="results[${sample.id}][${item.parameter.id}][value]" class="form-control result-input ${colorClass}" value="${rValue}" placeholder="Değer" autocomplete="off">
-                                        <span class="input-group-text bg-light fw-bold text-muted">${item.parameter.unit || ''}</span>
-                                    </div>
-                                </td>`;
-                        }
-                        
-                        uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][uncertainty]" class="form-control form-control-sm" value="${rUncert}" placeholder="Örn: 0.2" autocomplete="off"></td>`;
-                        noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm" value="${rNote}" placeholder="Not..." autocomplete="off"></td>`;
+                        valueCell = `
+                            <td>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="results[${sample.id}][${item.parameter.id}][value]" class="form-control result-input ${colorClass}" value="${rValue}" placeholder="Değer" autocomplete="off">
+                                    <span class="input-group-text bg-light fw-bold text-muted">${item.parameter.unit || ''}</span>
+                                </div>
+                            </td>`;
                     }
-
-                    // YENİ: KAPSAM ADINI KIRMIZI BASTIĞIMIZ YER
-                    html += `
-                        <tr class="${bgClass} analysis-row" data-filled="${isFilled ? '1' : '0'}" data-search="${(sample.barcode + ' ' + item.parameter.name + ' ' + rawSampleContent).toLowerCase().replace(/"/g, '')}">
-                            ${barcodeCell} ${contentCell} 
-                            <td class="fw-bold text-dark">
-                                ${item.parameter.name} 
-                                <br><small class="text-danger fw-bold"><i class="fas fa-layer-group me-1"></i>${scopeName}</small>
-                                <br><small>${methodLink}</small>
-                            </td>
-                            <td class="text-center text-muted fw-bold small bg-light">${refText}</td>
-                            ${valueCell} ${uncertaintyCell} ${noteCell}
-                        </tr>`;
+                    
+                    uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][uncertainty]" class="form-control form-control-sm" value="${rUncert}" placeholder="Örn: 0.2" autocomplete="off"></td>`;
+                    noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm" value="${rNote}" placeholder="Not..." autocomplete="off"></td>`;
                 }
-            });
+
+                html += `
+                    <tr class="${bgClass} analysis-row" data-sampleid="${sample.id}" data-filled="${isFilled ? '1' : '0'}" data-paramname="${item.parameter.name.toLowerCase().replace(/"/g, '')}" data-search="${(sample.barcode + ' ' + item.parameter.name + ' ' + (sample.description || '')).toLowerCase().replace(/"/g, '')}">
+                        ${barcodeCell} ${contentCell} 
+                        <td class="fw-bold text-dark">
+                            ${item.parameter.name} 
+                            <br><small class="text-danger fw-bold"><i class="fas fa-layer-group me-1"></i>${scopeName}</small>
+                            <br><small>${methodLink}</small>
+                        </td>
+                        <td class="text-center text-muted fw-bold small bg-light">${refText}</td>
+                        ${valueCell} ${uncertaintyCell} ${noteCell}
+                    </tr>`;
+            }
         });
         
         html += `           </tbody>
@@ -621,8 +683,17 @@ $(document).ready(function() {
             $('#globalFileLink').html(`<a href="/storage/${res.offer.raw_data_file}" target="_blank" class="badge bg-success p-2 fs-6 text-decoration-none shadow-sm"><i class="fas fa-download me-1"></i> Yüklü Ham Data Dosyasını İndir</a>`);
         }
 
+        
+
         updateDashboardCounts();
-    }
+
+        // YENİ EKLENEN: Tablo ekrana çizildikten sonra Tooltip'leri (Hotspot) aktif et
+        let tooltipTriggerList = [].slice.call(document.querySelectorAll('#bulkResultsTableManual [data-bs-toggle="tooltip"]'));
+        tooltipTriggerList.map(function (tooltipTriggerEl) {
+            return new bootstrap.Tooltip(tooltipTriggerEl);
+        });
+    } // <-- Bu parantez renderAnalysisForm fonksiyonunun kapanış parantezidir
+    
 
     // ==========================================
     // MANUEL FİLTRELEME VE ARAMA SİSTEMİ
@@ -644,12 +715,16 @@ $(document).ready(function() {
             let row = $(this);
             let rowSearchText = row.attr('data-search');
             let isFilled = row.attr('data-filled') === '1';
+            let paramName = row.attr('data-paramname') || '';
+            let isAydinlatma = paramName.indexOf('aydınlatma') > -1;
 
             let matchesSearch = rowSearchText.indexOf(searchText) > -1;
             let matchesFilter = true;
 
             if (filterMode === 'entered') matchesFilter = isFilled;
             else if (filterMode === 'pending') matchesFilter = !isFilled;
+            else if (filterMode === 'raporlama') matchesFilter = isAydinlatma;
+            else if (filterMode === 'analiz') matchesFilter = !isAydinlatma;
 
             if (matchesSearch && matchesFilter) row.show();
             else row.hide();
@@ -682,6 +757,22 @@ $(document).ready(function() {
         });
 
         $('#countTotal').text(total); $('#countEntered').text(entered); $('#countPending').text(total - entered);
+
+        // "TÜMÜ BİTTİ" butonu: Sadece tablodaki TÜM analizlere değer girildiğinde aktif olur.
+        // Eksik (değersiz) satır varsa buton pasif kalır ve raporlamaya gönderilemez.
+        let allFilled = (total > 0 && entered === total);
+        let $completeBtn = $('#btnCompleteOffer');
+        if (allFilled) {
+            $completeBtn.prop('disabled', false)
+                .removeClass('btn-secondary')
+                .addClass('btn-success')
+                .attr('title', 'Tüm sonuçlar girildi, raporlamaya gönderebilirsiniz.');
+        } else {
+            $completeBtn.prop('disabled', true)
+                .removeClass('btn-success')
+                .addClass('btn-secondary')
+                .attr('title', total === 0 ? 'Analiz bulunamadı.' : ((total - entered) + ' adet parametreye henüz değer girilmedi.'));
+        }
     }
 
     $(document).on('keyup change', '.result-input', function() { updateDashboardCounts(); });
@@ -872,6 +963,16 @@ $(document).ready(function() {
 
     $('#btnCompleteOffer').click(function() {
         if(!currentOfferId) return;
+
+        // GÜVENLİK KONTROLÜ: Önce sayıları tazele ve eksik değer varsa engelle
+        updateDashboardCounts();
+        let total = parseInt($('#countTotal').text()) || 0;
+        let entered = parseInt($('#countEntered').text()) || 0;
+        if (total === 0 || entered < total) {
+            toastr.warning('Raporlamaya göndermeden önce TÜM analizlere (' + entered + '/' + total + ') sonuç değeri girmelisiniz. Eksik: ' + (total - entered) + ' adet.', 'Eksik Sonuç');
+            return;
+        }
+
         if(confirm('TÜM numunelerin TÜM parametre sonuçlarını girdiğinizden emin misiniz? Onaylarsanız numuneler Raporlama departmanına aktarılacaktır.')) {
             let btn = $(this); let origHtml = btn.html();
             btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-2"></i> BEKLEYİN...');

@@ -277,6 +277,7 @@
                                     <option value="Mikrodalga Yakma (Digestion)">Mikrodalga Yakma (Digestion)</option>
                                     <option value="Kurutma / Nem Alma">Kurutma / Nem Alma</option>
                                     <option value="Seyreltme">Seyreltme</option>
+                                    <option value="Ön İşlem Yok">Ön İşlem Yok</option>
                                 </select>
                             </div>
                             <div class="col-md-3">
@@ -710,11 +711,15 @@ $(document).ready(function() {
                 if(res.status === 'success') {
                     let html = '';
                     res.data.forEach(function(item) {
-                        let dynamicCol = (item.acceptor ? item.acceptor.name : '-') + '<br><small>'+(item.storage_location ? item.storage_location.name : '')+'</small>';
-                        html += `
-                        <tr class="sample-row">
-                            <td class="text-center"><input type="checkbox" class="form-check-input sample-checkbox" value="${item.id}" style="width:1.3em; height:1.3em;"></td>
-                            <td class="font-monospace fw-bold text-primary">${item.barcode}</td>
+    let dynamicCol = (item.acceptor ? item.acceptor.name : '-') + '<br><small>'+(item.storage_location ? item.storage_location.name : '')+'</small>';
+    
+    // YENİ: Hem analysis_summary hem de description kontrol ediliyor
+    let contentStr = item.analysis_summary || item.description || '-'; 
+    
+    html += `
+    <tr class="sample-row">
+        <td class="text-center"><input type="checkbox" class="form-check-input sample-checkbox" value="${item.id}" style="width:1.3em; height:1.3em;"></td>
+        <td class="font-monospace fw-bold text-primary">${item.barcode}</td>
                             <td>${item.analysis_summary || '-'}</td>
                             <td><span class="badge bg-warning text-dark">${item.global_status || 'Kabul Edildi'}</span></td>
                             <td class="small">${dynamicCol}</td>

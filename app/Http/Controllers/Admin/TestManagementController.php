@@ -34,7 +34,6 @@ class TestManagementController extends Controller
      */
     public function getOfferDetails($offerId)
     {
-        // GÜNCELLEME: 'items.parameter.scopeType' ilişkisi eklendi ki ekrana kırmızı kapsamı basabilsin!
         $offer = Offer::with(['items.parameter.subParameters', 'items.parameter.scopeType'])->findOrFail($offerId);
         
         $samples = Sample::with(['workOrders.result', 'workOrders.analyst'])
@@ -42,7 +41,15 @@ class TestManagementController extends Controller
             ->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında'])
             ->get();
 
-        // Metotları linkleyebilmek için tüm metotları çekiyoruz
+        // YENİ: Teklif kalemlerinde olmayan ama numunelere (barkodlara) atanmış parametreleri bul
+        $sampleParamNames = $samples->map(function($s) {
+            return trim($s->analysis_summary ?: $s->description);
+        })->filter()->unique()->toArray();
+
+        $extraParameters = \App\Models\ScopeParameter::with(['subParameters', 'scopeType'])
+            ->whereIn('name', $sampleParamNames)
+            ->get();
+
         $methods = AnalysisMethod::select('id', 'code', 'name')->get();
 
         if ($samples->isEmpty()) {
@@ -53,6 +60,7 @@ class TestManagementController extends Controller
             'status' => 'success',
             'offer' => $offer,
             'samples' => $samples,
+            'extra_parameters' => $extraParameters, // YENİ: Ekrana sanal kalemleri yolluyoruz
             'methods' => $methods
         ]);
     }

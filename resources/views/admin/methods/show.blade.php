@@ -22,7 +22,7 @@
             @endif
 
             {{-- ONAY BEKLİYORSA VE ADMİNSE --}}
-            @if($method->status == 'Pending' && auth()->user()->role == 'admin')
+            @if($method->status == 'Pending' && auth()->user()->hasRole('admin'))
                 <form action="{{ route('admin.methods.approve', $method->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Bu metodu yayınlamak üzeresiniz. Eski versiyon arşivlenecek. Onaylıyor musunuz?')">
                     @csrf
                     <button class="btn btn-success fw-bold shadow-sm ms-2">
@@ -40,9 +40,12 @@
         <div class="col-lg-9">
             
             {{-- DURUM BİLDİRİMİ --}}
-            @if($method->status == 'Draft') <div class="alert alert-warning border-warning"><i class="fas fa-pen-nib me-2"></i> Bu metot şu an <strong>TASLAK</strong> aşamasındadır.</div>
-            @elseif($method->status == 'Pending') <div class="alert alert-info border-info"><i class="fas fa-clock me-2"></i> Bu metot <strong>ONAY BEKLİYOR</strong>.</div>
-            @elseif($method->status == 'Archived') <div class="alert alert-secondary bg-secondary text-white"><i class="fas fa-archive me-2"></i> Bu metot <strong>ARŞİVLENMİŞTİR</strong>. Güncel sürümü kullanınız.</div>
+            @if($method->status == 'Draft') 
+                <div class="alert alert-warning border-warning shadow-sm"><i class="fas fa-pen-nib me-2"></i> Bu metot şu an <strong>TASLAK</strong> aşamasındadır.</div>
+            @elseif($method->status == 'Pending') 
+                <div class="alert alert-info border-info shadow-sm"><i class="fas fa-clock me-2"></i> Bu metot <strong>ONAY BEKLİYOR</strong>.</div>
+            @elseif($method->status == 'Archived') 
+                <div class="alert alert-secondary bg-secondary text-white shadow-sm"><i class="fas fa-archive me-2"></i> Bu metot <strong>ARŞİVLENMİŞTİR</strong>. Lütfen güncel sürümü kullanınız.</div>
             @endif
 
             <div class="card shadow mb-4">
@@ -51,37 +54,67 @@
                 </div>
                 <div class="card-body">
                     <div class="fs-6 text-dark">
-                        {!! $method->description ?? '<em>Açıklama girilmemiş.</em>' !!}
+                        {!! $method->description ?? '<em class="text-muted">Açıklama girilmemiş.</em>' !!}
                     </div>
                 </div>
             </div>
 
             <div class="card shadow mb-4">
-                <div class="card-header py-3 bg-white border-bottom">
-                    <h5 class="m-0 fw-bold text-dark text-uppercase"><i class="fas fa-flask me-2 text-danger"></i>Uygulama Prosedürü</h5>
+                <div class="card-header py-3 bg-white border-bottom d-flex justify-content-between align-items-center">
+                    <h5 class="m-0 fw-bold text-dark text-uppercase">
+                        <i class="fas fa-flask me-2 text-danger"></i>Uygulama Prosedürü
+                    </h5>
+                    {{-- PDF DOSYASI VARSA BUTON GÖSTER --}}
+                    @if($method->procedure_pdf)
+                        <a href="{{ asset('storage/' . $method->procedure_pdf) }}" target="_blank" class="btn btn-sm btn-danger fw-bold shadow-sm">
+                            <i class="fas fa-file-pdf me-1"></i> PROSEDÜR PDF GÖRÜNTÜLE
+                        </a>
+                    @endif
                 </div>
                 <div class="card-body">
                     <div class="procedure-content p-2" style="font-size: 1.05rem; line-height: 1.7;">
-                        {{-- HTML ÇIKTISI BURAYA --}}
-                        {!! $method->procedure ?? '<div class="text-muted text-center py-5">Prosedür içeriği henüz girilmemiş.</div>' !!}
+                        {!! $method->procedure ?? '<div class="text-muted text-center py-4">Prosedür metni girilmemiş.</div>' !!}
                     </div>
                 </div>
             </div>
 
+            {{-- DİNAMİK CİHAZ VE KİMYASAL LİSTELERİ --}}
             <div class="row">
                 <div class="col-md-6">
-                    <div class="card shadow mb-4 h-100">
-                        <div class="card-header py-2 bg-light fw-bold">Gerekli Cihazlar</div>
-                        <div class="card-body">
-                            {!! nl2br(e($method->equipment_needs)) !!}
+                    <div class="card shadow mb-4 h-100 border-left-success">
+                        <div class="card-header py-2 bg-light fw-bold">
+                            <i class="fas fa-microscope text-success me-1"></i> Gerekli Cihaz & Ekipmanlar
+                        </div>
+                        <div class="card-body p-0">
+                            <ul class="list-group list-group-flush small">
+                                @forelse($method->devices as $d)
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span class="fw-bold">{{ $d->name }}</span>
+                                        <span class="badge bg-light text-dark border font-monospace">{{ $d->inventory_no ?? '-' }}</span>
+                                    </li>
+                                @empty
+                                    <li class="list-group-item text-muted text-center py-3">Bu metot için kayıtlı cihaz bulunamadı.</li>
+                                @endforelse
+                            </ul>
                         </div>
                     </div>
                 </div>
                 <div class="col-md-6">
-                    <div class="card shadow mb-4 h-100">
-                        <div class="card-header py-2 bg-light fw-bold">Kimyasallar</div>
-                        <div class="card-body">
-                            {!! nl2br(e($method->chemical_needs)) !!}
+                    <div class="card shadow mb-4 h-100 border-left-info">
+                        <div class="card-header py-2 bg-light fw-bold">
+                            <i class="fas fa-vial text-info me-1"></i> Kimyasallar & Sarf Malzemeler
+                        </div>
+                        <div class="card-body p-0">
+                            <ul class="list-group list-group-flush small">
+                                @forelse($method->materials as $m)
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span class="fw-bold">{{ $m->name }}</span>
+                                        <span class="badge bg-light text-dark border font-monospace">{{ $m->sku ?? $m->cas_no ?? '-' }}</span>
+                                    </li>
+                                @empty
+                                    <li class="list-group-item text-muted text-center py-3">Bu metot için kayıtlı kimyasal bulunamadı.</li>
+                                @endforelse
+                            </ul>
                         </div>
                     </div>
                 </div>
@@ -110,6 +143,14 @@
                             <span class="badge bg-warning text-dark">Onaylanmamış</span>
                         @endif
                     </div>
+                    <div class="list-group-item">
+                        <small class="text-muted d-block">Analiz Tekniği</small>
+                        <span class="fw-bold">{{ $method->technique ?? '-' }}</span>
+                    </div>
+                    <div class="list-group-item">
+                        <small class="text-muted d-block">Deney Alanı</small>
+                        <span class="fw-bold">{{ $method->experiment_area ?? '-' }}</span>
+                    </div>
                 </div>
             </div>
 
@@ -119,8 +160,24 @@
                     <h6 class="m-0 fw-bold text-secondary">Versiyon Geçmişi</h6>
                 </div>
                 <div class="list-group list-group-flush small">
-                    @foreach($history as $h)
-                        <a href="{{ route('admin.methods.show', $h->id) }}" class="list-group-item list-group-item-action {{ $h->id == $method->id ? 'active' : '' }}">
+                    {{-- Mevcut Sürüm --}}
+                    <div class="list-group-item bg-light border-start border-4 border-primary">
+                        <div class="d-flex w-100 justify-content-between">
+                            <h6 class="mb-1 fw-bold text-primary">v{{ $method->version }}.0 (Mevcut)</h6>
+                            <small>{{ $method->created_at->format('d.m.Y') }}</small>
+                        </div>
+                        <p class="mb-1">
+                            @if($method->status == 'Published') <span class="badge bg-success">Yayında</span>
+                            @elseif($method->status == 'Draft') <span class="badge bg-warning text-dark">Taslak</span>
+                            @elseif($method->status == 'Pending') <span class="badge bg-info text-dark">Onay Bekliyor</span>
+                            @else <span class="badge bg-secondary">Arşiv</span>
+                            @endif
+                        </p>
+                    </div>
+
+                    {{-- Eski Sürümler --}}
+                    @forelse($history as $h)
+                        <a href="{{ route('admin.methods.show', $h->id) }}" class="list-group-item list-group-item-action">
                             <div class="d-flex w-100 justify-content-between">
                                 <h6 class="mb-1 fw-bold">v{{ $h->version }}.0</h6>
                                 <small>{{ $h->created_at->format('d.m.Y') }}</small>
@@ -131,9 +188,13 @@
                                 @else <span class="badge bg-warning text-dark">{{ $h->status }}</span>
                                 @endif
                             </p>
-                            <small>Hazırlayan: {{ $h->creator->name ?? '-' }}</small>
+                            <small class="text-muted">Hazırlayan: {{ $h->creator->name ?? '-' }}</small>
                         </a>
-                    @endforeach
+                    @empty
+                        <div class="list-group-item text-muted text-center py-3">
+                            Başka bir versiyon bulunmuyor.
+                        </div>
+                    @endforelse
                 </div>
             </div>
         </div>

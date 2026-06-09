@@ -11,7 +11,7 @@
     </style>
 @endpush
 
-@section('content' )
+@section('content')
 <div class="container-fluid px-4 mt-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h3 mb-0 text-gray-800">
@@ -30,6 +30,21 @@
         </div>
     </div>
 
+    {{-- Başarı veya Hata Bildirimleri --}}
+    @if(session('success'))
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <i class="fas fa-check-circle me-1"></i> {{ session('success') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
+    @if(session('error'))
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <i class="fas fa-exclamation-triangle me-1"></i> {{ session('error') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
     <div class="card shadow mb-4">
         <div class="card-header py-3 bg-light">
             <h6 class="m-0 font-weight-bold text-primary">Kayıtlı Metot Listesi</h6>
@@ -47,7 +62,7 @@
                             <th>Kontrol Tarihi / Kontrol Eden</th>
                             <th width="60" class="text-center">Sürüm</th>
                             <th width="100" class="text-center">Durum</th>
-                            <th width="120" class="text-center">İşlem</th>
+                            <th width="140" class="text-center">İşlem</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -56,15 +71,15 @@
                             <td class="text-center fw-bold">{{ $index + 1 }}</td>
                             <td>
                                 <span class="fw-bold text-primary">{{ $m->code }}</span>  
-
                                 {{ $m->name }}
                                 @if($m->technique)   
-<small class="text-muted fst-italic">({{ $m->technique }})</small> @endif
+                                    <small class="text-muted fst-italic">({{ $m->technique }})</small> 
+                                @endif
                             </td>
                             <td>
                                 <div class="small-date">
                                     <i class="far fa-calendar-alt me-1"></i>{{ $m->document_date ? \Carbon\Carbon::parse($m->document_date)->format('d.m.Y') : '-' }}  
-
+                                    <br>
                                     <i class="fas fa-history me-1"></i>{{ $m->last_revision_date ? \Carbon\Carbon::parse($m->last_revision_date)->format('d.m.Y') : '-' }}
                                 </div>
                             </td>
@@ -73,7 +88,7 @@
                             <td>
                                 <div class="control-info">
                                     <strong>{{ $m->control_date ? \Carbon\Carbon::parse($m->control_date)->format('d.m.Y') : '-' }}</strong>  
-
+                                    <br>
                                     <span class="text-muted">{{ $m->controlled_by ?? '-' }}</span>
                                 </div>
                             </td>
@@ -89,22 +104,46 @@
                             </td>
                             <td class="text-center">
                                 <div class="btn-group" role="group">
-                                    <a href="{{ route('admin.methods.show', $m->id) }}" class="btn btn-sm btn-info text-white" title="Detay"><i class="fas fa-eye"></i></a>
+                                    {{-- Detay Butonu --}}
+                                    <a href="{{ route('admin.methods.show', $m->id) }}" class="btn btn-sm btn-info text-white" title="Detay">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+
+                                    {{-- Düzenleme Butonu --}}
                                     @if($m->status == 'Draft' || $m->status == 'Pending')
-                                        <a href="{{ route('admin.methods.edit', $m->id) }}" class="btn btn-sm btn-warning text-dark" title="Düzenle"><i class="fas fa-edit"></i></a>
+                                        <a href="{{ route('admin.methods.edit', $m->id) }}" class="btn btn-sm btn-warning text-dark" title="Düzenle">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
                                     @endif
+
+                                    {{-- Revizyon Butonu --}}
                                     @if($m->status == 'Published')
                                         <form action="{{ route('admin.methods.revise', $m->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Yeni revizyon oluşturulsun mu?')">
                                             @csrf
-                                            <button class="btn btn-sm btn-dark rounded-0 rounded-end" title="Revizyon"><i class="fas fa-code-branch"></i></button>
+                                            <button type="submit" class="btn btn-sm btn-dark" title="Revizyon">
+                                                <i class="fas fa-code-branch"></i>
+                                            </button>
                                         </form>
                                     @endif
+
+                                    {{-- Onay Butonu --}}
                                     @if($m->status == 'Pending' && auth()->user()->hasRole('admin'))
                                         <form action="{{ route('admin.methods.approve', $m->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Onaylıyor musunuz?')">
                                             @csrf
-                                            <button class="btn btn-sm btn-success text-white rounded-0 rounded-end" title="Onayla"><i class="fas fa-check-double"></i></button>
+                                            <button type="submit" class="btn btn-sm btn-success text-white" title="Onayla">
+                                                <i class="fas fa-check-double"></i>
+                                            </button>
                                         </form>
                                     @endif
+
+                                    {{-- Soft Delete (Silme) Butonu --}}
+                                    <form action="{{ route('admin.methods.destroy', $m->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Bu metot protokolünü silmek istediğinize emin misiniz? (İşlem geri alınabilir arşive kaldırılacaktır)')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn btn-sm btn-danger" title="Sil">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
                                 </div>
                             </td>
                         </tr>
@@ -116,7 +155,6 @@
     </div>
 </div>
 
-<!-- Toplu Yükleme Modalı -->
 <div class="modal fade" id="bulkUploadModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -158,7 +196,7 @@
     <script src="https://cdn.datatables.net/buttons/2.4.1/js/buttons.print.min.js"></script>
 
     <script>
-        $(document ).ready(function() {
+        $(document).ready(function() {
             $('#methodsTable').DataTable({
                 "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
                 dom: 'Bfrtip',

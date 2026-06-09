@@ -590,13 +590,17 @@ Route::controller(TestManagementController::class)->prefix('test-management')->n
         });
 
         // --- RAPORLAMA ---
-        Route::controller(ReportController::class)->prefix('reporting')->name('reporting.')->group(function() {
-            Route::get('/', 'index')->name('index');
-            Route::get('/{id}', 'show')->name('show');
-            Route::get('/generate/{id}', [ReportGenerationController::class, 'create'])->name('create');
-            Route::post('/generate/{id}', [ReportGenerationController::class, 'store'])->name('store');
-            Route::get('/download/{id}', 'download')->name('download');
-        });
+Route::controller(ReportController::class)->prefix('reporting')->name('reporting.')->group(function() {
+    Route::get('/', 'index')->name('index');
+    
+    // YENİ: Analize Geri Gönderme Rotası (Wildcard /{id} rotalarından önce yazmak her zaman daha güvenlidir)
+    Route::post('/return-to-analysis/{offerId}', 'returnToAnalysis')->name('return-to-analysis');
+    
+    Route::get('/{id}', 'show')->name('show');
+    Route::get('/generate/{id}', [ReportGenerationController::class, 'create'])->name('create');
+    Route::post('/generate/{id}', [ReportGenerationController::class, 'store'])->name('store');
+    Route::get('/download/{id}', 'download')->name('download');
+});
 
         // ==================================================
         //  MALZEME, STOK VE ENVANTER
@@ -606,6 +610,7 @@ Route::controller(TestManagementController::class)->prefix('test-management')->n
         Route::get('/materials/chemical-report', [\App\Http\Controllers\Admin\MaterialController::class, 'chemicalReport'])->name('materials.chemicalReport');
         Route::get('/materials-movements', [\App\Http\Controllers\Admin\MaterialController::class, 'stockMovements'])->name('materials.movements');
         Route::patch('/materials/{id}/toggle', [\App\Http\Controllers\Admin\MaterialController::class, 'toggleStatus'])->name('materials.toggle');
+        Route::get('materials/search', [\App\Http\Controllers\Admin\MaterialController::class, 'search'])->name('materials.search');
         
         // 2. RESOURCE ROTASI (Artık yukarıda değil, ait olduğu yerde)
         Route::resource('materials', MaterialController::class);

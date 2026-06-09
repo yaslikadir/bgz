@@ -288,4 +288,43 @@ class MaterialController extends Controller
 
         return view('admin.inventory.materials.krapor', compact('materials', 'siteLogo'));
     }
+
+    /**
+     * AJAX: Kimyasal/Malzeme Arama (Select2 için)
+     */
+    public function search(Request $request)
+    {
+        $search = $request->get('term');
+        $page = $request->get('page', 1);
+        $perPage = 15; 
+
+        $materials = \App\Models\Material::query()
+            ->where(function ($query) use ($search) {
+                $query->where('name', 'like', '%' . $search . '%')
+                      ->orWhere('sku', 'like', '%' . $search . '%')
+                      ->orWhere('cas_no', 'like', '%' . $search . '%');
+            })
+            // İstersen sadece aktif olanları getir
+            ->where(function($q) {
+                $q->where('is_active', true)->orWhereNull('is_active');
+            })
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $formattedMaterials = $materials->map(function ($mat) {
+            return [
+                'id' => $mat->id,
+                'text' => $mat->name . ' (' . ($mat->sku ?? $mat->cas_no ?? 'Kod Yok') . ')',
+                'name' => $mat->name,
+                'sku' => $mat->sku,
+                'cas_no' => $mat->cas_no
+            ];
+        });
+
+        return response()->json([
+            'results' => $formattedMaterials,
+            'pagination' => [
+                'more' => $materials->hasMorePages()
+            ]
+        ]);
+    }
 }

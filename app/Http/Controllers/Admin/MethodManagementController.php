@@ -7,6 +7,7 @@ use App\Models\AnalysisMethod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class MethodManagementController extends Controller
 {
@@ -26,33 +27,55 @@ class MethodManagementController extends Controller
         $request->validate([
             'code' => 'required|string|max:50',
             'name' => 'required|string|max:255',
+            'procedure_pdf' => 'nullable|file|mimes:pdf|max:5120', // Maks 5MB PDF
         ]);
 
-        AnalysisMethod::create([
-            'code' => strtoupper($request->code),
-            'name' => $request->name,
-            'technique' => $request->technique,
-            'description' => $request->description,
-            'procedure' => $request->procedure,
-            'equipment_needs' => $request->equipment_needs,
-            'chemical_needs' => $request->chemical_needs,
-            'document_date' => $request->document_date,
-            'last_revision_date' => $request->last_revision_date,
-            'experiment_area' => $request->experiment_area,
-            'tracking_method' => $request->tracking_method,
-            'control_date' => $request->control_date,
-            'controlled_by' => $request->controlled_by,
-            'status' => 'Draft',
-            'version' => 1,
-            'created_by' => Auth::id()
-        ]);
+        try {
+            DB::beginTransaction();
 
-        return redirect()->route('admin.methods.index')->with('success', 'Metot taslağı oluşturuldu.');
+            $pdfPath = null;
+            if ($request->hasFile('procedure_pdf')) {
+                $pdfPath = $request->file('procedure_pdf')->store('methods/procedures', 'public');
+            }
+
+            $method = AnalysisMethod::create([
+                'code' => strtoupper($request->code),
+                'name' => $request->name,
+                'technique' => $request->technique,
+                'description' => $request->description,
+                'procedure' => $request->procedure,
+                'procedure_pdf' => $pdfPath, // YENİ EKLENEN PDF ALANI
+                'document_date' => $request->document_date,
+                'last_revision_date' => $request->last_revision_date,
+                'experiment_area' => $request->experiment_area,
+                'tracking_method' => $request->tracking_method,
+                'control_date' => $request->control_date,
+                'controlled_by' => $request->controlled_by,
+                'status' => 'Draft',
+                'version' => 1,
+                'created_by' => Auth::id()
+            ]);
+
+            // DİNAMİK CİHAZ VE KİMYASALLARI KAYDET (Varsa)
+            if ($request->has('devices')) {
+                $method->devices()->sync($request->devices);
+            }
+            if ($request->has('chemicals')) {
+                $method->materials()->sync($request->chemicals);
+            }
+
+            DB::commit();
+            return redirect()->route('admin.methods.index')->with('success', 'Metot taslağı oluşturuldu.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Hata: ' . $e->getMessage());
+        }
     }
 
     public function show($id)
     {
-        $method = AnalysisMethod::with(['creator', 'approver'])->findOrFail($id);
+        // İlişkileri view tarafında kullanmak için eager load (with) ile çekiyoruz
+        $method = AnalysisMethod::with(['creator', 'approver', 'devices', 'materials'])->findOrFail($id);
         
         // Bu metodun diğer versiyonlarını da bulalım (Geçmiş takibi için)
         $history = AnalysisMethod::where('code', $method->code)
@@ -65,7 +88,8 @@ class MethodManagementController extends Controller
 
     public function edit($id)
     {
-        $method = AnalysisMethod::findOrFail($id);
+        // İlişkileri view tarafında (seçili gelsin diye) yüklüyoruz
+        $method = AnalysisMethod::with(['devices', 'materials'])->findOrFail($id);
 
         if ($method->status == 'Published' || $method->status == 'Archived') {
             return back()->with('error', 'Yayınlanmış veya arşivlenmiş metotlar düzenlenemez. Lütfen "Yeni Revizyon" oluşturun.');
@@ -82,27 +106,63 @@ class MethodManagementController extends Controller
             return back()->with('error', 'Sadece taslaklar güncellenebilir.');
         }
 
-        $method->update([
-            'name' => $request->name,
-            'technique' => $request->technique,
-            'description' => $request->description,
-            'procedure' => $request->procedure,
-            'equipment_needs' => $request->equipment_needs,
-            'chemical_needs' => $request->chemical_needs,
-            'document_date' => $request->document_date,
-            'last_revision_date' => $request->last_revision_date,
-            'experiment_area' => $request->experiment_area,
-            'tracking_method' => $request->tracking_method,
-            'control_date' => $request->control_date,
-            'controlled_by' => $request->controlled_by,
-        ]);
+        try {
+            DB::beginTransaction();
 
-        if ($request->has('submit_for_approval')) {
-            $method->update(['status' => 'Pending']);
-            return redirect()->route('admin.methods.index')->with('success', 'Metot güncellendi ve onaya gönderildi.');
+            $data = [
+                'name' => $request->name,
+                'technique' => $request->technique,
+                'description' => $request->description,
+                'procedure' => $request->procedure,
+                'document_date' => $request->document_date,
+                'last_revision_date' => $request->last_revision_date,
+                'experiment_area' => $request->experiment_area,
+                'tracking_method' => $request->tracking_method,
+                'control_date' => $request->control_date,
+                'controlled_by' => $request->controlled_by,
+            ];
+
+            // PDF GÜNCELLEMESİ
+            if ($request->hasFile('procedure_pdf')) {
+                // Eski dosya varsa sil
+                if ($method->procedure_pdf) {
+                    Storage::disk('public')->delete($method->procedure_pdf);
+                }
+                $data['procedure_pdf'] = $request->file('procedure_pdf')->store('methods/procedures', 'public');
+            }
+
+            $method->update($data);
+
+            // DİNAMİK İLİŞKİLERİ GÜNCELLE (Eğer boş geldiyse tümünü silmek için boş dizi '[]' atıyoruz)
+            $method->devices()->sync($request->devices ?? []);
+            $method->materials()->sync($request->chemicals ?? []);
+
+            if ($request->has('submit_for_approval')) {
+                $method->update(['status' => 'Pending']);
+                DB::commit();
+                return redirect()->route('admin.methods.index')->with('success', 'Metot güncellendi ve onaya gönderildi.');
+            }
+
+            DB::commit();
+            return back()->with('success', 'Taslak güncellendi.');
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->with('error', 'Hata: ' . $e->getMessage());
         }
+    }
 
-        return back()->with('success', 'Taslak güncellendi.');
+    /**
+     * SİLME (SOFT DELETE)
+     */
+    public function destroy($id)
+    {
+        $method = AnalysisMethod::findOrFail($id);
+        
+        // Modelde SoftDeletes aktif olduğu için veritabanından kalkmaz, deleted_at dolar.
+        $method->delete();
+
+        return redirect()->route('admin.methods.index')->with('success', 'Metot başarıyla silindi (Arşive taşındı).');
     }
 
     /**
@@ -110,7 +170,7 @@ class MethodManagementController extends Controller
      */
     public function revise($id)
     {
-        $oldMethod = AnalysisMethod::findOrFail($id);
+        $oldMethod = AnalysisMethod::with(['devices', 'materials'])->findOrFail($id);
 
         // Yeni Sürüm Oluştur
         $newMethod = $oldMethod->replicate(); // Verileri kopyala
@@ -121,8 +181,16 @@ class MethodManagementController extends Controller
         $newMethod->approved_at = null;
         $newMethod->save();
 
+        // YENİ: Eski sürüme bağlı cihaz ve kimyasalları yeni sürüme kopyala
+        if($oldMethod->devices->count() > 0) {
+            $newMethod->devices()->sync($oldMethod->devices->pluck('id'));
+        }
+        if($oldMethod->materials->count() > 0) {
+            $newMethod->materials()->sync($oldMethod->materials->pluck('id'));
+        }
+
         return redirect()->route('admin.methods.edit', $newMethod->id)
-                         ->with('success', 'Yeni revizyon (v' . $newMethod->version . ') oluşturuldu. Düzenlemeye başlayabilirsiniz.');
+                         ->with('success', 'Yeni revizyon (v' . $newMethod->version . ') oluşturuldu. Cihaz ve kimyasallar aktarıldı, düzenlemeye başlayabilirsiniz.');
     }
 
     /**
@@ -167,8 +235,8 @@ class MethodManagementController extends Controller
     }
 
     public function report()
-{
-    $methods = AnalysisMethod::orderBy('code')->get();
-    return view('admin.methods.reportmetot', compact('methods'));
-}
+    {
+        $methods = AnalysisMethod::orderBy('code')->get();
+        return view('admin.methods.reportmetot', compact('methods'));
+    }
 }
