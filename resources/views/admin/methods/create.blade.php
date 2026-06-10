@@ -60,9 +60,16 @@
                         <input type="date" name="control_date" class="form-control">
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-bold">Kontrol Eden</label>
-                        <input type="text" name="controlled_by" class="form-control">
-                    </div>
+    <label class="form-label fw-bold">Kontrol Eden</label>
+    <select name="controlled_by" class="form-select">
+        <option value="">Personel Seçiniz...</option>
+        @foreach($users as $user)
+            <option value="{{ $user->name }}" {{ old('controlled_by') == $user->name ? 'selected' : '' }}>
+                {{ $user->name }}
+            </option>
+        @endforeach
+    </select>
+</div>
                     
                     <div class="col-md-12">
                         <label class="form-label fw-bold">Kısa Açıklama / Amaç</label>
@@ -219,7 +226,7 @@
             closeOnSelect: false,
             placeholder: "Cihaz Arayın...",
             ajax: {
-               url: '{{ route("admin.materials.search") }}',
+               url: '{{ route("admin.devices.search") }}',
                 dataType: 'json',
                 delay: 250,
                 data: function (params) { 
@@ -295,32 +302,32 @@
             escapeMarkup: function(m) { return m; }
         });
 
-        // Tabloya Kimyasal Ekleme Butonu Tetikleyicisi
-        $('#btnAddChemical').on('click', function() {
-            var selectedData = $('#chemicalSelect').select2('data');
-            if(!selectedData.length) return;
+        // Eski Hali: <td><span class="badge bg-light text-dark border">${item.sku || d.cas_no || '-'}</span></td>
+// Yeni Hali:
+$('#btnAddChemical').on('click', function() {
+    var selectedData = $('#chemicalSelect').select2('data');
+    if(!selectedData.length) return;
 
-            selectedData.forEach(function(item) {
-                if(!item.id || $('#chemical-row-' + item.id).length) return;
-                
-                $('#selectedChemicalsTable').append(`
-                    <tr id="chemical-row-${item.id}">
-                        <input type="hidden" name="chemicals[]" value="${item.id}">
-                        <td><small class="fw-bold">${item.name}</small></td>
-                        <td><span class="badge bg-light text-dark border">${item.sku || d.cas_no || '-'}</span></td>
-                        <td class="text-center">
-                            <button type="button" class="btn btn-sm btn-link text-danger py-0" onclick="removeChemical(${item.id})">
-                                <i class="fas fa-trash"></i>
-                            </button>
-                        </td>
-                    </tr>
-                `);
-            });
-            
-            $('#noChemicalMsg').hide();
-            bootstrap.Modal.getInstance(document.getElementById('chemicalModal')).hide();
-            $('#chemicalSelect').val(null).trigger('change');
-        });
+    selectedData.forEach(function(item) {
+        if(!item.id || $('#chemical-row-' + item.id).length) return;
+        
+        $('#selectedChemicalsTable').append(`
+            <tr id="chemical-row-${item.id}">
+                <input type="hidden" name="chemicals[]" value="${item.id}">
+                <td><small class="fw-bold">${item.name}</small></td>
+                <td><span class="badge bg-light text-dark border">${item.sku || item.cas_no || '-'}</span></td> <td class="text-center">
+                    <button type="button" class="btn btn-sm btn-link text-danger py-0" onclick="removeChemical(${item.id})">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            </tr>
+        `);
+    });
+    
+    $('#noChemicalMsg').hide();
+    bootstrap.Modal.getInstance(document.getElementById('chemicalModal')).hide();
+    $('#chemicalSelect').val(null).trigger('change');
+});
 
         // Tablodan Cihaz Silme Fonksiyonu
         window.removeDevice = function(id) {

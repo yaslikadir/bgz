@@ -69,9 +69,16 @@
                         <input type="date" name="control_date" class="form-control" value="{{ $method->control_date }}">
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label fw-bold">Kontrol Eden</label>
-                        <input type="text" name="controlled_by" class="form-control" value="{{ $method->controlled_by }}">
-                    </div>
+    <label class="form-label fw-bold">Kontrol Eden</label>
+    <select name="controlled_by" class="form-select">
+        <option value="">Personel Seçiniz...</option>
+        @foreach($users as $user)
+            <option value="{{ $user->name }}" {{ (old('controlled_by', $method->controlled_by) == $user->name) ? 'selected' : '' }}>
+                {{ $user->name }}
+            </option>
+        @endforeach
+    </select>
+</div>
                     
                     <div class="col-md-12">
                         <label class="form-label fw-bold">Kısa Açıklama / Amaç</label>
@@ -267,7 +274,7 @@
             closeOnSelect: false,
             placeholder: "Cihaz Arayın...",
             ajax: {
-                url: '{{ route("admin.materials.search") }}',
+                url: '{{ route("admin.devices.search") }}',
                 dataType: 'json',
                 delay: 250,
                 data: function (params) { 

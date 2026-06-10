@@ -16,18 +16,29 @@
     .badge-tamamlandi { background-color: #198754; color: white; font-weight: bold; padding: 4px 12px; }
     .badge-iptal { background-color: #dc3545; color: white; font-weight: bold; padding: 4px 12px; }
 
-    .table-hover tbody tr:hover { background-color: #f8f9fa; cursor: pointer; }
+    /* Satır Tıklanabilir Efekti */
+    .table-hover tbody tr:hover { background-color: #f1f8ff; cursor: pointer; transition: background-color 0.2s; }
+    
     #plansTable_wrapper .dataTables_filter { float: right; }
     #plansTable_wrapper .dataTables_length { float: left; }
     
     .btn-export { font-size: 0.75rem; padding: 4px 12px; font-weight: bold; }
-    .action-icon { cursor: pointer; margin: 0 5px; color: #6c757d; transition: color 0.2s; }
-    .action-icon:hover { color: #007bff; }
+    .action-icon { cursor: pointer; margin: 0 5px; color: #6c757d; transition: color 0.2s; font-size: 1.1rem;}
+    .action-icon:hover { color: #007bff; transform: scale(1.1); }
     .dt-buttons { float: left; margin-right: 10px; }
 </style>
 @endpush
 
 @section('content')
+
+{{-- ANALİST KONTROLÜ --}}
+@php
+    $isAnalyst = auth()->check() && (
+        (method_exists(auth()->user(), 'hasRole') && auth()->user()->hasRole('analyst')) || 
+        auth()->user()->role === 'analyst'
+    );
+@endphp
+
 <div class="container-fluid px-4 mt-4">
     {{-- ÜST AKSİYON ÇUBUĞU --}}
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -35,7 +46,6 @@
             <i class="fas fa-tasks me-2"></i>ÖLÇÜM PLANLAMA LİSTESİ
         </h5>
         <div class="d-flex gap-2">
-            {{-- OLUŞTURMA YETKİSİ KONTROLÜ --}}
             @if(canDo('planning', 'create'))
                 <a href="{{ route('admin.planning.create') }}" class="btn btn-sm btn-success px-4 fw-bold shadow-sm">
                     <i class="fas fa-plus me-1"></i> YENİ PLAN OLUŞTUR
@@ -56,14 +66,13 @@
                     <div class="d-flex justify-content-between align-items-center">
                         <div>
                             <h6 class="text-muted mb-1 small">Toplam Plan</h6>
-                            <h3 class="fw-bold mb-0 text-info">{{ $plans->total() }}</h3>
+                            <h3 class="fw-bold mb-0 text-info">{{ $plans->count() }}</h3>
                         </div>
                         <div class="fs-1 text-info opacity-50"><i class="fas fa-clipboard-list"></i></div>
                     </div>
                 </div>
             </div>
         </div>
-        {{-- Diğer kartlar aynı kalabilir veya Controller'da withPermission ile filtrelenmiş sayılar gönderilebilir --}}
         <div class="col-md-3">
             <div class="card border-0 shadow-sm bg-warning-soft">
                 <div class="card-body p-3">
@@ -109,20 +118,27 @@
     <div class="card shadow-none border mb-3">
         <div class="card-header bg-light py-2 border-bottom">
             <div class="row align-items-center g-2">
-                <div class="col-md-6">
+                <div class="col-md-8">
                     <div class="d-flex gap-2 align-items-center">
-                        <select class="form-select form-select-sm" id="statusFilter" style="width: auto;">
-                            <option value="">Tüm Durumlar</option>
+                        {{-- YENİ: KAPSAM FİLTRESİ --}}
+                        <select class="form-select form-select-sm" id="scopeFilter" style="width: auto; min-width: 150px;">
+                            <option value="">Tüm Kapsamlar</option>
+                            </select>
+
+                        {{-- DURUM FİLTRESİ (Aktif Planlar Varsayılan) --}}
+                        <select class="form-select form-select-sm border-primary fw-bold text-primary" id="statusFilter" style="width: auto;">
+                            <option value="active_only" selected>Sadece Aktif Planlar</option>
+                            <option value="">Tüm Durumlar (Geçmiş Dahil)</option>
                             <option value="Planlandı">Planlandı</option>
                             <option value="Devam Ediyor">Devam Ediyor</option>
                             <option value="Tamamlandı">Tamamlandı</option>
+                            <option value="Dış Lab">Dış Lab</option>
                             <option value="İptal">İptal</option>
                         </select>
                     </div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <div class="d-flex justify-content-end gap-2">
-                        {{-- EXPORT YETKİSİ KONTROLÜ --}}
                         @if(canDo('planning', 'export'))
                             <button type="button" class="btn btn-sm btn-success btn-export" id="btnExportXLS">
                                 <i class="fas fa-file-excel me-1"></i> XLS
@@ -146,76 +162,103 @@
                             <th width="40">#</th>
                             <th>Plan Kodu</th>
                             <th>Teklif No</th>
-                            <th>Müşteri Adı</th>
-                            <th>Görevli Personel</th>
+                            <th>Teklif Kapsamı</th>
+                            <th class="customer-col">Müşteri Adı</th>
+                            <th>Ölçüm Personelleri</th>
                             <th>Başlangıç Tarihi</th>
                             <th>Bitiş Tarihi</th>
-                            <th>Durum</th>
-                            <th width="100" class="text-center">İşlemler</th>
+                            <th class="status-col">Durum</th>
+                            <th width="120" class="text-center">İşlemler</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach($plans as $index => $plan)
+                        
+                        {{-- DIŞ LAB MASKELEME MANTIĞI --}}
+                        @php
+                            $isDisLab = mb_stripos($plan->description ?? '', 'dış laboratuvar') !== false;
+                            $displayStatus = $isDisLab ? 'Dış Lab' : $plan->status;
+                            
+                            if ($isDisLab) {
+                                $badgeClass = 'bg-danger text-white px-3'; // Kırmızı Renk
+                            } else {
+                                $badgeClass = match($plan->status) {
+                                    'Planlandı' => 'badge-planlandi',
+                                    'Devam Ediyor' => 'badge-devam',
+                                    'Tamamlandı' => 'badge-tamamlandi',
+                                    'İptal' => 'badge-iptal',
+                                    default => 'bg-secondary'
+                                };
+                            }
+                        @endphp
+
                         <tr data-id="{{ $plan->id }}">
-                            <td class="text-center">{{ $plans->firstItem() + $index }}</td>
+                            <td class="text-center">{{ $index + 1 }}</td>
                             <td class="fw-bold text-primary">{{ $plan->plan_code }}</td>
                             <td>{{ $plan->offer->offer_no ?? '-' }}</td>
-                            <td>{{ $plan->offer->customer->name ?? '-' }}</td>
-                            <td>
-                                <span class="badge bg-secondary rounded-pill fw-normal">
-                                    <i class="fas fa-user me-1"></i> {{ $plan->user->name ?? 'Atanmamış' }}
-                                </span>
+                            
+                            <td class="fw-bold text-info">
+                                {{ optional(optional($plan->offer)->scopeType)->name ?? 'Belirtilmemiş' }}
                             </td>
+
+                            {{-- MÜŞTERİ ADI GİZLEME (ANALİST İÇİN) --}}
+                            <td>
+                                {{ $isAnalyst ? '*** Gizli Müşteri ***' : (optional(optional($plan->offer)->customer)->name ?? '-') }}
+                            </td>
+                            
+                            {{-- ALT ALTA PERSONEL LİSTESİ --}}
+                            <td>
+                                @if($plan->users && $plan->users->count() > 0)
+                                    @foreach($plan->users as $u)
+                                        <span class="badge bg-secondary rounded-pill fw-normal d-block mb-1 text-start" style="width: max-content;">
+                                            <i class="fas fa-user me-1"></i> {{ $u->name }}
+                                        </span>
+                                    @endforeach
+                                @else
+                                    <span class="text-muted small">Atanmamış</span>
+                                @endif
+                            </td>
+                            
                             <td>{{ $plan->start_date ? $plan->start_date->format('d.m.Y') : '-' }}</td>
                             <td>{{ $plan->end_date ? $plan->end_date->format('d.m.Y') : '-' }}</td>
+                            
                             <td class="text-center">
-                                @php
-                                    $badgeClass = match($plan->status) {
-                                        'Planlandı' => 'badge-planlandi',
-                                        'Devam Ediyor' => 'badge-devam',
-                                        'Tamamlandı' => 'badge-tamamlandi',
-                                        'İptal' => 'badge-iptal',
-                                        default => 'bg-secondary'
-                                    };
-                                @endphp
-                                <span class="badge {{ $badgeClass }}">{{ $plan->status }}</span>
+                                <span class="badge {{ $badgeClass }}">{{ $displayStatus }}</span>
                             </td>
+                            
                             <td class="text-center">
-    {{-- GÖRÜNTÜLEME (DETAY) YETKİSİ --}}
-    @if(canDo('planning', 'view', $plan))
-        <a href="{{ route('admin.planning.show', $plan->id) }}" class="action-icon text-primary" title="Detay">
-            <i class="fas fa-eye"></i>
-        </a>
-        
-        {{-- YENİ: DİREKT YAZDIRMA İKONU (Gizli Iframe Tetikler) --}}
-        <a href="javascript:void(0);" onclick="silentPrint({{ $plan->id }}, 'olcum-plani')" class="action-icon text-info" title="Ölçüm Planı Yazdır">
-            <i class="fas fa-print"></i>
-        </a>
-    @endif
+                                {{-- GÖRÜNTÜLEME (DETAY) --}}
+                                @if(canDo('planning', 'view', $plan))
+                                    <a href="{{ route('admin.planning.show', $plan->id) }}" class="action-icon text-primary" title="Detay">
+                                        <i class="fas fa-eye"></i>
+                                    </a>
+                                    
+                                    <a href="javascript:void(0);" onclick="silentPrint({{ $plan->id }}, 'olcum-plani')" class="action-icon text-info" title="Hızlı Yazdır">
+                                        <i class="fas fa-print"></i>
+                                    </a>
+                                @endif
 
-    {{-- GÜNCELLEME (DÜZENLE) YETKİSİ --}}
-    @if(canDo('planning', 'update', $plan))
-        <a href="{{ route('admin.planning.edit', $plan->id) }}" class="action-icon text-warning" title="Düzenle">
-            <i class="fas fa-edit"></i>
-        </a>
-    @endif
+                                {{-- DÜZENLE --}}
+                                @if(canDo('planning', 'update', $plan))
+                                    <a href="{{ route('admin.planning.edit', $plan->id) }}" class="action-icon text-warning" title="Düzenle">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                @endif
 
-    {{-- SİLME YETKİSİ --}}
-    @if(canDo('planning', 'delete', $plan))
-        <a href="#" class="action-icon text-danger" onclick="deletePlan({{ $plan->id }}); return false;" title="Sil">
-            <i class="fas fa-trash"></i>
-        </a>
-    @endif
-</td>
+                                {{-- SİL --}}
+                                @if(canDo('planning', 'delete', $plan))
+                                    <a href="#" class="action-icon text-danger" onclick="deletePlan({{ $plan->id }}); return false;" title="Sil">
+                                        <i class="fas fa-trash"></i>
+                                    </a>
+                                @endif
+                            </td>
                         </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
             
-            <div class="d-flex justify-content-end mt-3">
-                {{ $plans->withQueryString()->links() }}
-            </div>
+            
         </div>
     </div>
 </div>
@@ -252,10 +295,11 @@
                 <div class="row g-2">
                     <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="1" checked id="c1"><label class="form-check-label" for="c1">Plan Kodu</label></div></div>
                     <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="2" checked id="c2"><label class="form-check-label" for="c2">Teklif No</label></div></div>
-                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="3" checked id="c3"><label class="form-check-label" for="c3">Müşteri Adı</label></div></div>
-                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="4" checked id="c4"><label class="form-check-label" for="c4">Personel</label></div></div>
-                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="5" checked id="c5"><label class="form-check-label" for="c5">Başlangıç</label></div></div>
-                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="7" checked id="c7"><label class="form-check-label" for="c7">Durum</label></div></div>
+                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="3" checked id="c3"><label class="form-check-label" for="c3">Teklif Kapsamı</label></div></div>
+                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="4" checked id="c4"><label class="form-check-label" for="c4">Müşteri Adı</label></div></div>
+                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="5" checked id="c5"><label class="form-check-label" for="c5">Personel</label></div></div>
+                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="6" checked id="c6"><label class="form-check-label" for="c6">Başlangıç</label></div></div>
+                    <div class="col-6"><div class="form-check"><input class="form-check-input column-toggle" type="checkbox" data-column="8" checked id="c8"><label class="form-check-label" for="c8">Durum</label></div></div>
                 </div>
             </div>
         </div>
@@ -265,7 +309,6 @@
 @endsection
 
 @push('scripts')
-{{-- JS dosyaların aynen kalıyor... --}}
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
@@ -281,10 +324,30 @@
 <script>
 $(document).ready(function() {
     toastr.options = { "closeButton": true, "progressBar": true, "positionClass": "toast-bottom-right" };
+    
+    const isAnalyst = {{ $isAnalyst ? 'true' : 'false' }};
+
+    // DataTables AKILLI FİLTRELEME (Sadece Aktifleri Göster)
+    $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+        let selectedStatus = $('#statusFilter').val();
+        let statusCol = data[8] || ""; 
+        
+        if (selectedStatus === "") return true; // Tüm Durumlar
+        
+        if (selectedStatus === "active_only") {
+            // Tamamlandı, Dış Lab ve İptal olanları gizle, diğer her şeyi göster
+            if (statusCol.includes("Tamamlandı") || statusCol.includes("Dış Lab") || statusCol.includes("İptal")) {
+                return false;
+            }
+            return true;
+        }
+        
+        return statusCol.includes(selectedStatus);
+    });
 
     const table = $('#plansTable').DataTable({
         language: {
-            "emptyTable": "<i class='fas fa-calendar-times fa-3x mb-3 d-block opacity-50'></i><br>Henüz planlanmış bir ölçüm kaydı bulunmuyor.",
+            "emptyTable": "<i class='fas fa-calendar-times fa-3x mb-3 d-block opacity-50'></i><br>Filtreye uygun kayıt bulunamadı.",
             "info": "_TOTAL_ kayıttan _START_ - _END_ arası",
             "infoEmpty": "Kayıt yok",
             "infoFiltered": "(_MAX_ kayıt içinden)",
@@ -292,24 +355,45 @@ $(document).ready(function() {
             "search": "Ara:",
             "paginate": { "first": "«", "last": "»", "next": "›", "previous": "‹" }
         },
-        paging: false,
-        info: false,
+        paging: true,
+        info: true,
         dom: 'Bfrtip',
+        columnDefs: [
+            { targets: 'customer-col', visible: !isAnalyst }
+        ],
         buttons: [
-            {
-                extend: 'excel',
-                text: 'Excel',
-                className: 'btn btn-sm btn-success d-none',
-                exportOptions: { columns: ':not(:last-child)' }
-            },
-            {
-                extend: 'pdf',
-                text: 'PDF',
-                className: 'btn btn-sm btn-danger d-none',
-                exportOptions: { columns: ':not(:last-child)' }
-            }
+            { extend: 'excel', className: 'd-none', exportOptions: { columns: ':visible:not(:last-child)' } },
+            { extend: 'pdf', className: 'd-none', exportOptions: { columns: ':visible:not(:last-child)' } }
         ]
     });
+
+    // Kapsam Filtresini Tablodan Dinamik Çekip Doldurma
+    let scopes = new Set();
+    table.column(3).data().each(function(value) {
+        if(value && value.trim() !== '') scopes.add(value.trim());
+    });
+    scopes.forEach(function(scope) {
+        $('#scopeFilter').append(`<option value="${scope}">${scope}</option>`);
+    });
+
+    // Kapsam Filtresi Değişince
+    $('#scopeFilter').change(function() {
+        table.column(3).search($(this).val()).draw();
+    });
+
+    // Durum Filtresi Değişince
+    $('#statusFilter').change(function() {
+        // Dropdown rengini güncelle
+        if($(this).val() === 'active_only') {
+            $(this).addClass('border-primary text-primary fw-bold');
+        } else {
+            $(this).removeClass('border-primary text-primary fw-bold');
+        }
+        table.draw();
+    });
+    
+    // Sayfa yüklendiğinde varsayılan filtreyi çalıştır
+    table.draw();
 
     $('#btnExportXLS').click(() => table.button('.buttons-excel').trigger());
     $('#btnExportPDF').click(() => table.button('.buttons-pdf').trigger());
@@ -320,14 +404,11 @@ $(document).ready(function() {
         column.visible(!column.visible());
     });
 
-    $('#statusFilter').change(function() {
-        table.column(7).search($(this).val()).draw();
-    });
-
+    // SATIRA TIKLAYINCA DETAYA GİTME
     $('#plansTable tbody').on('click', 'tr', function(e) {
-        if (!$(e.target).closest('a, button, .btn').length) {
+        // Eğer tıklanan yer buton, link, ikon veya checkbox DEĞİLSE çalışır
+        if (!$(e.target).closest('a, button, .btn, input, .action-icon').length) {
             const planId = $(this).data('id');
-            // Satıra tıklandığında gitme olayını da VIEW yetkisine bağlayabiliriz
             @if(canDo('planning', 'view'))
                 if (planId) window.location.href = `/admin/planning/${planId}`;
             @else
@@ -362,26 +443,19 @@ $(document).ready(function() {
     });
 
     window.silentPrint = function(planId, docType) {
-    // Varsa eski iframe'i sayfadan temizle
-    let printFrame = document.getElementById('printFrame');
-    if (!printFrame) {
-        printFrame = document.createElement('iframe');
-        printFrame.id = 'printFrame';
-        // Iframe'i sayfada görünmez yapıyoruz (display:none yapmıyoruz çünkü bazı tarayıcılar display:none olan iframe'i yazdırmaz)
-        printFrame.style.position = 'absolute';
-        printFrame.style.width = '0';
-        printFrame.style.height = '0';
-        printFrame.style.border = 'none';
-        document.body.appendChild(printFrame);
-    }
-    
-    // Kullanıcıya bilgi verelim
-    toastr.info('Yazdırma belgesi hazırlanıyor, lütfen bekleyin...');
-    
-    // Iframe'in kaynağını show sayfasına yönlendir (print parametresi ile)
-    printFrame.src = `/admin/planning/${planId}?print=${docType}`;
-};
-
+        let printFrame = document.getElementById('printFrame');
+        if (!printFrame) {
+            printFrame = document.createElement('iframe');
+            printFrame.id = 'printFrame';
+            printFrame.style.position = 'absolute';
+            printFrame.style.width = '0';
+            printFrame.style.height = '0';
+            printFrame.style.border = 'none';
+            document.body.appendChild(printFrame);
+        }
+        toastr.info('Yazdırma belgesi hazırlanıyor, lütfen bekleyin...');
+        printFrame.src = `/admin/planning/${planId}?print=${docType}`;
+    };
 });
 </script>
 @endpush

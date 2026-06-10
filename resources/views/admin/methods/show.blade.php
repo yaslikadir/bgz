@@ -64,17 +64,40 @@
                     <h5 class="m-0 fw-bold text-dark text-uppercase">
                         <i class="fas fa-flask me-2 text-danger"></i>Uygulama Prosedürü
                     </h5>
-                    {{-- PDF DOSYASI VARSA BUTON GÖSTER --}}
-                    @if($method->procedure_pdf)
-                        <a href="{{ asset('storage/' . $method->procedure_pdf) }}" target="_blank" class="btn btn-sm btn-danger fw-bold shadow-sm">
-                            <i class="fas fa-file-pdf me-1"></i> PROSEDÜR PDF GÖRÜNTÜLE
-                        </a>
-                    @endif
                 </div>
                 <div class="card-body">
+                    {{-- DİNAMİK METİN ALANI --}}
                     <div class="procedure-content p-2" style="font-size: 1.05rem; line-height: 1.7;">
                         {!! $method->procedure ?? '<div class="text-muted text-center py-4">Prosedür metni girilmemiş.</div>' !!}
                     </div>
+
+                    {{-- YENİ EKLENEN: PDF ÖNİZLEME ALANI --}}
+                    @if($method->procedure_pdf)
+                        <hr class="mt-4 mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2 px-2">
+                            <h6 class="fw-bold text-secondary m-0">
+                                <i class="fas fa-file-pdf text-danger me-1"></i> Ekli PDF Dokümanı
+                            </h6>
+                            <a href="{{ asset('storage/' . $method->procedure_pdf) }}" target="_blank" class="btn btn-sm btn-outline-danger fw-bold">
+                                <i class="fas fa-external-link-alt me-1"></i> Yeni Sekmede Aç / İndir
+                            </a>
+                        </div>
+                        
+                        {{-- IFRAME İLE PDF GÖSTERİMİ --}}
+                        <div class="border rounded shadow-sm overflow-hidden bg-light p-1">
+                            <iframe 
+                                src="{{ asset('storage/' . $method->procedure_pdf) }}" 
+                                width="100%" 
+                                height="800px" 
+                                style="border: none;"
+                                allowfullscreen>
+                                <p class="text-center mt-3 text-muted">
+                                    Tarayıcınız PDF önizlemesini desteklemiyor. 
+                                    <a href="{{ asset('storage/' . $method->procedure_pdf) }}">Buradan indirebilirsiniz.</a>
+                                </p>
+                            </iframe>
+                        </div>
+                    @endif
                 </div>
             </div>
 

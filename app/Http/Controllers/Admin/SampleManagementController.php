@@ -552,6 +552,11 @@ class SampleManagementController extends Controller
                 return response()->json(['status' => 'error', 'message' => 'Numune bulunamadı.']);
             }
 
+            // HTML datetime-local inputu için tarihi özel olarak formatlayalım
+            if ($sample->accepted_at) {
+                $sample->accepted_at_formatted = \Carbon\Carbon::parse($sample->accepted_at)->format('Y-m-d\TH:i');
+            }
+
             return response()->json(['status' => 'success', 'data' => $sample]);
 
         } catch (\Exception $e) {

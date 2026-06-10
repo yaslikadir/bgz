@@ -19,6 +19,7 @@ class AnalysisMethod extends Model
         'description',
         'procedure',
         'equipment_needs',
+        'procedure_pdf',
         'chemical_needs',
         'calculation_formula',
         'created_by',

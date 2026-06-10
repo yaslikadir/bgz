@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use App\Models\User;
 
 class MethodManagementController extends Controller
 {
@@ -19,7 +20,10 @@ class MethodManagementController extends Controller
 
     public function create()
     {
-        return view('admin.methods.create');
+        // Personel listesini çekiyoruz
+        $users = User::orderBy('name')->get(); 
+        
+        return view('admin.methods.create', compact('users'));
     }
 
     public function store(Request $request)
@@ -27,7 +31,7 @@ class MethodManagementController extends Controller
         $request->validate([
             'code' => 'required|string|max:50',
             'name' => 'required|string|max:255',
-            'procedure_pdf' => 'nullable|file|mimes:pdf|max:5120', // Maks 5MB PDF
+            'procedure_pdf' => 'nullable|file|mimes:pdf|max:51200', // Maks 5MB PDF
         ]);
 
         try {
@@ -88,14 +92,16 @@ class MethodManagementController extends Controller
 
     public function edit($id)
     {
-        // İlişkileri view tarafında (seçili gelsin diye) yüklüyoruz
         $method = AnalysisMethod::with(['devices', 'materials'])->findOrFail($id);
+        
+        // Personel listesini çekiyoruz
+        $users = User::orderBy('name')->get(); 
 
         if ($method->status == 'Published' || $method->status == 'Archived') {
             return back()->with('error', 'Yayınlanmış veya arşivlenmiş metotlar düzenlenemez. Lütfen "Yeni Revizyon" oluşturun.');
         }
 
-        return view('admin.methods.edit', compact('method'));
+        return view('admin.methods.edit', compact('method', 'users'));
     }
 
     public function update(Request $request, $id)

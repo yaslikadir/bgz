@@ -458,6 +458,14 @@
                             <label class="form-label small fw-bold">Tutanak No</label>
                             <input type="text" class="form-control form-control-sm" name="report_number" id="edit_report_number">
                         </div>
+                        <div class="col-md-6">
+    <label class="form-label small fw-bold">Açıklama / İçerik</label>
+    <textarea class="form-control form-control-sm" name="description" id="edit_description" rows="2"></textarea>
+</div>
+<div class="col-md-6">
+    <label class="form-label small fw-bold">Kabul Tarihi</label>
+    <input type="datetime-local" class="form-control form-control-sm" name="accepted_at" id="edit_accepted_at">
+</div>
                     </div>
                 </div>
                 <div class="modal-footer bg-white py-2">
@@ -894,36 +902,41 @@ $(document).ready(function() {
     });
 
     $(document).on('click', '.btn-edit-details', function() {
-        let id = $(this).data('id');
-        
-        $.ajax({
-            url: "/admin/sample-management/get-details/" + id,
-            type: "GET",
-            success: function(res) {
-                if(res.status === 'success') {
-                    let d = res.data;
-                    $('#edit_sample_id').val(d.id);
-                    $('#editModalBarcode').text(d.barcode);
-                    
-                    $('#edit_storage_location_id').val(d.storage_location_id);
-                    $('#edit_sampling_location').val(d.sampling_location);
-                    $('#edit_packaging_type').val(d.packaging_type);
-                    $('#edit_seal_number').val(d.seal_number);
-                    $('#edit_environment_temp').val(d.environment_temp);
-                    $('#edit_transport_method').val(d.transport_method || 'Uygun');
-                    $('#edit_is_protected').val(d.is_protected);
-                    $('#edit_report_number').val(d.report_number);
+    let id = $(this).data('id');
+    
+    $.ajax({
+        url: "/admin/sample-management/get-details/" + id,
+        type: "GET",
+        success: function(res) {
+            if(res.status === 'success') {
+                let d = res.data;
+                $('#edit_sample_id').val(d.id);
+                $('#editModalBarcode').text(d.barcode);
+                
+                $('#edit_storage_location_id').val(d.storage_location_id);
+                $('#edit_sampling_location').val(d.sampling_location);
+                $('#edit_packaging_type').val(d.packaging_type);
+                $('#edit_seal_number').val(d.seal_number);
+                $('#edit_environment_temp').val(d.environment_temp);
+                $('#edit_transport_method').val(d.transport_method || 'Uygun');
+                $('#edit_is_protected').val(d.is_protected);
+                $('#edit_report_number').val(d.report_number);
 
-                    new bootstrap.Modal(document.getElementById('sampleEditModal')).show();
-                } else {
-                    toastr.error(res.message);
-                }
-            },
-            error: function() {
-                toastr.error('Veriler çekilirken hata oluştu.');
+                // --- YENİ EKLENEN KISIM ---
+                $('#edit_description').val(d.description);
+                $('#edit_accepted_at').val(d.accepted_at_formatted); // Controller'dan gelen özel formatlı tarih
+                // --------------------------
+
+                new bootstrap.Modal(document.getElementById('sampleEditModal')).show();
+            } else {
+                toastr.error(res.message);
             }
-        });
+        },
+        error: function() {
+            toastr.error('Veriler çekilirken hata oluştu.');
+        }
     });
+});
 
     $('#editSampleForm').on('submit', function(e) {
         e.preventDefault();
@@ -956,31 +969,48 @@ $(document).ready(function() {
     });
 
     $(document).on('click', '.btn-revert-acceptance', function() {
-        let id = $(this).data('id');
-        let row = $(this).closest('tr'); 
+    let btn = $(this);
+    let id = btn.data('id');
+    let row = btn.closest('tr'); 
+    let originalHtml = btn.html(); // Butonun orijinal ikonunu sakla
+    
+    if(confirm('DİKKAT: Bu numunenin kabul işlemini iptal edip tekrar bekleyenler listesine almak istediğinize emin misiniz?')) {
         
-        if(confirm('DİKKAT: Bu numunenin kabul işlemini iptal edip tekrar bekleyenler listesine almak istediğinize emin misiniz?')) {
-            
-            $.ajax({
-                url: "/admin/sample-management/revert-acceptance/" + id,
-                type: "POST",
-                data: { _token: "{{ csrf_token() }}" },
-                success: function(res) {
-                    if(res.status === 'success') {
-                        toastr.success(res.message);
-                        row.fadeOut(400, function() {
-                            setTimeout(() => location.reload(), 500);
-                        });
-                    } else {
-                        toastr.error(res.message);
-                    }
-                },
-                error: function(xhr) {
-                    toastr.error('Geri alma işlemi sırasında bir hata oluştu.');
+        // İşlem başladığında butonu kilitle ve spinner ekle
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+        
+        $.ajax({
+            url: "/admin/sample-management/revert-acceptance/" + id,
+            type: "POST",
+            data: { _token: "{{ csrf_token() }}" },
+            success: function(res) {
+                if(res.status === 'success') {
+                    toastr.success(res.message);
+                    
+                    // Satırı yavaşça kaybet
+                    row.fadeOut(400, function() {
+                        // Modalı kapatıp sayfayı yenile
+                        $('.modal').modal('hide'); 
+                        setTimeout(() => location.reload(), 300);
+                    });
+                } else {
+                    toastr.error(res.message);
+                    // Başarısız olursa butonu eski haline getir
+                    btn.prop('disabled', false).html(originalHtml);
                 }
-            });
-        }
-    });
+            },
+            error: function(xhr) {
+                // Sunucudan dönen gerçek bir hata mesajı varsa onu göster, yoksa varsayılanı bas
+                let errorMsg = xhr.responseJSON && xhr.responseJSON.message 
+                               ? xhr.responseJSON.message 
+                               : 'Geri alma işlemi sırasında bir sunucu hatası oluştu.';
+                               
+                toastr.error(errorMsg);
+                btn.prop('disabled', false).html(originalHtml);
+            }
+        });
+    }
+});
 
 });
 </script>
