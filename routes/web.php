@@ -535,22 +535,23 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
 });
 
         // --- TEST VE ANALİZ YÖNETİMİ ---
-Route::controller(TestManagementController::class)->prefix('test-management')->name('test-management.')->group(function() {
-    Route::get('/', 'index')->name('index');
-    Route::get('/get-offer-details/{offerId}', 'getOfferDetails')->name('get-offer-details');
-    Route::post('/save-bulk-results/{offerId}', 'saveBulkResults')->name('save-bulk-results'); // YENİ: Toplu Kayıt
-    Route::post('/complete-offer-analysis/{offerId}', 'completeOfferAnalysis')->name('complete-offer-analysis');
-    Route::post('/upload-offer-raw-data/{offerId}', 'uploadOfferRawData')->name('upload-offer-raw-data');
+    Route::controller(TestManagementController::class)->prefix('test-management')->name('test-management.')->group(function() {
+        Route::get('/', 'index')->name('index');
+        Route::get('/get-offer-details/{offerId}', 'getOfferDetails')->name('get-offer-details');
+        Route::post('/save-bulk-results/{offerId}', 'saveBulkResults')->name('save-bulk-results'); 
+        Route::post('/complete-offer-analysis/{offerId}', 'completeOfferAnalysis')->name('complete-offer-analysis');
+        Route::post('/upload-offer-raw-data/{offerId}', 'uploadOfferRawData')->name('upload-offer-raw-data');
+        
+        // EKSİK OLAN SİLME ROTASI BURAYA GELDİ:
+        Route::delete('/delete-offer-raw-data/{offerId}', 'deleteOfferRawData')->name('delete-raw-data');
 
-    // YENİ EKLENEN: ALT PARAMETRE YÖNETİM ROTALARI
-    Route::get('/sub-parameters/{id}/list', 'getSubParameters')->name('sub-parameters.get'); 
-    Route::post('/sub-parameters/store', 'storeSubParameter')->name('sub-parameters.store'); 
-    Route::delete('/sub-parameters/delete/{id}', 'destroySubParameter')->name('sub-parameters.destroy');
+        // ALT PARAMETRE YÖNETİM ROTALARI
+        Route::get('/sub-parameters/{id}/list', 'getSubParameters')->name('sub-parameters.get'); 
+        Route::post('/sub-parameters/store', 'storeSubParameter')->name('sub-parameters.store'); 
+        Route::delete('/sub-parameters/delete/{id}', 'destroySubParameter')->name('sub-parameters.destroy');
+        Route::put('/sub-parameters/{id}', 'updateSubParameter')->name('sub-parameters.update');
+    });
     
-    // DÜZELTİLEN GÜNCELLEME (PUT) ROTASI
-    Route::put('/sub-parameters/{id}', 'updateSubParameter')->name('sub-parameters.update');
-});
-
         Route::controller(AnalysisParameterController::class)->prefix('analysis-parameters')->name('analysis-parameters.')->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/store', 'store')->name('store');

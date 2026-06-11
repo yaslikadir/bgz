@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\SampleTransaction;
 use App\Models\Material; 
 use App\Models\StockMovement; 
+use App\Models\Inventory;
 use App\Models\AnalysisMethod; 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -169,7 +170,7 @@ class SamplePreparationController extends Controller
             'process_name' => 'required|string',
             'materials' => 'nullable|array',
             'material_quantities' => 'nullable|array',
-            'material_usage_units' => 'nullable|array' // UI'dan gelen birim (ml, gr vb.)
+            'material_usage_units' => 'nullable|array'
         ]);
 
         try {
@@ -177,17 +178,15 @@ class SamplePreparationController extends Controller
             $userId = Auth::id();
             $count = 0;
 
-            // Formdan gelen dizi (array) verilerini al
             $materialsArr = $request->input('materials', []);
             $quantitiesArr = $request->input('material_quantities', []);
             $usageUnitsArr = $request->input('material_usage_units', []);
 
-            // İşaretlenen her bir numune için ayrı ayrı döner
             foreach ($request->sample_ids as $sampleId) {
-                $sample = Sample::find($sampleId);
+                // Numuneyi teklif ilişkisi ile birlikte çekiyoruz ki teklif no'yu bilelim
+                $sample = Sample::with('offer')->find($sampleId);
                 if (!$sample) continue;
 
-                // 1. ÖN İŞLEM KAYDINI OLUŞTUR / GÜNCELLE
                 $prep = SamplePreparation::firstOrNew([
                     'sample_id' => $sample->id,
                     'status' => 'Bekliyor'
@@ -204,10 +203,8 @@ class SamplePreparationController extends Controller
                 $prep->completed_at = now();
                 $prep->save();
 
-                // 2. NUMUNE STATÜSÜNÜ İLERLET
                 $sample->update(['global_status' => 'Analize Hazır']);
 
-                // 3. LOG KAYDI
                 SampleTransaction::create([
                     'sample_id' => $sample->id,
                     'user_id' => $userId,
@@ -217,15 +214,12 @@ class SamplePreparationController extends Controller
                     'description' => "{$prep->process_name} toplu olarak tamamlandı. Numune analize hazır."
                 ]);
 
-                // 4. KİMYASAL STOK DÜŞÜMÜ VE BİRİM ÇEVİRİSİ
                 if (!empty($materialsArr) && is_array($materialsArr)) {
                     foreach ($materialsArr as $index => $matId) {
-                        if (empty($matId)) continue; // Seçilmemişse (boş dropdown) atla
+                        if (empty($matId)) continue; 
                         
-                        // VİRGÜL HATASI ÇÖZÜMÜ: Kullanıcı miktar olarak virgül (Örn: 0,2) girmiş olabilir. Noktaya çevir.
                         $rawQty = isset($quantitiesArr[$index]) ? str_replace(',', '.', $quantitiesArr[$index]) : '0';
                         $inputQty = floatval($rawQty);
-                        
                         $usageUnit = isset($usageUnitsArr[$index]) ? strtolower(trim($usageUnitsArr[$index])) : '';
                         
                         if ($inputQty > 0) {
@@ -234,7 +228,6 @@ class SamplePreparationController extends Controller
                                 $baseUnit = strtolower(trim($material->unit));
                                 $finalQtyToDeduct = $inputQty;
 
-                                // BİRİM ÇEVİRİSİ (Litre <-> ml, Kg <-> gr <-> mg vb.)
                                 if (in_array($baseUnit, ['litre', 'l', 'lt']) && $usageUnit === 'ml') {
                                     $finalQtyToDeduct = $inputQty / 1000;
                                 } elseif (in_array($baseUnit, ['kg', 'kilogram']) && $usageUnit === 'gr') {
@@ -245,9 +238,12 @@ class SamplePreparationController extends Controller
                                     $finalQtyToDeduct = $inputQty / 1000;
                                 }
 
-                                $logDesc = "{$sample->barcode} numunesi {$prep->process_name} işlemi için kullanıldı. (Girdi: {$inputQty} {$usageUnit})";
+                                // YENİ: LOG İÇERİĞİNE TEKLİF NUMARASI EKLENDİ VE İPTAL İÇİN STANDARTLAŞTIRILDI
+                                $offerNo = $sample->offer ? $sample->offer->offer_no : 'Belirtilmemiş';
+                                $logDescPrefix = "Teklif: {$offerNo} | Barkod: {$sample->barcode} numunesi {$prep->process_name} işlemi için";
+                                $logDesc = "{$logDescPrefix} kullanıldı. (Girdi: {$inputQty} {$usageUnit})";
 
-                                // DÜŞÜMÜ GERÇEKLEŞTİR (Mutlaka eksi değer olarak kaydedilir)
+                                // Hareket Kaydı (Log)
                                 StockMovement::create([
                                     'material_id' => $material->id,
                                     'type' => 'out',
@@ -255,16 +251,45 @@ class SamplePreparationController extends Controller
                                     'user_id' => $userId,
                                     'description' => $logDesc
                                 ]);
+
+                                // YENİ: FİZİKSEL ENVANTERDEN (LOTLARDAN) FIFO YÖNTEMİYLE DÜŞ
+                                $remainingToDeduct = $finalQtyToDeduct;
+                                $inventories = Inventory::where('material_id', $material->id)
+                                    ->where('quantity', '>', 0)
+                                    ->orderBy('expiration_date', 'asc') // SKT'si en yakın olandan başla
+                                    ->get();
+
+                                foreach ($inventories as $inv) {
+                                    if ($remainingToDeduct <= 0) break;
+                                    if ($inv->quantity >= $remainingToDeduct) {
+                                        $inv->quantity -= $remainingToDeduct;
+                                        $inv->save();
+                                        $remainingToDeduct = 0;
+                                    } else {
+                                        $remainingToDeduct -= $inv->quantity;
+                                        $inv->quantity = 0;
+                                        $inv->save();
+                                    }
+                                }
+
+                                // Stokta yetersizlik varsa bile işlem engellenmesin diye eksi lot açılır
+                                if ($remainingToDeduct > 0) {
+                                    Inventory::create([
+                                        'material_id' => $material->id,
+                                        'quantity' => -$remainingToDeduct,
+                                        'lot_number' => 'OTO-EKSİ-STOK',
+                                        'storage_location' => 'Sistem Zorunlu Çıkış'
+                                    ]);
+                                }
                             }
                         }
                     }
                 }
-                
                 $count++;
             }
 
             DB::commit();
-            return response()->json(['status' => 'success', 'message' => "{$count} adet numunenin ön işlemi başarıyla tamamlandı ve kimyasallar stoktan düşüldü."]);
+            return response()->json(['status' => 'success', 'message' => "{$count} adet numunenin ön işlemi başarıyla tamamlandı ve kimyasallar fiziksel stoktan düşüldü."]);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -299,35 +324,53 @@ class SamplePreparationController extends Controller
         try {
             DB::beginTransaction();
 
-            $prep = SamplePreparation::with('sample')->findOrFail($id);
+            $prep = SamplePreparation::with(['sample.offer'])->findOrFail($id);
             $sample = $prep->sample;
             $processName = $prep->process_name;
+            $offerNo = $sample->offer ? $sample->offer->offer_no : 'Belirtilmemiş';
 
-            // 1. STOK İADESİ
-            $logDescPrefix = "{$sample->barcode} numunesi {$processName} işlemi için kullanıldı.";
-            StockMovement::where('description', 'like', $logDescPrefix . '%')->delete();
+            // Teklif no ve barkod içerikli standart log prefixini bul
+            $logDescPrefix = "Teklif: {$offerNo} | Barkod: {$sample->barcode} numunesi {$processName} işlemi için";
+            $movements = StockMovement::where('description', 'like', $logDescPrefix . '%')->get();
 
-            // 2. İşlemi sil
+            foreach ($movements as $movement) {
+                $qtyToRestore = abs($movement->quantity);
+                
+                // İade edilen miktarı en son oluşturulan LOT'a ekle veya iade LOT'u aç
+                $inv = Inventory::where('material_id', $movement->material_id)->orderBy('id', 'desc')->first();
+                if ($inv) {
+                    $inv->quantity += $qtyToRestore;
+                    $inv->save();
+                } else {
+                    Inventory::create([
+                        'material_id' => $movement->material_id,
+                        'quantity' => $qtyToRestore,
+                        'lot_number' => 'İADE-STOK',
+                        'storage_location' => 'İptal İade Deposu'
+                    ]);
+                }
+                
+                $movement->delete(); // Logu sistemden sil
+            }
+
             $prep->delete();
 
-            // 3. Numune Statüsü Güncellemesi
             $otherPreps = SamplePreparation::where('sample_id', $sample->id)->where('status', 'Tamamlandı')->count();
             if ($otherPreps == 0) {
                 $sample->update(['global_status' => 'Laboratuvara Alındı']);
             }
 
-            // 4. Log Kaydı
             SampleTransaction::create([
                 'sample_id' => $sample->id,
                 'user_id' => Auth::id(),
                 'action_type' => 'PREP_REVERT',
                 'from_location' => 'Analiz Sırası',
                 'to_location' => 'Ön Hazırlık',
-                'description' => "{$processName} işlemi İPTAL EDİLDİ. Stoklar geri yüklendi."
+                'description' => "{$processName} işlemi İPTAL EDİLDİ. Stoklar (Lotlara) geri yüklendi."
             ]);
 
             DB::commit();
-            return response()->json(['status' => 'success', 'message' => 'Ön işlem iptal edildi ve stoklar iade edildi.']);
+            return response()->json(['status' => 'success', 'message' => 'Ön işlem iptal edildi ve stoklar fiziksel olarak iade edildi.']);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -343,29 +386,42 @@ class SamplePreparationController extends Controller
         try {
             DB::beginTransaction();
 
-            $preps = SamplePreparation::with('sample')
+            $preps = SamplePreparation::with(['sample.offer'])
                 ->where('status', 'Tamamlandı')
                 ->whereHas('sample', function($q) use ($offerId) {
                     $q->where('offer_id', $offerId);
                 })->get();
 
-            if ($preps->isEmpty()) {
-                return response()->json(['status' => 'info', 'message' => 'Geri alınacak bir işlem bulunamadı.']);
-            }
+            if ($preps->isEmpty()) return response()->json(['status' => 'info', 'message' => 'Geri alınacak bir işlem bulunamadı.']);
 
             $count = 0;
             foreach ($preps as $prep) {
                 $sample = $prep->sample;
                 $processName = $prep->process_name;
+                $offerNo = $sample->offer ? $sample->offer->offer_no : 'Belirtilmemiş';
 
-                // Stok iadesi
-                $logDescPrefix = "{$sample->barcode} numunesi {$processName} işlemi için kullanıldı.";
-                StockMovement::where('description', 'like', $logDescPrefix . '%')->delete();
+                $logDescPrefix = "Teklif: {$offerNo} | Barkod: {$sample->barcode} numunesi {$processName} işlemi için";
+                $movements = StockMovement::where('description', 'like', $logDescPrefix . '%')->get();
+                
+                foreach ($movements as $movement) {
+                    $qtyToRestore = abs($movement->quantity);
+                    
+                    $inv = Inventory::where('material_id', $movement->material_id)->orderBy('id', 'desc')->first();
+                    if ($inv) {
+                        $inv->quantity += $qtyToRestore;
+                        $inv->save();
+                    } else {
+                        Inventory::create([
+                            'material_id' => $movement->material_id,
+                            'quantity' => $qtyToRestore,
+                            'lot_number' => 'İADE-STOK'
+                        ]);
+                    }
+                    $movement->delete();
+                }
 
-                // İşlemi sil
                 $prep->delete();
 
-                // Statüyü geri sar
                 $otherPreps = SamplePreparation::where('sample_id', $sample->id)->where('status', 'Tamamlandı')->count();
                 if ($otherPreps == 0) {
                     $sample->update(['global_status' => 'Laboratuvara Alındı']);
@@ -383,7 +439,7 @@ class SamplePreparationController extends Controller
             }
 
             DB::commit();
-            return response()->json(['status' => 'success', 'message' => "{$count} adet işlem topluca iptal edildi ve düşülen kimyasallar iade edildi."]);
+            return response()->json(['status' => 'success', 'message' => "{$count} adet işlem topluca iptal edildi ve düşülen fiziksel kimyasallar iade edildi."]);
 
         } catch (\Exception $e) {
             DB::rollBack();

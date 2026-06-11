@@ -49,24 +49,28 @@
     foreach($offersForAnalysis as $offer) {
         $totalParams = 0;
         $enteredParams = 0;
+        $validSamplesCount = 0; // EKLENDİ: Sadece analize hazır numuneleri sayacağız
 
         foreach($offer->samples as $sample) {
-            if ($sample->global_status == 'İmha Edildi') continue;
+            // EKLENDİ: Sadece bu 3 statüdeki (modalda açılacak olan) numuneleri işleme al!
+            if (!in_array($sample->global_status, ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])) {
+                continue;
+            }
             
-            // 1 Barkod = 1 Parametre olduğu için her numunede sayacı 1 artırıyoruz
-            $totalParams++; 
+            $validSamplesCount++; // Analize uygun numune sayısını artır
+            $totalParams++; // 1 Barkod = 1 Parametre
             
             // Numuneye ait kaydedilmiş bir sonuç var mı kontrol et
             foreach($sample->workOrders as $wo) {
                 if ($wo->result && !empty($wo->result->result_value)) {
                     $enteredParams++;
-                    break; // Bu numune için sonuç bulundu, diğer iş emirlerine bakmaya gerek yok
+                    break;
                 }
             }
         }
 
+        $offer->valid_samples_count = $validSamplesCount; // Blade'de göstermek için değişkene atadık
         $offer->total_params = $totalParams;
-        $offer->entered_params = $enteredParams;
         $offer->progress_percent = $totalParams > 0 ? round(($enteredParams / $totalParams) * 100) : 0;
 
         if ($totalParams == 0 || $enteredParams == 0) {
@@ -151,7 +155,10 @@
                             <th class="text-center">Numune Sayısı</th>
                             <th>Analiz İlerlemesi</th>
                             <th style="display:none;">Durum</th> 
-                            <th class="text-center pe-3" width="160">Aksiyon</th>
+                            <th class="text-center pe-3" width="160">
+    Aksiyon 
+    <i class="fas fa-info-circle text-info ms-1" style="cursor: help;" data-bs-toggle="tooltip" data-bs-html="true" data-bs-sanitize="false" title="<div class='text-start'><b><i class='fas fa-play text-primary me-1'></i> Sonuç Girmeye Başla:</b><br>Henüz veri girilmemiş teklifleri açar.<hr class='my-1'><b><i class='fas fa-spinner text-warning me-1'></i> Devam Et:</b><br>Bir kısmı girilmiş analizlere kaldığınız yerden devam etmenizi sağlar.<hr class='my-1'><b><i class='fas fa-check-double text-success me-1'></i> İncele & Bitir:</b><br>Tüm verileri girilmiş teklifleri son kez kontrol edip raporlamaya göndermeniz içindir.</div>"></i>
+</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -160,8 +167,8 @@
                             <td class="fw-bold text-primary fs-5 ps-3">{{ $offer->offer_no }}</td>
                             <td class="fw-bold text-danger"><i class="fas fa-user-secret me-1"></i> Müşteri Gizlidir</td>
                             <td class="text-center">
-                                <span class="badge bg-dark fs-6">{{ $offer->samples->count() }} Numune</span>
-                            </td>
+    <span class="badge bg-dark fs-6">{{ $offer->valid_samples_count }} Numune</span>
+</td>
                             <td>
                                 @php
                                     $pColor = 'secondary';
@@ -354,13 +361,26 @@
 $(document).ready(function() {
     toastr.options = { "closeButton": true, "progressBar": true, "timeOut": "5000" };
 
+    // SAYFA GENELİ TOOLTİPLERİ AKTİFLEŞTİR (Aksiyon Bilgi İkonu İçin)
+    let popoverTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
+    let popoverList = popoverTriggerList.map(function (tooltipTriggerEl) {
+        return new bootstrap.Tooltip(tooltipTriggerEl)
+    });
+
     // ==========================================
     // ANA SAYFA TABLOSU VE FİLTRELEME
     // ==========================================
     let mainTable = $('#mainOffersTable').DataTable({ 
         "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" }, 
         "order": [],
-        "dom": '<"d-flex justify-content-between p-3"<"h6 text-primary fw-bold"><"dt-search-large"f>>rt<"bottom p-3"ip><"clear">'
+        "dom": '<"d-flex justify-content-between p-3"<"h6 text-primary fw-bold"><"dt-search-large"f>>rt<"bottom p-3"ip><"clear">',
+        "drawCallback": function(settings) {
+            $('[data-bs-toggle="tooltip"]').each(function() {
+                if (!bootstrap.Tooltip.getInstance(this)) {
+                    new bootstrap.Tooltip(this);
+                }
+            });
+        }
     });
     $('.dt-search-large input').attr('placeholder', 'Teklif No ile Ara...');
 
@@ -409,12 +429,9 @@ $(document).ready(function() {
         });
     }
 
-    // KİMYASAL FORMÜL DÜZENLEYİCİ (C_3 veya C_₃ girdilerini HTML <sub> formuna çevirir)
     function formatChem(text) {
         if (!text) return '';
-        // Alt tireden sonra gelen sayıları, harfleri (x gibi) veya unicode alt indisleri yakala
         return text.replace(/_([0-9₀-₉]+|[a-zA-Z]+)/g, function(match, p1) {
-            // Unicode alt indisleri (₃) normal sayılara (3) çevir ki HTML içinde düzgün dursun
             let normalNum = p1.replace(/[₀-₉]/g, c => "₀₁₂₃₄₅₆₇₈₉".indexOf(c));
             return '<sub>' + normalNum + '</sub>';
         });
@@ -434,7 +451,6 @@ $(document).ready(function() {
         return '';
     }
 
-    // Numuneleri benzersiz id'ye göre tekilleştirir (aynı barkodun tekrar yazılmasını önler)
     function dedupeById(list) {
         if (!Array.isArray(list)) return [];
         let seen = new Set();
@@ -446,7 +462,6 @@ $(document).ready(function() {
         });
     }
 
-    // Teklif kalemlerini parametre id'sine göre tekilleştirir (aynı analiz parametresinin tekrarını önler)
     function dedupeOfferItems(list) {
         if (!Array.isArray(list)) return [];
         let seen = new Set();
@@ -460,23 +475,16 @@ $(document).ready(function() {
     }
 
     function renderAnalysisForm(res) {
-        // BARKOD ÇOĞALTMA DÜZELTMESİ:
-        // Tablo "her numune x her parametre" çarpımı ile üretiliyor. Backend ilişkilerinden (JOIN)
-        // kaynaklı olarak res.samples içinde aynı numune veya res.offer.items içinde aynı parametre
-        // birden fazla kez gelebiliyor. Bu durumda her barkod, tekrar sayısı kadar katlanarak yazılıyor.
-        // Çözüm: render etmeden önce iki diziyi de benzersiz ID'ye göre tekilleştirmek.
         let samples = dedupeById(res.samples);
         let offerItems = dedupeOfferItems(res.offer.items);
         let methods = res.methods;
 
-        // YENİ EKLENEN KISIM: Backend'den gelen ilave parametreleri sanal teklif kalemi olarak havuzda topla
         if (res.extra_parameters) {
             res.extra_parameters.forEach(function(param) {
-                // Bu parametre zaten teklif kalemlerinde yoksa ekle
                 let exists = offerItems.find(i => i.parameter && i.parameter.id === param.id);
                 if (!exists) {
                     offerItems.push({
-                        id: 'ext_' + param.id, // Çakışma olmasın diye prefix
+                        id: 'ext_' + param.id,
                         parameter: param
                     });
                 }
@@ -500,6 +508,9 @@ $(document).ready(function() {
                     <button type="button" class="btn btn-outline-info manual-filter-btn" data-filter="raporlama"><i class="fas fa-lightbulb me-1"></i> Raporlama</button>
                     <button type="button" class="btn btn-outline-dark manual-filter-btn" data-filter="analiz"><i class="fas fa-flask me-1"></i> Analiz</button>
                 </div>
+                <button type="button" class="btn btn-sm btn-danger text-white ms-4 fw-bold shadow-sm rounded-pill px-3" id="btnMagicFill" title="Sadece BOŞ (bekleyen) alanları doldurur">
+                    <i class="fas fa-wand-magic-sparkles me-1"></i> Doldur (0.0001)
+                </button>
             </div>
             <div class="dt-search-large">
                 <input type="text" id="manualTableSearch" placeholder="Barkod veya Parametre Ara...">
@@ -519,7 +530,7 @@ $(document).ready(function() {
                                 <th width="150" class="text-warning">İstenen Ölçümler</th> 
                                 <th width="230">Analiz Parametresi</th>
                                 <th width="100" class="text-center">Min-Max</th>
-                                <th width="200">Sonuç Değeri</th>
+                                <th width="300">Sonuç Değeri</th>
                                 <th width="80">Belirsizlik</th>
                                 <th>Açıklama / Not</th>
                             </tr>
@@ -527,30 +538,29 @@ $(document).ready(function() {
                         <tbody>`;
         
         samples.forEach(function(sample) {
-            // YENİ EKLENEN KISIM: Hem yeni (analysis_summary) hem de eski (description) numuneler için yedekli okuma
             let contentStr = sample.analysis_summary || sample.description || '';
             let item = offerItems.find(i => i.parameter && i.parameter.name.trim().toLowerCase() === contentStr.trim().toLowerCase());
             
-            // Eğer numunenin parametresi teklifte bulunursa satırı çiz
             if(item && item.parameter) {
-                // Dinamik olarak kaydedilen bir iş emri/sonuç var mı kontrolü
                 let existingOrder = sample.work_orders ? sample.work_orders.find(wo => wo.scope_parameter_id == item.parameter.id) : null;
                 let existingResult = existingOrder && existingOrder.result ? existingOrder.result : null;
                 
-                let rValue = existingResult ? existingResult.result_value : '';
-                let rUncert = existingResult ? existingResult.uncertainty : '';
-                let rNote = existingResult ? existingResult.raw_data : '';
+                let rValue = (existingResult && existingResult.result_value !== null) ? String(existingResult.result_value) : '';
+                let rUncert = (existingResult && existingResult.uncertainty !== null) ? String(existingResult.uncertainty) : '';
+                let rNote = (existingResult && existingResult.raw_data !== null) ? String(existingResult.raw_data) : '';
                 
                 let pMin = item.parameter.limit_min !== null ? item.parameter.limit_min : '';
                 let pMax = item.parameter.limit_max !== null ? item.parameter.limit_max : '';
                 let refText = (pMin !== '' || pMax !== '') ? `${pMin} - ${pMax}` : '-';
 
                 let scopeName = item.parameter.scope_type ? item.parameter.scope_type.name : 'Kapsam Tanımsız';
-                let isHeavyMetal = item.parameter.name.toLowerCase().includes('ağır metal');
+                
+                let paramNameLower = item.parameter.name.toLowerCase();
+                let isVolumeCalculated = paramNameLower.includes('ağır metal') || paramNameLower.includes('klorür örneklemesi');
 
                 let colorClass = ''; let bgClass = '';
                 let isFilled = false;
-                if (existingResult && existingResult.result_value !== '') {
+                if (existingResult && existingResult.result_value !== '' && existingResult.result_value !== null) {
                     isFilled = true;
                     if (existingResult.conformance === 'Uygun') colorClass = 'text-success border-success bg-success-subtle';
                     else if (existingResult.conformance === 'Uygun Değil') { colorClass = 'text-danger border-danger bg-danger-subtle'; bgClass = 'bg-danger-subtle'; }
@@ -564,16 +574,11 @@ $(document).ready(function() {
                     if (matchedMethod) methodLink = `<a href="/admin/methods/${matchedMethod.id}" target="_blank" class="metot-link"><i class="fas fa-external-link-alt me-1"></i>${methodText}</a>`;
                 }
 
-                let rawSampleContent = sample.description || sample.analysis_summary || 'Belirtilmedi';
-                // Sadece Numune Kabul'de girilen Açıklama/İçerik alanını göster, parametre adını buraya karıştırma
-                // Uzun açıklamaları şık bir Tooltip hotspot'u ile göster
-                let fullDesc = sample.description ? sample.description.replace(/"/g, '&quot;') : '';
                 let displayContent = '';
+                let fullDesc = sample.description ? sample.description.replace(/"/g, '&quot;') : '';
 
                 if (fullDesc) {
-                    // Metin 35 karakterden uzunsa kırp ve sonuna ... ekle
                     let shortDesc = fullDesc.length > 35 ? fullDesc.substring(0, 35) + '...' : fullDesc;
-                    // Altı noktalı çizgili, mouse imleci yardım ikonuna dönen şık bir span
                     displayContent = `<span data-bs-toggle="tooltip" data-bs-placement="right" title="${fullDesc}" style="cursor: help; border-bottom: 1px dotted #888;">${shortDesc}</span>`;
                 } else {
                     displayContent = '<span class="text-muted fst-italic">İçerik Girilmemiş</span>';
@@ -588,7 +593,9 @@ $(document).ready(function() {
                 let contentCell = `<td class="align-middle bg-light text-dark fw-bold" style="font-size:0.75rem;"><i class="fas fa-clipboard-list text-warning me-1"></i> ${displayContent}</td>`;
 
                 let hasSubParams = item.parameter.sub_parameters && item.parameter.sub_parameters.length > 0;
-                let valueCell = ''; let uncertaintyCell = ''; let noteCell = '';
+                let valueCell = ''; let uncertaintyCell = ''; 
+                
+                let noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm" value="${rNote}" placeholder="Açıklama/Not giriniz..." autocomplete="off"></td>`;
 
                 if (hasSubParams) {
                     let isJsonFilled = false;
@@ -611,18 +618,23 @@ $(document).ready(function() {
                             <div class="small mt-1 text-muted fw-bold" id="summary_${sample.id}_${item.parameter.id}">${formatSubResultSummary(rValue)}</div>
                         </td>`;
                     uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][uncertainty]" class="form-control form-control-sm bg-light text-muted text-center" value="" placeholder="-" readonly tabindex="-1"></td>`;
-                    noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm bg-light text-muted" value="" placeholder="Alt detaydan giriniz" readonly tabindex="-1"></td>`;
                 } else {
-                    if (isHeavyMetal) {
+                    if (isVolumeCalculated) {
                         valueCell = `
                             <td>
                                 <div class="d-flex gap-1 mb-1">
-                                    <input type="number" step="any" class="form-control form-control-sm single-dev-val border-warning" placeholder="Cihaz">
-                                    <input type="number" step="any" class="form-control form-control-sm single-vol-val border-warning" value="0.05" placeholder="Hacim">
+                                    <div class="input-group input-group-sm w-50">
+                                        <input type="number" step="any" class="form-control form-control-sm single-dev-val border-warning" placeholder="Cihaz">
+                                        <span class="input-group-text bg-warning-subtle text-dark fw-bold px-1" style="font-size:0.7rem;">mg/L</span>
+                                    </div>
+                                    <div class="input-group input-group-sm w-50">
+                                        <input type="number" step="any" class="form-control form-control-sm single-vol-val border-warning" value="0.05" placeholder="Hacim">
+                                        <span class="input-group-text bg-warning-subtle text-dark fw-bold px-1" style="font-size:0.7rem;">L</span>
+                                    </div>
                                 </div>
                                 <div class="input-group input-group-sm">
                                     <input type="text" name="results[${sample.id}][${item.parameter.id}][value]" class="form-control result-input single-calc-res bg-light fw-bold text-primary ${colorClass}" value="${rValue}" placeholder="Sonuç" readonly tabindex="-1">
-                                    <span class="input-group-text bg-light fw-bold text-muted">${item.parameter.unit || ''}</span>
+                                    <span class="input-group-text bg-light fw-bold text-muted">mg</span>
                                 </div>
                             </td>`;
                     } else {
@@ -636,7 +648,6 @@ $(document).ready(function() {
                     }
                     
                     uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][uncertainty]" class="form-control form-control-sm" value="${rUncert}" placeholder="Örn: 0.2" autocomplete="off"></td>`;
-                    noteCell = `<td><input type="text" name="results[${sample.id}][${item.parameter.id}][note]" class="form-control form-control-sm" value="${rNote}" placeholder="Not..." autocomplete="off"></td>`;
                 }
 
                 html += `
@@ -668,10 +679,10 @@ $(document).ready(function() {
                     <form id="globalUploadForm" enctype="multipart/form-data">
                         <input type="hidden" name="_token" value="{{ csrf_token() }}">
                         <div class="row align-items-center">
-                            <div class="col-md-8"><input type="file" name="raw_data_file" class="form-control border-info" accept=".pdf,.xls,.xlsx,.csv,.zip,.rar" required></div>
-                            <div class="col-md-4 text-end"><button type="submit" class="btn btn-info text-white fw-bold w-100 shadow-sm" id="btnUploadGlobal"><i class="fas fa-upload me-1"></i> DOSYAYI YÜKLE</button></div>
+                            <div class="col-md-8"><input type="file" name="raw_data_files[]" class="form-control border-info" accept=".pdf,.xls,.xlsx,.zip" multiple required></div>
+                            <div class="col-md-4 text-end"><button type="submit" class="btn btn-info text-white fw-bold w-100 shadow-sm" id="btnUploadGlobal"><i class="fas fa-upload me-1"></i> DOSYALARI YÜKLE</button></div>
                         </div>
-                        <div id="globalFileLink" class="mt-3"></div>
+                        <div id="globalFileLink" class="mt-3 w-100"></div>
                     </form>
                 </div>
             </div>
@@ -679,20 +690,34 @@ $(document).ready(function() {
 
         $('#modalAnalysisBody').html(html);
 
+        // MODAL İLK AÇILDIĞINDA DOSYALARI ÇİZ
         if(res.offer && res.offer.raw_data_file) {
-            $('#globalFileLink').html(`<a href="/storage/${res.offer.raw_data_file}" target="_blank" class="badge bg-success p-2 fs-6 text-decoration-none shadow-sm"><i class="fas fa-download me-1"></i> Yüklü Ham Data Dosyasını İndir</a>`);
-        }
+            let rawData = res.offer.raw_data_file;
+            let files = [];
 
-        
+            if (Array.isArray(rawData)) {
+                files = rawData;
+            } else if (typeof rawData === 'string' && rawData.trim() !== '') {
+                try {
+                    let parsed = JSON.parse(rawData);
+                    if (typeof parsed === 'string') parsed = JSON.parse(parsed); 
+                    files = Array.isArray(parsed) ? parsed : [rawData];
+                } catch(e) {
+                    files = [rawData]; 
+                }
+            }
+            drawFiles(files); 
+        } else {
+            $('#globalFileLink').html('<span class="text-muted fst-italic">Henüz evrak yüklenmemiş.</span>');
+        }
 
         updateDashboardCounts();
 
-        // YENİ EKLENEN: Tablo ekrana çizildikten sonra Tooltip'leri (Hotspot) aktif et
         let tooltipTriggerList = [].slice.call(document.querySelectorAll('#bulkResultsTableManual [data-bs-toggle="tooltip"]'));
         tooltipTriggerList.map(function (tooltipTriggerEl) {
             return new bootstrap.Tooltip(tooltipTriggerEl);
         });
-    } // <-- Bu parantez renderAnalysisForm fonksiyonunun kapanış parantezidir
+    }
     
 
     // ==========================================
@@ -731,51 +756,65 @@ $(document).ready(function() {
         });
     }
 
+    // 1. SADECE İLGİLİ SATIRIN DOLULUK DURUMUNU KONTROL EDEN HAFİF FONKSİYON
+    function updateRowStatus($row) {
+        let isFilled = false;
+        let stdInput = $row.find('.result-input');
+        if (stdInput.length > 0 && stdInput.val().trim() !== '') {
+            isFilled = true;
+            let devInput = $row.find('.single-dev-val');
+            if (devInput.length > 0 && devInput.val().trim() === '') isFilled = false; 
+        }
+
+        let jsonInput = $row.find('.json-val-input');
+        if (jsonInput.length > 0) {
+            try {
+                let val = jsonInput.val();
+                if(val) {
+                    let arr = JSON.parse(val);
+                    if(Array.isArray(arr) && arr.some(x => x.value !== null && x.value !== '')) isFilled = true;
+                }
+            } catch(e) {}
+        }
+        $row.attr('data-filled', isFilled ? '1' : '0');
+    }
+
+    // 2. TÜM TABLOYU TARAMADAN SADECE CSS SEÇİCİ İLE SAYAN IŞIK HIZINDA SAYAÇ
     function updateDashboardCounts() {
-        let total = 0; let entered = 0;
-        
-        $('#bulkResultsTableManual tbody tr.analysis-row').each(function() {
-            total++;
-            let isFilled = false;
-            
-            let stdInput = $(this).find('.result-input');
-            if (stdInput.length > 0 && stdInput.val().trim() !== '') isFilled = true;
-            
-            let jsonInput = $(this).find('.json-val-input');
-            if (jsonInput.length > 0) {
-                try {
-                    let val = jsonInput.val();
-                    if(val) {
-                        let arr = JSON.parse(val);
-                        if(Array.isArray(arr) && arr.some(x => x.value !== null && x.value !== '')) isFilled = true;
-                    }
-                } catch(e) {}
-            }
-            
-            if (isFilled) { entered++; $(this).attr('data-filled', '1'); } 
-            else { $(this).attr('data-filled', '0'); }
-        });
+        let total = $('.analysis-row').length;
+        let entered = $('.analysis-row[data-filled="1"]').length;
 
         $('#countTotal').text(total); $('#countEntered').text(entered); $('#countPending').text(total - entered);
 
-        // "TÜMÜ BİTTİ" butonu: Sadece tablodaki TÜM analizlere değer girildiğinde aktif olur.
-        // Eksik (değersiz) satır varsa buton pasif kalır ve raporlamaya gönderilemez.
         let allFilled = (total > 0 && entered === total);
         let $completeBtn = $('#btnCompleteOffer');
         if (allFilled) {
-            $completeBtn.prop('disabled', false)
-                .removeClass('btn-secondary')
-                .addClass('btn-success')
-                .attr('title', 'Tüm sonuçlar girildi, raporlamaya gönderebilirsiniz.');
+            $completeBtn.prop('disabled', false).removeClass('btn-secondary').addClass('btn-success').attr('title', 'Tüm sonuçlar girildi, raporlamaya gönderebilirsiniz.');
         } else {
-            $completeBtn.prop('disabled', true)
-                .removeClass('btn-success')
-                .addClass('btn-secondary')
-                .attr('title', total === 0 ? 'Analiz bulunamadı.' : ((total - entered) + ' adet parametreye henüz değer girilmedi.'));
+            $completeBtn.prop('disabled', true).removeClass('btn-success').addClass('btn-secondary').attr('title', total === 0 ? 'Analiz bulunamadı.' : ((total - entered) + ' adet parametreye henüz değer girilmedi.'));
         }
     }
 
-    $(document).on('keyup change', '.result-input', function() { updateDashboardCounts(); });
+    // 3. KULLANICI YAZI YAZDIĞINDA (Döngü Yok, Sadece O Satır Güncellenir)
+    $(document).on('input change', '.result-input', function() {
+        updateRowStatus($(this).closest('tr'));
+        updateDashboardCounts();
+    });
+
+    $(document).on('input', '.single-dev-val, .single-vol-val', function() {
+        let td = $(this).closest('td');
+        let dev = parseFloat(td.find('.single-dev-val').val());
+        let vol = parseFloat(td.find('.single-vol-val').val());
+        let resInput = td.find('.single-calc-res');
+
+        if (!isNaN(dev) && !isNaN(vol)) {
+            let result = dev * vol;
+            resInput.val(result.toFixed(4).replace(/\.?0+$/, ''));
+        } else { resInput.val(''); }
+
+        updateRowStatus($(this).closest('tr'));
+        updateDashboardCounts();
+    });
 
     // ==========================================
     // ALT DEĞERLER (JSON) İŞLEMLERİ VE AĞIR METAL HESAPLAMASI
@@ -791,9 +830,9 @@ $(document).ready(function() {
         $('#currentSubResultSampleId').val(sampleId);
         $('#currentSubResultParamId').val(paramId);
 
-        let isHeavyMetal = paramObj.name.toLowerCase().includes('ağır metal');
+        let paramNameLower = paramObj.name.toLowerCase();
+        let isHeavyMetal = paramNameLower.includes('ağır metal') || paramNameLower.includes('klorür örneklemesi');
 
-        // YENİ: Başlığı parametrenin Ağır Metal olup olmamasına göre dinamik çiziyoruz
         let theadHtml = `
             <tr>
                 <th>Parametre (Element)</th>
@@ -818,7 +857,6 @@ $(document).ready(function() {
             let uncert = ex ? (ex.uncertainty || '') : '';
             let note = ex ? (ex.note || '') : '';
             
-            // Eğer ağır metalse ve daha önce girilmiş hacim yoksa 0.05 default atar
             let devVal = ex && ex.device_value !== undefined ? ex.device_value : '';
             let volVal = ex && ex.volume_value !== undefined ? ex.volume_value : (isHeavyMetal ? '0.05' : '');
 
@@ -844,7 +882,6 @@ $(document).ready(function() {
         new bootstrap.Modal(document.getElementById('subResultModal')).show();
     });
 
-    // YENİ: AĞIR METAL HACİM HESAPLAMA MOTORU (CANLI HESAPLAMA)
     $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
         let row = $(this).closest('tr');
         let dev = parseFloat(row.find('.sub-device-val').val());
@@ -852,14 +889,12 @@ $(document).ready(function() {
 
         if (!isNaN(dev) && !isNaN(vol)) {
             let result = dev * vol;
-            // Sıfırları atarak en temiz haliyle virgülden sonra maks 4 basamak gösterir
             row.find('.sub-val').val(result.toFixed(4).replace(/\.?0+$/, '')); 
         } else {
             row.find('.sub-val').val('');
         }
     });
 
-    // ANA TABLODAKİ TEKİL PARAMETRELER İÇİN HACİM HESABI (Her ihtimale karşı)
     $(document).on('input', '.single-dev-val, .single-vol-val', function() {
         let td = $(this).closest('td');
         let dev = parseFloat(td.find('.single-dev-val').val());
@@ -875,6 +910,9 @@ $(document).ready(function() {
         }
     });
 
+    // ==========================================
+    // ALT PARAMETRE (JSON) MODALI KAYDET BUTONU
+    // ==========================================
     $(document).on('click', '#btnSaveSubResultModal', function() {
         let sampleId = $('#currentSubResultSampleId').val();
         let paramId = $('#currentSubResultParamId').val();
@@ -885,10 +923,14 @@ $(document).ready(function() {
             let volVal = $(this).find('.sub-volume-val').length ? $(this).find('.sub-volume-val').val() : null;
 
             results.push({
-                id: $(this).data('id'), name: $(this).data('name'), code: $(this).data('code'),
+                id: $(this).data('id'), 
+                name: $(this).data('name'), 
+                code: $(this).data('code'),
                 value: $(this).find('.sub-val').val(), 
-                device_value: devVal, volume_value: volVal, // Veritabanına şeffaf gitsin diye json'a ekledik
-                uncertainty: $(this).find('.sub-uncert').val(), note: $(this).find('.sub-note').val()
+                device_value: devVal, 
+                volume_value: volVal,
+                uncertainty: $(this).find('.sub-uncert').val(), 
+                note: $(this).find('.sub-note').val()
             });
         });
 
@@ -896,6 +938,7 @@ $(document).ready(function() {
         $(`#val_${sampleId}_${paramId}`).val(jsonStr);
         $(`#summary_${sampleId}_${paramId}`).html(formatSubResultSummary(jsonStr));
 
+        // En az bir tane geçerli değer girilmişse dolu kabul et
         let isFilled = results.some(x => x.value !== null && x.value !== '');
         let btn = $(`.btn-open-subs[data-sample="${sampleId}"][data-param="${paramId}"]`);
         
@@ -908,6 +951,9 @@ $(document).ready(function() {
             btn.find('i').removeClass('fa-edit').addClass('fa-list-ol');
             btn.find('.btn-text').text('Alt Değerleri Gir');
         }
+
+        // KRİTİK EKLENTİ: İlgili satırın data-filled özelliğini güncelle ki global sayaç hızlıca görsün
+        btn.closest('tr').attr('data-filled', isFilled ? '1' : '0');
 
         updateDashboardCounts(); 
         runManualFilter(); 
@@ -953,18 +999,18 @@ $(document).ready(function() {
             success: function(res) {
                 if(res.status === 'success') {
                     toastr.success(res.message);
-                    $('#globalFileLink').html(`<a href="${res.file_url}" target="_blank" class="badge bg-success p-2 fs-6 text-decoration-none shadow-sm"><i class="fas fa-download me-1"></i> Yüklü Ham Data Dosyasını İndir</a>`);
+                    drawFiles(res.raw_files); 
+                    $('input[name="raw_data_files[]"]').val(''); 
                 } else { toastr.error(res.message); }
             },
             error: function() { toastr.error('Yükleme başarısız.'); },
-            complete: function() { btn.prop('disabled', false).html('<i class="fas fa-upload me-1"></i> DOSYAYI YÜKLE'); }
+            complete: function() { btn.prop('disabled', false).html('<i class="fas fa-upload me-1"></i> DOSYALARI YÜKLE'); }
         });
     });
 
     $('#btnCompleteOffer').click(function() {
         if(!currentOfferId) return;
 
-        // GÜVENLİK KONTROLÜ: Önce sayıları tazele ve eksik değer varsa engelle
         updateDashboardCounts();
         let total = parseInt($('#countTotal').text()) || 0;
         let entered = parseInt($('#countEntered').text()) || 0;
@@ -989,6 +1035,102 @@ $(document).ready(function() {
                 error: function() { toastr.error('Hata oluştu.'); btn.prop('disabled', false).html(origHtml); }
             });
         }
+    });
+
+    // ==========================================
+    // SİHİRLİ DOLDURMA (DONMAYI ENGELLEYEN ASENKRON MOTOR)
+    // ==========================================
+    $(document).on('click', '#btnMagicFill', function() {
+        if(!confirm('Henüz değer girilmemiş (bekleyen) tüm analizlere otomatik olarak "0.0001" değeri atanacaktır. Onaylıyor musunuz?')) return;
+
+        let $btn = $(this);
+        let origHtml = $btn.html();
+        
+        // Tarayıcının donmasını gizlemek için hemen butonu yükleniyor yapıyoruz
+        $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Oto Dolum Yapılıyor...');
+
+        // SetTimeout ile tarayıcıya nefes alma payı verip işlemi arkaplana atıyoruz
+        setTimeout(function() {
+            let fillCount = 0;
+
+            $('#bulkResultsTableManual tbody tr.analysis-row').each(function() {
+                let $row = $(this);
+                let isFilled = $row.attr('data-filled') === '1';
+                let stdInput = $row.find('.result-input');
+
+                if (isFilled && stdInput.length > 0 && stdInput.val().trim() === '0') {
+                    isFilled = false;
+                }
+
+                if (!isFilled) {
+                    if (stdInput.length > 0) {
+                        let devInput = $row.find('.single-dev-val');
+                        
+                        // NOT: Burada trigger('change') kullanmıyoruz! Veriyi sessizce DOM'a gömüyoruz.
+                        if (devInput.length > 0) {
+                            devInput.val('0.002');
+                            stdInput.val('0.0001'); 
+                        } else {
+                            stdInput.val('0.0001');
+                        }
+
+                        let noteInput = $row.find('input[name*="[note]"]');
+                        if(noteInput.val() === '') noteInput.val('Ham data (Dosya) baz alındı.');
+                        
+                        $row.attr('data-filled', '1'); // Satırı manuel dolu işaretliyoruz
+                        fillCount++;
+                    }
+
+                    let jsonInput = $row.find('.json-val-input');
+                    if (jsonInput.length > 0) {
+                        let sampleId = $row.data('sampleid');
+                        let btnSubs = $row.find('.btn-open-subs');
+                        let paramId = btnSubs.data('param');
+
+                        let paramObj = null;
+                        if(globalResData && globalResData.offer && globalResData.offer.items) {
+                            globalResData.offer.items.forEach(i => { 
+                                if(i.parameter && i.parameter.id == paramId) paramObj = i.parameter; 
+                            });
+                        }
+
+                        if (paramObj && paramObj.sub_parameters) {
+                            let results = [];
+                            paramObj.sub_parameters.forEach(sub => {
+                                results.push({
+                                    id: sub.id, name: sub.name, code: sub.code || '',
+                                    value: '0.0001', device_value: '0.002', volume_value: '0.05',
+                                    uncertainty: '', note: 'Ham data (Dosya) baz alındı.'
+                                });
+                            });
+                            let jsonStr = JSON.stringify(results);
+                            jsonInput.val(jsonStr);
+                            
+                            $row.find(`#summary_${sampleId}_${paramId}`).html(formatSubResultSummary(jsonStr));
+                            btnSubs.removeClass('btn-info text-dark').addClass('btn-success text-white');
+                            btnSubs.find('i').removeClass('fa-list-ol').addClass('fa-edit');
+                            btnSubs.find('.btn-text').text('Değerleri Düzenle');
+                            
+                            $row.attr('data-filled', '1');
+                            fillCount++;
+                        }
+                    }
+                }
+            });
+
+            // Milyonlarca hesaplama yerine, her şey bittikten sonra sayacı SADECE 1 KERE çalıştırıyoruz
+            updateDashboardCounts();
+            
+            if(fillCount > 0) {
+                toastr.success(fillCount + ' adet bekleyen parametreye anında "0.0001" değeri atandı.', 'Sihir Tamamlandı 🪄');
+            } else {
+                toastr.info('Doldurulacak boş parametre bulunamadı.', 'Bilgi');
+            }
+
+            // İşlem bitince butonu eski haline getir
+            $btn.prop('disabled', false).html(origHtml);
+
+        }, 50); // 50 milisaniyelik gecikme ile fonksiyonu çağır
     });
 
     // ==========================================
@@ -1056,20 +1198,17 @@ $(document).ready(function() {
         });
     }
 
-    // DÜZENLEME MODUNA GEÇİŞ (Mavi Edit Butonuna Tıklanınca)
     $(document).on('click', '.btn-edit-sub', function() {
         $('#edit_sub_param_id').val($(this).data('id'));
         $('#sub_code').val($(this).data('code'));
         $('#sub_name').val($(this).data('name'));
         $('#sub_unit').val($(this).data('unit'));
         
-        // Butonu Güncelle'ye Çevir ve İptal'i Göster
         $('#btnSubmitSubParam').removeClass('btn-success').addClass('btn-warning text-dark').html('<i class="fas fa-edit"></i> GÜNCELLE');
         $('#btnCancelEdit').show();
-        $('#subParamAddSection').slideDown(); // Form gizliyse aç
+        $('#subParamAddSection').slideDown(); 
     });
 
-    // İPTAL BUTONU (Düzenleme Modundan Çıkış)
     $('#btnCancelEdit').on('click', function() {
         $('#edit_sub_param_id').val('');
         $('#sub_code, #sub_name, #sub_unit').val('');
@@ -1077,7 +1216,6 @@ $(document).ready(function() {
         $(this).hide();
     });
 
-    // KAYDET VEYA GÜNCELLE MOTORU
     $('#addSubParamForm').on('submit', function(e) {
         e.preventDefault(); 
         let mainId = $('#mainParamSelect').val();
@@ -1093,10 +1231,10 @@ $(document).ready(function() {
 
         $.ajax({
             url: url, 
-            type: "POST", // DİKKAT: Her zaman POST gönderiyoruz!
+            type: "POST", 
             data: { 
                 _token: "{{ csrf_token() }}", 
-                _method: isEdit ? "PUT" : "POST", // LARAVEL'E SİHİRLİ DOKUNUŞ: Arka planda PUT yap diyoruz.
+                _method: isEdit ? "PUT" : "POST", 
                 scope_parameter_id: mainId, 
                 code: $('#sub_code').val(), 
                 name: $('#sub_name').val(), 
@@ -1119,7 +1257,6 @@ $(document).ready(function() {
             complete: function() { btn.prop('disabled', false).html(origHtml); }
         });
     });
-    
 
     $(document).on('click', '.btn-delete-sub', function() {
         if(confirm('Bu alt parametreyi silmek istediğinize emin misiniz?')) {
@@ -1141,7 +1278,6 @@ $(document).ready(function() {
         }
     });
 
-    // Kısa Ad (sub_code) alanına girilen TÜM rakamları anında alt indise çevirir
     $('#sub_code').on('input', function() {
         let val = $(this).val();
         const subMap = { 
@@ -1149,7 +1285,6 @@ $(document).ready(function() {
             '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' 
         };
 
-        // Tüm rakamları bul ve haritadaki karşılığıyla değiştir
         let newVal = val.replace(/[0-9]/g, function(match) {
             return subMap[match];
         });
@@ -1158,7 +1293,134 @@ $(document).ready(function() {
             $(this).val(newVal);
         }
     });
-});
-</script>
 
+    // ==========================================
+    // DOSYA LİSTELEME VE SİLME MOTORU
+    // ==========================================
+    function drawFiles(filesArray) {
+        let fileHtml = '';
+        if (filesArray && filesArray.length > 0) {
+            fileHtml += `
+            <div class="w-100 mb-2 border-bottom pb-2 d-flex justify-content-between align-items-center">
+                <span class="text-muted small fw-bold"><i class="fas fa-info-circle text-info"></i> Silmek istediğiniz evrakları yandaki kutulardan seçebilirsiniz.</span>
+                <button type="button" class="btn btn-sm btn-danger shadow-sm" id="btnDeleteSelectedFiles" style="display:none;">
+                    <i class="fas fa-trash-alt me-1"></i> Seçilenleri Sil (<span id="selectedFileCount">0</span>)
+                </button>
+            </div>
+            <div class="d-flex flex-wrap gap-2 w-100">`;
+
+            filesArray.forEach((file, index) => {
+                if(file && typeof file === 'string') {
+                    let cleanFile = file.replace(/^[\\"'\[\]]+|[\\"'\[\]]+$/g, '');
+                    if (cleanFile.trim() !== '') {
+                        
+                        // YENİ: Dosya adını parçalayıp temizleme
+                        let fileName = cleanFile.split('/').pop();
+                        let displayName = fileName;
+                        
+                        // Bizim oluşturduğumuz (timestamp_uniqid_orijinalisim.ext) formatından sadece orijinal ismi alıyoruz
+                        let match = fileName.match(/^\d+_[a-zA-Z0-9]+_(.*)$/);
+                        if(match) {
+                            displayName = match[1];
+                        } else if (fileName.length > 30) {
+                            // Sistemi güncellemeden önce yüklenmiş eski karmaşık hashli dosyalar varsa
+                            displayName = 'Evrak ' + (index + 1) + ' (' + fileName.substring(0, 8) + '...)';
+                        }
+
+                        fileHtml += `
+                        <div class="btn-group shadow-sm file-item-group">
+                            <div class="input-group-text bg-white border-info">
+                                <input class="form-check-input mt-0 file-delete-checkbox" type="checkbox" value="${cleanFile}" style="cursor:pointer;">
+                            </div>
+                            <a href="/storage/${cleanFile}" target="_blank" class="btn btn-outline-info border-start-0 text-dark fw-bold" title="${displayName}">
+                                <i class="fas fa-file-download text-primary me-1"></i> 
+                                <span style="max-width: 180px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;">${displayName}</span>
+                            </a>
+                            <button type="button" class="btn btn-outline-danger btn-delete-single-file" data-file="${cleanFile}" title="Bu Evrağı Sil">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>`;
+                    }
+                }
+            });
+            fileHtml += `</div>`;
+        } else {
+            fileHtml = '<span class="text-muted fst-italic">Henüz evrak yüklenmemiş.</span>';
+        }
+        $('#globalFileLink').html(fileHtml);
+    }
+
+    $(document).on('change', '.file-delete-checkbox', function() {
+        let checkedCount = $('.file-delete-checkbox:checked').length;
+        if (checkedCount > 0) {
+            $('#selectedFileCount').text(checkedCount);
+            $('#btnDeleteSelectedFiles').fadeIn('fast');
+        } else {
+            $('#btnDeleteSelectedFiles').fadeOut('fast');
+        }
+    });
+
+    $(document).on('click', '.btn-delete-single-file', function() {
+        let file = $(this).data('file');
+        if (confirm('Bu evrak dosyasını kalıcı olarak silmek istediğinize emin misiniz?')) {
+            executeFileDelete([file]);
+        }
+    });
+
+    $(document).on('click', '#btnDeleteSelectedFiles', function() {
+        let filesToDelete = [];
+        $('.file-delete-checkbox:checked').each(function() {
+            filesToDelete.push($(this).val());
+        });
+
+        if (filesToDelete.length > 0) {
+            if (confirm(filesToDelete.length + ' adet evrak dosyasını kalıcı olarak silmek istediğinize emin misiniz?')) {
+                executeFileDelete(filesToDelete);
+            }
+        }
+    });
+
+    function executeFileDelete(filesArray) {
+        let $bulkBtn = $('#btnDeleteSelectedFiles');
+        let btnStr = filesArray.length > 1 ? $bulkBtn.html() : '<i class="fas fa-times"></i>';
+        
+        if(filesArray.length > 1) {
+            $bulkBtn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> SİLİNİYOR...');
+        }
+
+        $.ajax({
+            url: "/admin/test-management/delete-offer-raw-data/" + currentOfferId,
+            type: "POST", 
+            data: {
+                _token: "{{ csrf_token() }}",
+                _method: "DELETE",
+                files_to_delete: filesArray
+            },
+            success: function(res) {
+                if(res.status === 'success') {
+                    toastr.success(res.message);
+                    drawFiles(res.raw_files); 
+                    
+                    // Silme sonrası checkbox sayacını sıfırla
+                    $('#btnDeleteSelectedFiles').fadeOut('fast');
+                    $('#selectedFileCount').text('0');
+                } else {
+                    toastr.error(res.message);
+                    if(filesArray.length > 1) $bulkBtn.prop('disabled', false).html(btnStr);
+                }
+            },
+            error: function(xhr) {
+                // Sunucu hatasını (500 vb.) okuyup ekrana yansıtan geliştirilmiş hata yakalayıcı
+                let errMsg = 'Silme işlemi başarısız oldu.';
+                if(xhr.responseJSON && xhr.responseJSON.message) {
+                    errMsg += '<br><small><b>Hata Detayı:</b> ' + xhr.responseJSON.message + '</small>';
+                }
+                toastr.error(errMsg, 'Sunucu Hatası', {timeOut: 10000, escapeHtml: false});
+                if(filesArray.length > 1) $bulkBtn.prop('disabled', false).html(btnStr);
+            }
+        });
+    }
+
+}); // $(document).ready SONU
+</script>
 @endpush

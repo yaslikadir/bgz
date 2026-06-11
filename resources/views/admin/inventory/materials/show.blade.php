@@ -239,6 +239,60 @@
                         </div>
                     </div>
                 </div>
+                {{-- YENİ EKLENEN: KULLANIM VE HAREKET LOGLARI --}}
+                <div class="card shadow-sm border-0 mt-4">
+                    <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                        <h6 class="m-0 font-weight-bold text-dark"><i class="fas fa-list-ul me-2 text-warning"></i>Kullanım ve Hareket Geçmişi</h6>
+                        <span class="badge bg-secondary">Son 50 İşlem</span>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                            <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.85rem;">
+                                <thead class="table-light sticky-top" style="z-index: 1;">
+                                    <tr>
+                                        <th class="ps-3">Tarih</th>
+                                        <th>İşlem Yapan</th>
+                                        <th class="text-center">Yön</th>
+                                        <th>Miktar</th>
+                                        <th>Detay / Teklif No</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($material->movements()->take(50)->get() as $log)
+                                    <tr>
+                                        <td class="ps-3 text-muted fw-bold">
+                                            {{ $log->created_at->format('d.m.Y') }}<br>
+                                            <small>{{ $log->created_at->format('H:i') }}</small>
+                                        </td>
+                                        <td>{{ $log->user->name ?? 'Sistem' }}</td>
+                                        <td class="text-center">
+                                            @if($log->type == 'in')
+                                                <i class="fas fa-arrow-down text-success fs-5" title="GİRİŞ"></i>
+                                            @else
+                                                <i class="fas fa-arrow-up text-danger fs-5" title="ÇIKIŞ"></i>
+                                            @endif
+                                        </td>
+                                        <td class="fw-bold {{ $log->quantity < 0 ? 'text-danger' : 'text-success' }}">
+                                            {{ $log->quantity > 0 ? '+' : '' }}{{ number_format($log->quantity, 3) }} {{ $material->unit }}
+                                        </td>
+                                        <td class="text-dark small">
+                                            {{ $log->description }}
+                                        </td>
+                                    </tr>
+                                    @empty
+                                    <tr>
+                                        <td colspan="5" class="text-center py-5 text-muted">
+                                            <i class="fas fa-history fa-2x mb-2 opacity-50 d-block"></i>
+                                            Bu kimyasal/malzeme için henüz bir kullanım geçmişi bulunmuyor.
+                                        </td>
+                                    </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
             @endif
             
         </div>

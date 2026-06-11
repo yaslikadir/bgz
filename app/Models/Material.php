@@ -19,6 +19,11 @@ class Material extends Model
         return $this->hasMany(Inventory::class);
     }
 
+    // YENİ EKLENEN: Bu malzemenin Girdi/Çıktı kullanım logları (HAREKET GEÇMİŞİ)
+    public function movements() {
+        return $this->hasMany(StockMovement::class)->orderBy('created_at', 'desc');
+    }
+    
     // Toplam stok miktarını hesapla ($material->total_stock)
     public function getTotalStockAttribute() {
         return $this->stocks_sum_quantity ?? $this->stocks->sum('quantity');

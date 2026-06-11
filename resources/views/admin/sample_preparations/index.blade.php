@@ -277,6 +277,7 @@
                                     <option value="Mikrodalga Yakma (Digestion)">Mikrodalga Yakma (Digestion)</option>
                                     <option value="Kurutma / Nem Alma">Kurutma / Nem Alma</option>
                                     <option value="Seyreltme">Seyreltme</option>
+                                    <option value="Kimyasal İşlemler">Kimyasal İşlemler</option>
                                     <option value="Ön İşlem Yok">Ön İşlem Yok</option>
                                 </select>
                             </div>

@@ -11,15 +11,16 @@ use App\Models\AnalysisMethod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class TestManagementController extends Controller
 {
     public function index()
     {
-        // GÜNCELLEME: İlerleme durumlarını hesaplayabilmek için 'items' ve 'samples.workOrders.result' ilişkileri eklendi.
+        // GÜNCELLEME: 'Analiz Tamamlandı' statüsü eklendi ki bitenler uçup gitmesin
         $offersForAnalysis = Offer::with(['customer', 'items', 'samples.workOrders.result'])
             ->whereHas('samples', function($q) {
-                $q->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında']);
+                $q->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı']);
             })->orderBy('created_at', 'desc')->get();
 
         $materials = \App\Models\Material::select('id', 'name', 'unit', 'sku')
@@ -36,12 +37,13 @@ class TestManagementController extends Controller
     {
         $offer = Offer::with(['items.parameter.subParameters', 'items.parameter.scopeType'])->findOrFail($offerId);
         
+        // GÜNCELLEME: Modalda bitenleri de görebilmek için 'Analiz Tamamlandı' eklendi
         $samples = Sample::with(['workOrders.result', 'workOrders.analyst'])
             ->where('offer_id', $offerId)
-            ->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında'])
+            ->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])
             ->get();
 
-        // YENİ: Teklif kalemlerinde olmayan ama numunelere (barkodlara) atanmış parametreleri bul
+        // Teklif kalemlerinde olmayan ama numunelere (barkodlara) atanmış parametreleri bul
         $sampleParamNames = $samples->map(function($s) {
             return trim($s->analysis_summary ?: $s->description);
         })->filter()->unique()->toArray();
@@ -60,13 +62,13 @@ class TestManagementController extends Controller
             'status' => 'success',
             'offer' => $offer,
             'samples' => $samples,
-            'extra_parameters' => $extraParameters, // YENİ: Ekrana sanal kalemleri yolluyoruz
+            'extra_parameters' => $extraParameters,
             'methods' => $methods
         ]);
     }
 
     /**
-     * YENİ AJAX: Tablodaki tüm doldurulmuş sonuçları TEK SEFERDE kaydeder ve Referans kıyaslamasını yapar
+     * AJAX: Tablodaki tüm doldurulmuş sonuçları TEK SEFERDE kaydeder ve Referans kıyaslamasını yapar
      */
     public function saveBulkResults(Request $request, $offerId)
     {
@@ -77,7 +79,6 @@ class TestManagementController extends Controller
 
             $offerHasUpdates = false;
 
-            // $sampleId => $parameters array'i içinde dönüyoruz
             foreach ($results as $sampleId => $parameters) {
                 $sample = Sample::find($sampleId);
                 if (!$sample) continue;
@@ -85,23 +86,28 @@ class TestManagementController extends Controller
                 $sampleUpdated = false;
 
                 foreach ($parameters as $paramId => $data) {
-                    // Sadece "Sonuç Değeri" girilmişse işlem yap (Boş bırakılanları beklemede bırak)
-                    if (!isset($data['value']) || trim($data['value']) === '') {
+                    $hasValue = isset($data['value']) && trim($data['value']) !== '';
+                    $hasNote = isset($data['note']) && trim($data['note']) !== '';
+
+                    if (!$hasValue && !$hasNote) {
                         continue;
                     }
 
-                    $val = floatval(str_replace(',', '.', $data['value'])); 
                     $param = \App\Models\ScopeParameter::find($paramId);
                     
-                    // Referanslara Göre Uygunluk Hesaplama (Renklendirme İçin)
                     $conformance = 'Bilgi Amaçlı';
-                    if ($param && ($param->limit_min !== null || $param->limit_max !== null)) {
-                        $min = $param->limit_min !== null ? floatval($param->limit_min) : -999999;
-                        $max = $param->limit_max !== null ? floatval($param->limit_max) : 999999;
-                        $conformance = ($val >= $min && $val <= $max) ? 'Uygun' : 'Uygun Değil';
+                    
+                    if ($hasValue && $param && ($param->limit_min !== null || $param->limit_max !== null)) {
+                        $valStr = str_replace(',', '.', $data['value']);
+                        
+                        if (is_numeric($valStr)) { 
+                            $val = floatval($valStr);
+                            $min = $param->limit_min !== null ? floatval($param->limit_min) : -999999;
+                            $max = $param->limit_max !== null ? floatval($param->limit_max) : 999999;
+                            $conformance = ($val >= $min && $val <= $max) ? 'Uygun' : 'Uygun Değil';
+                        }
                     }
 
-                    // İş emrini bul veya dinamik oluştur
                     $order = AnalysisWorkOrder::firstOrCreate(
                         ['sample_id' => $sample->id, 'scope_parameter_id' => $paramId],
                         ['assigned_by' => Auth::id(), 'target_date' => now()]
@@ -113,17 +119,16 @@ class TestManagementController extends Controller
                         'completed_at' => now(),
                     ]);
 
-                    // Sonucu kaydet
                     AnalysisResult::updateOrCreate(
                         ['analysis_work_order_id' => $order->id],
                         [
-                            'result_value'      => $data['value'],
+                            'result_value'      => $hasValue ? $data['value'] : null,
                             'result_unit'       => $param->unit ?? '',
                             'uncertainty'       => $data['uncertainty'] ?? null,
                             'applied_limit_min' => $param->limit_min ?? null,
                             'applied_limit_max' => $param->limit_max ?? null,
                             'conformance'       => $conformance,
-                            'raw_data'          => $data['note'] ?? null,
+                            'raw_data'          => $hasNote ? $data['note'] : null,
                             'recorded_by'       => Auth::id(),
                         ]
                     );
@@ -132,7 +137,6 @@ class TestManagementController extends Controller
                     $offerHasUpdates = true;
                 }
 
-                // Eğer numuneye ilk sonuçlar girildiyse statüyü "Analiz Aşamasında" yap
                 if ($sampleUpdated && $sample->global_status === 'Analize Hazır') {
                     $sample->update(['global_status' => 'Analiz Aşamasında', 'status' => 'Analiz Aşamasında']);
                 }
@@ -141,9 +145,9 @@ class TestManagementController extends Controller
             DB::commit();
 
             if ($offerHasUpdates) {
-                return response()->json(['status' => 'success', 'message' => 'Girilen tüm sonuçlar başarıyla kaydedildi ve referans karşılaştırmaları yapıldı.']);
+                return response()->json(['status' => 'success', 'message' => 'Girilen tüm sonuçlar ve notlar başarıyla kaydedildi.']);
             } else {
-                return response()->json(['status' => 'info', 'message' => 'Kaydedilecek yeni bir sonuç bulunamadı.']);
+                return response()->json(['status' => 'info', 'message' => 'Kaydedilecek yeni bir sonuç veya not bulunamadı.']);
             }
 
         } catch (\Exception $e) {
@@ -152,26 +156,122 @@ class TestManagementController extends Controller
         }
     }
 
+    // ÇOKLU DOSYA YÜKLEME METODU
     public function uploadOfferRawData(Request $request, $offerId)
     {
         $request->validate([
-            'raw_data_file' => 'required|file|mimes:pdf,xls,xlsx,csv,zip,rar,jpg,png|max:20480', 
+            'raw_data_files' => 'required|array',
+            'raw_data_files.*' => 'file|mimes:pdf,xls,xlsx,zip|max:50480', 
+        ], [
+            'raw_data_files.*.mimes' => 'Lütfen sadece PDF, Excel (xls, xlsx) veya ZIP formatında dosya yükleyin.',
+            'raw_data_files.*.max' => 'Yüklenen dosyaların boyutu en fazla 50MB olabilir.'
         ]);
 
         try {
             $offer = Offer::findOrFail($offerId);
 
-            if ($request->hasFile('raw_data_file')) {
-                $path = $request->file('raw_data_file')->store('analysis_raw_data/offers', 'public');
-                $offer->update(['raw_data_file' => $path]);
+            if ($request->hasFile('raw_data_files')) {
+                
+                $currentData = $offer->raw_data_file;
+                $existingFiles = [];
+
+                if (!empty($currentData)) {
+                    if (is_array($currentData)) {
+                        $existingFiles = $currentData; 
+                    } else {
+                        $decoded = json_decode($currentData, true);
+                        if (is_array($decoded)) {
+                            $existingFiles = $decoded; 
+                        } else {
+                            $existingFiles = [$currentData]; 
+                        }
+                    }
+                }
+
+                $newPaths = [];
+                foreach ($request->file('raw_data_files') as $file) {
+                    // YENİ: Orijinal dosya adını alıp sunucuya uygun (Türkçe karaktersiz) hale getiriyoruz
+                    $extension = $file->getClientOriginalExtension();
+                    $nameWithoutExt = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+                    $safeName = \Illuminate\Support\Str::slug($nameWithoutExt) . '.' . $extension;
+                    
+                    // Çakışmayı önlemek için başına benzersiz ID ekliyoruz
+                    $fileName = time() . '_' . uniqid() . '_' . $safeName;
+                    
+                    $newPaths[] = $file->storeAs('analysis_raw_data/offers', $fileName, 'public');
+                }
+
+                $allFiles = array_merge($existingFiles, $newPaths);
+                
+                $offer->raw_data_file = json_encode(array_values($allFiles));
+                $offer->save();
                 
                 return response()->json([
                     'status' => 'success', 
-                    'message' => 'Ham data başarıyla yüklendi.',
-                    'file_url' => asset('storage/' . $path)
+                    'message' => 'Dosyalar başarıyla yüklendi.',
+                    'raw_files' => array_values($allFiles) 
                 ]);
             }
             return response()->json(['status' => 'error', 'message' => 'Dosya bulunamadı.']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
+        }
+    }
+
+    // ÇOKLU VE TEKLİ DOSYA SİLME METODU
+    public function deleteOfferRawData(Request $request, $offerId)
+    {
+        $request->validate([
+            'files_to_delete' => 'required|array'
+        ]);
+
+        try {
+            $offer = Offer::findOrFail($offerId);
+            $filesToDelete = $request->files_to_delete;
+
+            $currentData = $offer->raw_data_file;
+            $existingFiles = [];
+
+            if (!empty($currentData)) {
+                if (is_array($currentData)) {
+                    $existingFiles = $currentData;
+                } else {
+                    $decoded = json_decode($currentData, true);
+                    if (is_array($decoded)) {
+                        $existingFiles = $decoded;
+                    } else {
+                        $existingFiles = [$currentData];
+                    }
+                }
+            }
+
+            $remainingFiles = [];
+            foreach ($existingFiles as $file) {
+                // Tırnak işaretlerinden ve parantezlerden arındırılmış temiz dosya yolu
+                $cleanFile = trim($file, "\"'[]");
+                
+                // Eğer bu dosya silinecekler listesinde varsa
+                if (in_array($cleanFile, $filesToDelete)) {
+                    // Fiziksel olarak sunucudan (diskten) de siliyoruz
+                    if (Storage::disk('public')->exists($cleanFile)) {
+                        Storage::disk('public')->delete($cleanFile);
+                    }
+                } else {
+                    // Silinmeyecekse kalanlar listesine ekle
+                    $remainingFiles[] = $file;
+                }
+            }
+
+            // Kalan dosyaları tekrar kaydet (Eğer hiç evrak kalmadıysa null yap)
+            $offer->raw_data_file = empty($remainingFiles) ? null : json_encode(array_values($remainingFiles));
+            $offer->save();
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Seçilen evraklar başarıyla silindi.',
+                'raw_files' => array_values($remainingFiles) // Kalan evrakları ekrana çizmek için geri gönder
+            ]);
+
         } catch (\Exception $e) {
             return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
         }
