@@ -594,9 +594,19 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
 Route::controller(ReportController::class)->prefix('reporting')->name('reporting.')->group(function() {
     Route::get('/', 'index')->name('index');
     
-    // YENİ: Analize Geri Gönderme Rotası (Wildcard /{id} rotalarından önce yazmak her zaman daha güvenlidir)
-    Route::post('/return-to-analysis/{offerId}', 'returnToAnalysis')->name('return-to-analysis');
+    // YENİ: Toplu Taslak Önizleme (Wildcard /{id} rotalarından önce yazılmalı)
+    Route::post('/bulk-preview-draft', 'bulkPreviewDraft')->name('bulk-preview-draft');
     
+    // YENİ: Tekli Taslak Önizleme
+    Route::get('/preview-draft/{sampleId}', 'previewDraft')->name('preview-draft');
+    
+    // YENİ: Analize Geri Gönderme Rotası
+    Route::post('/return-to-analysis/{offerId}', 'returnToAnalysis')->name('return-to-analysis');
+
+    // YENİ: Raporlamayı Tamamla (Kapatma) Rotası
+    Route::post('/complete-offer/{offerId}', 'completeReporting')->name('complete-offer');
+    
+    // MEVCUT ROTALAR (Wildcard içerenler en altta kalmalı)
     Route::get('/{id}', 'show')->name('show');
     Route::get('/generate/{id}', [ReportGenerationController::class, 'create'])->name('create');
     Route::post('/generate/{id}', [ReportGenerationController::class, 'store'])->name('store');

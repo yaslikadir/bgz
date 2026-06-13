@@ -38,7 +38,7 @@ class ReportController extends Controller
 
     public function show($id)
     {
-        $offer = \App\Models\Offer::with([
+        $offer = Offer::with([
             'customer', 
             'samples.workOrders.result', 
             'samples.workOrders.parameter.scopeType', 
@@ -49,10 +49,76 @@ class ReportController extends Controller
         return view('admin.reporting.show', compact('offer'));
     }
 
-    
-    
     /**
-     * YENİ: Raporlama Aşamasındaki Teklifi Analize Geri Gönderir (Koşulsuz)
+     * YENİ 1: TEKLİ TASLAK RAPOR ÖNİZLEME (HTML / Yazdır Formatı)
+     */
+    public function previewDraft($sampleId)
+    {
+        $sample = Sample::with([
+            'offer.customer', 
+            'workOrders.result', 
+            'workOrders.parameter', 
+            'workOrders.method'
+        ])->findOrFail($sampleId);
+
+        // YOLU admin.reporting.pdf.report_template OLARAK GÜNCELLEDİK
+        return view('admin.reporting.pdf.report_template', compact('sample'));
+    }
+
+    /**
+     * YENİ 2: TOPLU TASLAK RAPOR ÖNİZLEME (Seçilen Barkodları Arka Arkaya Render Eder)
+     */
+    public function bulkPreviewDraft(Request $request)
+    {
+        $sampleIds = $request->input('sample_ids', []);
+        
+        if (empty($sampleIds)) {
+            return back()->with('error', 'Lütfen en az bir numune seçin.');
+        }
+
+        $samples = Sample::with([
+            'offer.customer', 
+            'workOrders.result', 
+            'workOrders.parameter', 
+            'workOrders.method'
+        ])->whereIn('id', $sampleIds)->get();
+
+        return view('admin.reporting.bulk_pdf_report_template', compact('samples'));
+    }
+
+    /**
+     * YENİ 3: RAPORLAMAYI TAMAMLA VE KAPAT (Tüm Teklif İçin)
+     */
+    public function completeReporting($offerId)
+    {
+        try {
+            DB::beginTransaction();
+
+            $offer = Offer::with('samples')->findOrFail($offerId);
+            $updatedCount = 0;
+
+            foreach($offer->samples as $sample) {
+                $sample->update([
+                    'global_status' => 'Raporlandı',
+                    'status'        => 'Tamamlandı'
+                ]);
+                $updatedCount++;
+            }
+
+            DB::commit();
+            return response()->json([
+                'status' => 'success', 
+                'message' => "Tüm numuneler ({$updatedCount} adet) başarıyla 'Tamamlandı' statüsüne çekildi ve süreç kapatıldı!"
+            ]);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Raporlama Aşamasındaki Teklifi Analize Geri Gönderir (Koşulsuz)
      */
     public function returnToAnalysis($offerId)
     {
@@ -90,7 +156,6 @@ class ReportController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()]);
         }
     }
-
 
     public function download($id)
     {

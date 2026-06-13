@@ -10,40 +10,58 @@
             <h1 class="h4 text-gray-800 fw-bold mb-1"><i class="fas fa-file-signature me-2 text-primary"></i>Rapor İnceleme Paneli</h1>
             <p class="text-muted mb-0">Teklif No: <span class="badge bg-dark fs-6">{{ $offer->offer_no }}</span></p>
         </div>
-        <div>
-            <a href="{{ route('admin.reporting.index') }}" class="btn btn-secondary me-2 shadow-sm fw-bold">
+        
+        {{-- SAĞ ÜST BARKOD ARAMA ALANI --}}
+        <div class="d-flex gap-2">
+            <div class="input-group" style="width: 250px;">
+                <span class="input-group-text bg-light border-end-0"><i class="fas fa-search text-muted"></i></span>
+                <input type="text" id="barcodeSearchInput" class="form-control border-start-0" placeholder="Barkod Ara...">
+            </div>
+            <a href="{{ route('admin.reporting.index') }}" class="btn btn-secondary shadow-sm fw-bold">
                 <i class="fas fa-arrow-left me-1"></i> LİSTEYE DÖN
-            </a>
-            
-            {{-- SİHİRBAZA GİDEN TEK BUTON (TEKLİF BAZLI) --}}
-            <a href="{{ route('admin.reporting.create', $offer->id) }}" class="btn btn-success fw-bold shadow-sm px-4">
-                <i class="fas fa-magic me-2"></i> RAPOR OLUŞTURMA SİHİRBAZI
             </a>
         </div>
     </div>
 
+    {{-- TOPLU İŞLEMLER VE SEÇİM ÇUBUĞU --}}
+    <div class="card shadow-sm mb-4 border-0 bg-light border-start border-4 border-success">
+        <div class="card-body py-2 d-flex justify-content-between align-items-center">
+            <div class="d-flex align-items-center gap-3">
+                <div class="form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="selectAllSamples" style="transform: scale(1.2); cursor:pointer;">
+                    <label class="form-check-input-label fw-bold text-dark small ms-1" for="selectAllSamples" style="cursor:pointer;">Tümünü Seç</label>
+                </div>
+                <span class="text-muted small">| Seçilen Numune Sayısı: <span id="selectedCountBadge" class="badge bg-primary">0</span></span>
+            </div>
+            <div>
+                <form action="{{ route('admin.reporting.bulk-preview-draft') }}" method="POST" target="_blank" id="bulkReportForm">
+                    @csrf
+                    <div id="bulkHiddenInputsContainer"></div>
+                    <button type="submit" class="btn btn-success btn-sm fw-bold shadow-sm px-3" id="btnBulkDraftReport" disabled>
+                        <i class="fas fa-layer-group me-1"></i> SEÇİLENLERİ TASLAK RAPOR YAP
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <div class="row">
-        {{-- SOL TARAFI: TEKLİF & DÖKÜMAN BİLGİLERİ --}}
+        {{-- SOL TARAF: TEKLİF & DÖKÜMAN BİLGİLERİ --}}
         <div class="col-lg-4">
-            
-            {{-- NUMUNE VE MÜŞTERİ BİLGİLERİ --}}
+            {{-- MÜŞTERİ BİLGİLERİ KARTI --}}
             <div class="card shadow-sm mb-4 border-start border-4 border-primary">
                 <div class="card-header bg-light py-3">
-                    <h6 class="m-0 font-weight-bold text-primary"><i class="fas fa-building me-1"></i> Teklif ve Müşteri Bilgileri</h6>
+                    <h6 class="m-0 font-weight-bold text-primary"><i class="fas fa-building me-1"></i> Teklif Bilgileri</h6>
                 </div>
                 <div class="card-body">
                     <table class="table table-borderless table-sm mb-0">
                         <tr>
                             <td class="text-muted fw-bold" width="120">Müşteri:</td>
-                            <td class="fw-bold">{{ $offer->customer->name ?? $offer->customer->company_name ?? '-' }}</td>
+                            <td class="fw-bold">{{ $offer->customer->name ?? '-' }}</td>
                         </tr>
                         <tr>
                             <td class="text-muted fw-bold">Teklif No:</td>
                             <td>{{ $offer->offer_no ?? '-' }}</td>
-                        </tr>
-                        <tr>
-                            <td class="text-muted fw-bold">Kayıt Tarihi:</td>
-                            <td>{{ $offer->created_at ? $offer->created_at->format('d.m.Y H:i') : '-' }}</td>
                         </tr>
                         <tr>
                             <td class="text-muted fw-bold">Toplam Numune:</td>
@@ -53,35 +71,40 @@
                 </div>
             </div>
 
-            {{-- YENİ: ANALİZ HAM DATA DÖKÜMANLARI BÖLÜMÜ --}}
+            {{-- DÖKÜMANLAR KARTI --}}
             <div class="card shadow-sm mb-4 border-start border-4 border-info">
                 <div class="card-header bg-light py-3">
                     <h6 class="m-0 font-weight-bold text-info-dark"><i class="fas fa-folder-open me-1"></i> Analiz Dökümanları</h6>
                 </div>
                 <div class="card-body text-center">
-                    @if($offer->raw_data_file)
-                        <p class="small text-muted mb-3 text-start">Laboratuvar analistleri tarafından sisteme yüklenen ham data ve cihaz çıktıları dosyasıdır. İnceleme için indirebilirsiniz.</p>
-                        <a href="{{ asset('storage/' . $offer->raw_data_file) }}" target="_blank" class="btn btn-info text-white btn-sm w-100 fw-bold shadow-sm py-2">
-                            <i class="fas fa-download me-1"></i> HAM DATA DOSYASINI İNDİR
-                        </a>
+                    @if(!empty($offer->raw_data_file))
+                        @php
+                            $files = is_array($offer->raw_data_file) ? $offer->raw_data_file : json_decode($offer->raw_data_file, true);
+                            if (!is_array($files)) { $files = [$offer->raw_data_file]; }
+                        @endphp
+                        @if(count($files) > 0)
+                            <p class="small text-muted mb-3 text-start">Analistler tarafından sisteme yüklenen ham data dosyaları:</p>
+                            <div class="d-grid gap-2 text-start">
+                                @foreach($files as $file)
+                                    @php 
+                                        $cleanPath = trim($file, "\"'[]"); 
+                                        $fileName = basename($cleanPath);
+                                        if (preg_match('/^\d+_[a-zA-Z0-9]+_(.*)$/', $fileName, $matches)) { $displayName = $matches[1]; } 
+                                        else { $displayName = $fileName; }
+                                    @endphp
+                                    <a href="{{ asset('storage/' . $cleanPath) }}" target="_blank" class="btn btn-outline-info text-dark btn-sm fw-bold shadow-sm py-2 px-3 d-flex align-items-center justify-content-between" title="{{ $displayName }}">
+                                        <span class="text-truncate" style="max-width: 85%;"><i class="fas fa-file-download text-primary me-2"></i>{{ $displayName }}</span>
+                                        <i class="fas fa-external-link-alt text-muted small"></i>
+                                    </a>
+                                @endforeach
+                            </div>
+                        @else
+                            <p class="text-muted small mb-0">Belge bulunamadı.</p>
+                        @endif
                     @else
                         <i class="fas fa-file-excel fa-3x mb-2 opacity-25 text-muted"></i>
-                        <p class="text-muted small mb-0 mt-2">Bu teklife ait laboratuvar tarafından yüklenmiş bir analiz belgesi bulunmamaktadır.</p>
+                        <p class="text-muted small mb-0 mt-2">Yüklenmiş analiz belgesi bulunmamaktadır.</p>
                     @endif
-                </div>
-            </div>
-
-            {{-- UYARI NOTU --}}
-            <div class="alert alert-warning border-start border-4 border-warning shadow-sm">
-                <div class="d-flex">
-                    <div class="me-3"><i class="fas fa-exclamation-triangle fa-2x opacity-50"></i></div>
-                    <div>
-                        <h6 class="fw-bold mb-1">Dikkat Edilmesi Gerekenler:</h6>
-                        <ul class="mb-0 small ps-3">
-                            <li>Sağdaki veriler, oluşturulacak PDF raporunun <b>ana gövdesini</b> temsil eder.</li>
-                            <li>"Rapor Oluşturma Sihirbazı" butonuna tıklayarak kapak, resimler ve e-imza ayarlarını yapılandırabilirsiniz.</li>
-                        </ul>
-                    </div>
                 </div>
             </div>
         </div>
@@ -89,18 +112,35 @@
         {{-- SAĞ TARAF: NUMUNELERE GÖRE GRUPLANMIŞ SONUÇ TABLOLARI --}}
         <div class="col-lg-8">
             @foreach($offer->samples as $sample)
-            <div class="card shadow-sm mb-4 border-0">
+            <div class="card shadow-sm mb-4 border-0 sample-card-item" data-barcode="{{ $sample->barcode }}">
                 <div class="card-header py-3 bg-white d-flex justify-content-between align-items-center border-bottom border-success border-2">
-                    <h6 class="m-0 fw-bold text-dark">
-                        <i class="fas fa-vial text-success me-2"></i> Barkod: <span class="text-primary font-monospace">{{ $sample->barcode }}</span>
-                    </h6>
-                    <div>
+                    <div class="d-flex align-items-center gap-3">
+                        {{-- BARKOD SEÇİM TİK ALANI --}}
+                        <input type="checkbox" class="form-check-input sample-select-checkbox" value="{{ $sample->id }}" style="transform: scale(1.3); cursor:pointer;">
+                        
+                        <h6 class="m-0 fw-bold text-dark">
+                            <i class="fas fa-vial text-success me-2"></i> Barkod: <span class="text-primary font-monospace fs-5">{{ $sample->barcode }}</span>
+                        </h6>
+                    </div>
+                    
+                    <div class="d-flex align-items-center gap-2">
                         <span class="badge {{ $sample->status == 'Tamamlandı' ? 'bg-success' : 'bg-warning text-dark' }}">
                             {{ $sample->status }}
                         </span>
-                        <span class="badge bg-light text-secondary border ms-1">{{ $sample->workOrders->count() }} Parametre</span>
+                        
+                        {{-- BAZLI TASLAK RAPOR BUTONU --}}
+                        <a href="{{ route('admin.reporting.preview-draft', $sample->id) }}" target="_blank" class="btn btn-sm btn-outline-primary fw-bold shadow-sm">
+                            <i class="fas fa-print me-1"></i> Taslak Rapor
+                        </a>
+                        
+                        {{-- ORİJİNAL SİHİRBAZ BUTONU (KORUNDU - BARKOD BAZLI EŞLEŞTİ) --}}
+                        <a href="{{ route('admin.reporting.create', $sample->id) }}" class="btn btn-sm btn-dark fw-bold shadow-sm">
+                            <i class="fas fa-magic me-1"></i> Sihirbaz
+                        </a>
                     </div>
                 </div>
+                
+                {{-- PARAMETRE TABLO GÖVDESİ (AYNI KALDI) --}}
                 <div class="card-body p-0">
                     <div class="table-responsive">
                         <table class="table table-hover mb-0 align-middle" style="font-size: 0.85rem;">
@@ -119,17 +159,11 @@
                                 @else
                                     @foreach($sample->workOrders as $wo)
                                         @php
-                                            $res = $wo->result;
-                                            $param = $wo->parameter;
+                                            $res = $wo->result; $param = $wo->parameter;
                                             $scopeName = $param->scopeType->name ?? 'Tanımsız';
-                                            
-                                            // JSON Çözücü
                                             $valStr = $res->result_value ?? '';
-                                            $isJson = false; $decoded = [];
-                                            if(is_string($valStr) && is_array(json_decode($valStr, true)) && (json_last_error() == JSON_ERROR_NONE)) {
-                                                $isJson = true; $decoded = json_decode($valStr, true);
-                                            }
-
+                                            $isJson = is_string($valStr) && is_array(json_decode($valStr, true)) && (json_last_error() == JSON_ERROR_NONE);
+                                            if($isJson) { $decoded = json_decode($valStr, true); }
                                             $cClass = 'bg-secondary';
                                             if(isset($res->conformance)) {
                                                 if($res->conformance == 'Uygun') $cClass = 'bg-success';
@@ -141,7 +175,6 @@
                                                 <div class="fw-bold text-dark">{{ $param->name ?? '-' }}</div>
                                                 <div class="small text-danger fw-bold"><i class="fas fa-layer-group me-1"></i>{{ $scopeName }}</div>
                                             </td>
-                                            {{-- Öncelikli olarak iş emri metoduna bakar, yoksa parametrenin kendi metodunu çeker --}}
                                             <td class="text-muted fw-bold"><small>{{ $wo->method->code ?? ($param->analysis_methods ?? 'Metot Belirtilmemiş') }}</small></td>
                                             <td class="text-center text-muted fw-bold">{{ $param->limit_min ?? '-' }} / {{ $param->limit_max ?? '-' }}</td>
                                             <td>
@@ -161,12 +194,8 @@
                                                 @else
                                                     <span class="fw-bold text-primary">{{ $valStr }}</span> <small class="text-muted fw-bold">{{ $res->result_unit ?? '' }}</small>
                                                 @endif
-                                                
-                                                @if(!empty($res->uncertainty)) <div class="small text-danger fw-bold mt-1">±{{ $res->uncertainty }}</div> @endif
                                             </td>
-                                            <td class="text-center pe-3">
-                                                <span class="badge {{ $cClass }} w-100">{{ $res->conformance ?? 'Bilgi' }}</span>
-                                            </td>
+                                            <td class="text-center pe-3"><span class="badge {{ $cClass }} w-100">{{ $res->conformance ?? 'Bilgi' }}</span></td>
                                         </tr>
                                     @endforeach
                                 @endif
@@ -176,7 +205,114 @@
                 </div>
             </div>
             @endforeach
+            
+            {{-- EN ALT: RAPORLAMAYI BİTİRME ALANI --}}
+            <div class="card shadow-sm border-0 bg-white p-3 text-end rounded shadow-sm">
+                <button type="button" class="btn btn-primary btn-lg fw-bold px-5" id="btnCompleteOfferReporting">
+                    <i class="fas fa-check-double me-2"></i> TÜM BARKODLAR BİTTİ (RAPORLAMAYI TAMAMLA)
+                </button>
+            </div>
         </div>
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script>
+$(document).ready(function() {
+
+    // ==========================================
+    // 1. SAĞ ÜST BARKOD ARAMA MOTORU
+    // ==========================================
+    $('#barcodeSearchInput').on('input', function() {
+        let value = $(this).val().trim().toLowerCase();
+        
+        $('.sample-card-item').each(function() {
+            let cardBarcode = $(this).data('barcode').toString().toLowerCase();
+            if (cardBarcode.indexOf(value) > -1) {
+                $(this).fadeIn('fast');
+            } else {
+                $(this).fadeOut('fast');
+            }
+        });
+    });
+
+    // ==========================================
+    // 2. CHECKBOX SEÇİM VE TOPLU İŞLEMLER
+    // ==========================================
+    function updateBulkActionState() {
+        let checkedCheckboxes = $('.sample-select-checkbox:checked');
+        let checkedCount = checkedCheckboxes.length;
+        
+        $('#selectedCountBadge').text(checkedCount);
+        
+        // Gizli inputları formun içine basma motoru
+        let hiddenInputsHtml = '';
+        checkedCheckboxes.each(function() {
+            hiddenInputsHtml += `<input type="hidden" name="sample_ids[]" value="${$(this).val()}">`;
+        });
+        $('#bulkHiddenInputsContainer').html(hiddenInputsHtml);
+
+        if (checkedCount > 0) {
+            $('#btnBulkDraftReport').prop('disabled', false);
+        } else {
+            $('#btnBulkDraftReport').prop('disabled', true);
+        }
+    }
+
+    // Tekil seçim değiştiğinde
+    $(document).on('change', '.sample-select-checkbox', function() {
+        updateBulkActionState();
+        
+        // Eğer tümü seçildiyse ana checkbox'ı da aktifleştir
+        let totalCheckboxes = $('.sample-select-checkbox').length;
+        let totalChecked = $('.sample-select-checkbox:checked').length;
+        $('#selectAllSamples').prop('checked', totalCheckboxes === totalChecked);
+    });
+
+    // Tümünü Seç / Kaldır tıklandığında
+    $('#selectAllSamples').on('change', function() {
+        let isChecked = $(this).is(':checked');
+        $('.sample-select-checkbox').each(function() {
+            // Arama motoru tarafından gizlenmemiş olanları seç
+            if ($(this).closest('.sample-card-item').is(':visible')) {
+                $(this).prop('checked', isChecked);
+            }
+        });
+        updateBulkActionState();
+    });
+
+    // ==========================================
+    // 3. RAPORLAMAYI KOŞULSUZ TAMAMLA (AJAX)
+    // ==========================================
+    $('#btnCompleteOfferReporting').on('click', function() {
+        if (confirm('Bu teklife ait tüm numune raporlama işlemlerinin bittiğini onaylıyor musunuz? Onaylarsanız tüm statüler kapatılacaktır.')) {
+            let btn = $(this);
+            let origHtml = btn.html();
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-2"></i> İŞLEM YAPILIYOR...');
+
+            $.ajax({
+                url: "{{ route('admin.reporting.complete-offer', $offer->id) }}",
+                type: "POST",
+                data: { _token: "{{ csrf_token() }}" },
+                success: function(res) {
+                    if (res.status === 'success') {
+                        alert(res.message);
+                        location.reload();
+                    } else {
+                        alert(res.message);
+                        btn.prop('disabled', false).html(origHtml);
+                    }
+                },
+                error: function() {
+                    alert('Sistem hatası oluştu.');
+                    btn.prop('disabled', false).html(origHtml);
+                }
+            });
+        }
+    });
+
+});
+</script>
+@endpush
