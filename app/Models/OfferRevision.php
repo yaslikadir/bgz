@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OfferRevision extends Model
 {
-    protected $fillable = ['offer_id', 'revision_number', 'revision_note', 'user_id'];
+    // pdf_path alanını ekledik
+    protected $fillable = ['offer_id', 'revision_number', 'revision_note', 'user_id', 'pdf_path'];
 
     public function user(): BelongsTo
     {

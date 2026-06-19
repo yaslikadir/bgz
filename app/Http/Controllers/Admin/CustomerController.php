@@ -8,6 +8,7 @@ use App\Models\Definition;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Yajra\DataTables\Facades\DataTables;
+use Illuminate\Support\Facades\DB;
 
 class CustomerController extends Controller
 {
@@ -132,25 +133,56 @@ class CustomerController extends Controller
      */
     public function store(Request $request)
     {
-        // Tek ve sağlam bir validation bloğu
-        $request->validate([
+        // 1. VALIDASYON (Kontak eklenecekse onun adı da zorunlu olsun)
+        $rules = [
             'name'          => 'required|string|max:255',
             'customer_code' => 'required|unique:customers,customer_code',
             'phone1'        => 'required',
             'email'         => 'nullable|email'
-        ]);
+        ];
 
-        $data = $request->all();
-        $data['created_by'] = Auth::id(); // Kaydı yapanı damgalıyoruz
-        $data['is_active']  = $request->has('is_active') ? $request->is_active : true;
+        // Eğer Hızlı Kontak Ekle switch'i açıksa kontak adını da zorunlu kıl
+        if ($request->has('add_contact') && $request->add_contact == '1') {
+            $rules['contact_full_name'] = 'required|string|max:255';
+        }
 
-        $data['discount_rate'] = !empty($request->discount_rate) ? floatval($request->discount_rate) : 0;
-        $data['balance']       = !empty($request->balance) ? floatval($request->balance) : 0;
+        $request->validate($rules);
 
-        Customer::create($data);
+        // 2. İŞLEM (Hata olursa yarım kalmasın diye Transaction kullanıyoruz)
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        try {
+            // A. MÜŞTERİYİ KAYDET
+            $data = $request->except(['add_contact', 'contact_full_name', 'contact_title', 'contact_mobile', 'contact_email']);
+            $data['created_by'] = Auth::id(); 
+            $data['is_active']  = $request->has('is_active') ? $request->is_active : true;
+            $data['discount_rate'] = !empty($request->discount_rate) ? floatval($request->discount_rate) : 0;
+            $data['balance']       = !empty($request->balance) ? floatval($request->balance) : 0;
 
-        return redirect()->route('admin.customers.index')
-            ->with('success', 'Müşteri başarıyla sisteme kaydedildi.');
+            $customer = Customer::create($data);
+
+            // B. EĞER İSTENMİŞSE KONTAĞI KAYDET (İşte ID burada $customer->id olarak elimizde)
+            if ($request->has('add_contact') && $request->add_contact == '1') {
+                \App\Models\Contact::create([
+                    'customer_id'  => $customer->id,
+                    'full_name'    => $request->contact_full_name,
+                    'title'        => $request->contact_title,
+                    'mobile_phone' => $request->contact_mobile,
+                    'email'        => $request->contact_email,
+                    'is_active'    => 1,
+                    'created_by'   => Auth::id()
+                ]);
+            }
+
+            \Illuminate\Support\Facades\DB::commit();
+
+            // 3. YÖNLENDİRME (Listeye değil, yeni oluşturulan müşterinin içine yönlendiriyoruz)
+            return redirect()->route('admin.customers.edit', $customer->id)
+                ->with('success', 'Müşteri (ve varsa yetkili kişi) başarıyla kaydedildi.');
+
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            return back()->withInput()->withErrors(['error' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()]);
+        }
     }
 
     /**

@@ -14,7 +14,7 @@ class Sample extends Model
         'accepted_at', 'completed_at', 'expiration_date', 'accepted_by', 'storage_location_id',
         'arrival_type', 'sampler_id', 'description', 'analysis_summary', 
         'sampling_location', 'sampling_time', 'sampling_method', 'sampling_notes',
-        'global_status', 'acceptor_id',
+        'global_status', 'acceptor_id','voc_table_data',
         // YENİ EKLENEN DİJİTAL AYAK İZİ ALANLARI
         'lab_accepted_by', 'lab_accepted_at', 'lab_acceptance_note'
     ];

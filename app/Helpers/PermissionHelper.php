@@ -20,10 +20,10 @@ if (!function_exists('canDo')) {
             return true;
         }
 
-        // 2. KULLANICININ BU MODÜLDEKİ YETKİ SATIRINI BUL (Performans için Cache kullanılabilir)
-        $permission = $user->userPermissions()
-            ->whereHas('module', fn($q) => $q->where('module_key', $moduleKey))
-            ->first();
+        // 2. KULLANICININ AKTİF ROLÜNDEKİ YETKİ SATIRINI BUL
+$permission = \App\Models\RolePermission::where('role_id', $user->active_role_id)
+    ->whereHas('module', fn($q) => $q->where('module_key', $moduleKey))
+    ->first();
 
         if (!$permission) return false;
 

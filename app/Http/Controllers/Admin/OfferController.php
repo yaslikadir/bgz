@@ -198,7 +198,7 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
     {
         $request->validate([
             'customer_id' => 'required|exists:customers,id',
-            'offer_date' => 'required|date',
+            'offer_date'  => 'required|date',
         ]);
 
         try {
@@ -208,6 +208,9 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
             $newOfferNo = $offer->offer_no;
             $newRevisionNumber = $offer->revision_number;
             $hasRevision = false;
+            
+            // YENİ: Eski PDF'in yolunu tutacak değişkeni başlangıçta null olarak tanımlıyoruz
+            $archivedPdfPath = null; 
 
             // 2. ŞARTIMIZ: Eğer 'revision_note' alanı doldurulmuşsa revizyon mantığı devreye girsin
             if ($request->filled('revision_note')) {
@@ -219,6 +222,61 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
                 $newOfferNo = $baseOfferNo . '-R' . $newRevisionNumber;
                 $hasRevision = true;
 
+                // ----- EKLENEN KISIM: ESKİ TEKLİFİN GERÇEK PDF'İNİ OLUŞTUR VE YOLUNU AL -----
+                try {
+                    // Sistemdeki ilk aktif ODT şablonunu buluyoruz
+                    $defaultTemplate = \App\Models\OfferTemplate::where('type', 'odt')->first();
+
+                    if ($defaultTemplate) {
+                        // ODT Üretme fonksiyonunu çağır (Teklif henüz DB'de güncellenmediği için ESKİ haliyle üretilir)
+                        $templateCtrl = app(\App\Http\Controllers\Admin\OfferTemplateController::class);
+                        $odtData = $templateCtrl->generateOdtDocument($offer->id, $defaultTemplate->id);
+                        $odtFilePath = $odtData['file_path'];
+
+                        // Arşiv klasörünün yolunu belirle ve yoksa oluştur
+                        $revisionsDir = storage_path('app/public/revisions');
+                        if (!file_exists($revisionsDir)) {
+                            mkdir($revisionsDir, 0755, true);
+                        }
+
+                        // LibreOffice ile ODT'yi PDF'e çevir
+                        $process = new \Symfony\Component\Process\Process([
+                            'libreoffice',
+                            '--headless',
+                            '--convert-to', 'pdf',
+                            $odtFilePath,
+                            '--outdir', $revisionsDir
+                        ]);
+                        $process->setEnv(['HOME' => '/tmp']);
+                        $process->setTimeout(60);
+                        $process->mustRun();
+
+                        // LibreOffice'in ürettiği PDF'i bul
+                        $baseFileName = pathinfo($odtFilePath, PATHINFO_FILENAME);
+                        $generatedPdfPath = $revisionsDir . '/' . $baseFileName . '.pdf';
+
+                        // PDF ismini düzenle (Örn: TK-2026-0077-R2_eski_surum_1718462000.pdf)
+                        $finalPdfName = $offer->offer_no . '_eski_surum_' . time() . '.pdf';
+                        $finalPdfPath = $revisionsDir . '/' . $finalPdfName;
+
+                        // Dosyayı yeniden adlandır ve veritabanı yolunu değişkene ata
+                        if (file_exists($generatedPdfPath)) {
+                            rename($generatedPdfPath, $finalPdfPath);
+                            $archivedPdfPath = 'revisions/' . $finalPdfName; 
+                        }
+
+                        // Sunucuyu yormamak için geçici ODT dosyasını sil
+                        if (file_exists($odtFilePath)) {
+                            @unlink($odtFilePath);
+                        }
+                    } else {
+                        Log::warning("Revizyon arşivlemesi için sistemde kayıtlı bir ODT şablonu bulunamadı.");
+                    }
+                } catch (\Exception $e) {
+                    Log::error("Revizyon öncesi PDF arşivlenemedi: " . $e->getMessage());
+                }
+                // -----------------------------------------------------------------------------
+
                 // Log kaydı oluştur (ISO 17025 için sistem kanıtı)
                 Log::info("Teklif Revize Edildi | Eski No: {$offer->offer_no} | Yeni No: {$newOfferNo} | Revizyon Nedeni: {$request->revision_note} | Yapan Kullanıcı ID: " . Auth::id());
             }
@@ -229,7 +287,6 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
                 'revision_number'     => $newRevisionNumber,
                 // Revizyon varsa yeni notu yaz, yoksa veritabanındaki eski notu koru
                 'revision_note'       => $hasRevision ? $request->revision_note : $offer->revision_note, 
-                'source_name'        => $item['source_name'] ?? null,
                 'customer_id'         => $request->customer_id,
                 'contact_id'          => $request->contact_id,
                 'subject'             => $request->subject,
@@ -283,7 +340,8 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
                 $offer->revisions()->create([
                     'revision_number' => $newRevisionNumber,
                     'revision_note'   => $request->revision_note,
-                    'user_id'         => Auth::id()
+                    'user_id'         => Auth::id(),
+                    'pdf_path'        => $archivedPdfPath // YENİ: Üretilen gerçek arşiv PDF yolunu veritabanına ekliyoruz
                 ]);
             }
 

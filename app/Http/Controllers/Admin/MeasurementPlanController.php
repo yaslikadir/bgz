@@ -19,10 +19,13 @@ class MeasurementPlanController extends Controller
      */
     public function index()
     {
-        $plans = MeasurementPlan::with(['offer.customer', 'users'])
+        // withPermission('planning') scope'unu ekledik. 
+        // 'planning' kelimesi senin veritabanındaki (modules tablosundaki) modül anahtarıdır.
+        $plans = MeasurementPlan::withPermission('planning') 
+            ->with(['offer.customer', 'users'])
             ->where('status', '!=', 'Silindi')
             ->latest()
-            ->paginate(15);
+            ->get();
 
         return view('admin.planning.index', compact('plans'));
     }
@@ -74,8 +77,11 @@ class MeasurementPlanController extends Controller
         try {
             DB::beginTransaction();
 
-            // user_ids ve devices pivot tabloya gideceği için ayırıyoruz
-            $plan = MeasurementPlan::create($request->except(['devices', 'user_ids']));
+            // YENİ HALİ: Formdan gelen verilere planı oluşturan kişinin (giriş yapan kullanıcı) ID'sini ekliyoruz.
+$data = $request->except(['devices', 'user_ids']);
+$data['created_by'] = auth()->id();
+
+$plan = MeasurementPlan::create($data);
             
             // Pivot Tablo Eşleştirmeleri
             $plan->users()->sync($request->user_ids);
@@ -100,8 +106,8 @@ class MeasurementPlanController extends Controller
      */
     public function getOfferDetails($id)
     {
-        // Eager load: müşteri, numuneler ve teklif kalemlerindeki parametreler
-        $offer = Offer::with(['customer', 'samples', 'items.parameter'])->find($id);
+        // YENİ: 'scopeType' ilişkisini eager load (with) içine ekledik ki veritabanını yormadan tek seferde çeksin
+        $offer = Offer::with(['customer', 'samples', 'items.parameter', 'scopeType'])->find($id);
 
         if (!$offer) {
             return response()->json(['error' => 'Teklif bulunamadı'], 404);
@@ -111,6 +117,10 @@ class MeasurementPlanController extends Controller
             'customer_name'  => $offer->customer->name ?? 'Bilinmiyor',
             'customer_phone' => $offer->customer->phone1 ?? $offer->customer->phone2 ?? '-',
             'customer_city'  => $offer->customer->city ?? '-',
+            
+            // YENİ: Teklif Kapsamını JSON olarak ön yüze gönderiyoruz
+            'scope_name'     => $offer->scopeType->name ?? 'Belirtilmemiş', 
+            
             'has_samples'    => (bool) $offer->has_samples,
             'samples' => $offer->samples->map(fn($s) => [
                 'barcode' => $s->barcode,

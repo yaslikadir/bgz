@@ -4,20 +4,30 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use App\Traits\HasPermissionScope; // <-- 1. KALKAN DAHİL EDİLDİ
 
 class PurchaseRequest extends Model
 {
-    use HasFactory;
+    use HasFactory, HasPermissionScope; // <-- 2. KULLANIMA AÇILDI
+
+    // 3. KALKANA "Benim oluşturan sütunum created_by değil, requester_id'dir" DİYORUZ
+    public $ownerColumn = 'requester_id';
 
     protected $guarded = [];
 
-    // Tarih alanlarını Carbon nesnesine çevir (Formatlamak için gerekli)
     protected $casts = [
         'requested_by_date' => 'date',
         'responded_at' => 'datetime',
     ];
 
     // --- İLİŞKİLER ---
+
+    // YENİ EKLENDİ: RBAC Seviye 2 (Departman) yetkisi için zorunlu ilişki
+    // Kalkan "creator" aradığı için, mevcut requester_id'yi creator olarak da tanıtıyoruz
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'requester_id');
+    }
 
     // 1. Talebi Yapan Kişi
     public function requester()
@@ -61,8 +71,6 @@ class PurchaseRequest extends Model
     public function getDisplayStatusAttribute()
     {
         if ($this->status == 'Approved') {
-            // Eğer onaylıysa ve teklifler varsa ama henüz birisi seçilmemişse
-            // offers() ilişkisini kullanarak sayım yapıyoruz
             if ($this->offers()->count() > 0 && !$this->converted_offer_id) {
                 return 'Collecting Offers'; // Teklif Toplanıyor
             }

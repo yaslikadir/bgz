@@ -368,6 +368,7 @@
                         <th width="160">İşlem Tarihi</th>
                         <th width="180">İşlemi Yapan</th>
                         <th class="text-start ps-3">Revizyon Gerekçesi / Açıklama (ISO 17025)</th>
+                        <th width="140">Eski Sürüm PDF</th> {{-- YENİ BAŞLIK --}}
                     </tr>
                 </thead>
                 <tbody class="bg-white">
@@ -377,10 +378,21 @@
                             <td class="text-muted">{{ $rev->created_at->format('d.m.Y H:i') }}</td>
                             <td class="fw-bold text-secondary"><i class="fas fa-user me-1 small"></i>{{ $rev->user->name ?? '-' }}</td>
                             <td class="text-start ps-3 text-dark fw-bold">{{ $rev->revision_note ?? 'Açıklama belirtilmedi.' }}</td>
+                            
+                            {{-- YENİ SÜTUN: ESKİ PDF İNDİRME BUTONU --}}
+                            <td>
+                                @if($rev->pdf_path)
+                                    <a href="{{ asset('storage/' . $rev->pdf_path) }}" target="_blank" class="btn btn-xs btn-outline-danger shadow-sm fw-bold">
+                                        <i class="fas fa-file-pdf me-1"></i> İNDİR
+                                    </a>
+                                @else
+                                    <span class="text-muted" style="font-size: 0.70rem;">Arşiv Bulunamadı</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="4" class="py-5 text-muted">
+                            <td colspan="5" class="py-5 text-muted">
                                 <i class="fas fa-info-circle fa-2x mb-2 d-block opacity-50"></i>
                                 Bu teklife ait henüz bir revizyon geçmişi bulunmamaktadır (İlk sürüm).
                             </td>
@@ -391,9 +403,6 @@
         </div>
     </div>
 </div>
-            </div>
-        </div>
-    </div>
 
     {{-- SAĞ ALT FİNANSAL ÖZET --}}
     <div class="row mt-3 justify-content-end pb-5">

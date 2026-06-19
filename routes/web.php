@@ -478,7 +478,13 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
             
             // YENİ EKLENEN ROTA BURADA (DOĞRU YERDE)
             Route::get('/print-lab-receipt/{offer_id}', 'printLabReceipt')->name('print-lab-receipt');
+            
         });
+        // --- BARKOD KONTROL MASASI (ARAMA MOTORU) ---
+Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
+    Route::get('/', [\App\Http\Controllers\Admin\BarcodeTrackingController::class, 'index'])->name('index');
+    Route::get('/search', [\App\Http\Controllers\Admin\BarcodeTrackingController::class, 'search'])->name('search');
+});
 
         // --- DİĞER NUMUNE İŞLEMLERİ (YANLIŞLIKLA SİLİNEN KISIM) ---
         Route::controller(SampleManagementController::class)->prefix('sample-management')->name('sample-management.')->group(function() {
@@ -605,6 +611,9 @@ Route::controller(ReportController::class)->prefix('reporting')->name('reporting
 
     // YENİ: Raporlamayı Tamamla (Kapatma) Rotası
     Route::post('/complete-offer/{offerId}', 'completeReporting')->name('complete-offer');
+    
+    // YENİ: VOC Tablosu Veritabanı Kayıt/Sıfırlama Rotası
+    Route::post('/save-voc-data/{sampleId}', 'saveVocData')->name('save-voc');
     
     // MEVCUT ROTALAR (Wildcard içerenler en altta kalmalı)
     Route::get('/{id}', 'show')->name('show');

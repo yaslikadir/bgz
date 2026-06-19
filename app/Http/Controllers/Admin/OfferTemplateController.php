@@ -67,7 +67,7 @@ class OfferTemplateController extends Controller
      * [YENİ] ORTAK ODT ÜRETME MERKEZİ
      * Hem ODT indirme hem de PDF dönüştürme işlemleri önce bu fonksiyonu kullanır.
      */
-    private function generateOdtDocument($offerId, $templateId)
+    public function generateOdtDocument($offerId, $templateId)
     {
         // 1. Verileri Çek
         $offer = Offer::with(['customer', 'contact', 'creator', 'items.scopeParameter.scopeType'])->findOrFail($offerId);
@@ -240,11 +240,14 @@ class OfferTemplateController extends Controller
             // Firma adını Türkçe karakterleri koruyarak "İlk Harfler Büyük" (Title Case) formata çeviriyoruz
             $formattedCustomerName = mb_convert_case(mb_strtolower($customerName, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
             
+            // TEHLİKELİ KARAKTERLERİ TEMİZLE (Dosya isminde hata verdiren / ve \ işaretlerini tireye çeviriyoruz)
+            $safeCustomerName = str_replace(['/', '\\'], '-', $formattedCustomerName);
+            
             // Eğer TK-2026-0005 formatındaki tireleri kaldırıp TK20260005 yapmak isterseniz alt satırı kullanın:
             $cleanOfferNo = str_replace('-', '', $offer->offer_no);
             
-            // Çıktı Örn: TK20260005-Akademi Çevre.odt (Tireli kalsın derseniz $cleanOfferNo yerine $offer->offer_no yazabilirsiniz)
-            $filename = $cleanOfferNo . '-' . $formattedCustomerName . '.odt';
+            // Çıktı Örn: TK20260005-Akademi Çevre.odt
+            $filename = $cleanOfferNo . '-' . $safeCustomerName . '.odt';
             
             return response()->download($data['file_path'], $filename)->deleteFileAfterSend(true);
 
@@ -288,11 +291,14 @@ class OfferTemplateController extends Controller
             $customerName = $offer->customer->company_name ?: ($offer->customer->name ?: 'Musteri');
             $formattedCustomerName = mb_convert_case(mb_strtolower($customerName, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
             
+            // TEHLİKELİ KARAKTERLERİ TEMİZLE (Dosya isminde hata verdiren / ve \ işaretlerini tireye çeviriyoruz)
+            $safeCustomerName = str_replace(['/', '\\'], '-', $formattedCustomerName);
+            
             // Teklif numarasındaki tireleri temizle (TK-2026-0005 -> TK20260005)
             $cleanOfferNo = str_replace('-', '', $offer->offer_no);
             
-            // Çıktı Örn: TK20260005-Akademi Çevre.pdf
-            $pdfFilename = $cleanOfferNo . '-' . $formattedCustomerName . '.pdf';
+            // Çıktı Örn: TK20260005-Akademi Çevre.pdf (Temizlenmiş müşteri adı kullanılıyor)
+            $pdfFilename = $cleanOfferNo . '-' . $safeCustomerName . '.pdf';
 
             // Temizlik: İşimiz biten orijinal ODT'yi sunucudan siliyoruz
             if (file_exists($odtFilePath)) {
@@ -330,6 +336,7 @@ class OfferTemplateController extends Controller
             return back()->with('error', 'Orijinal şablon dosyası bulunamadı.');
         }
 
-        return response()->download($path, $template->name . '.odt');
+        // basename() fonksiyonu "revisions/teklif.pdf" içinden sadece "teklif.pdf" kısmını alır.
+       return response()->download($path, basename($template->file_path));
     }
 }

@@ -19,25 +19,14 @@ class PurchaseController extends Controller
      */
     public function index()
     {
-        $user = Auth::user();
-        
-        $query = PurchaseRequest::with(['requester', 'department', 'approver'])
-                    ->withCount('items');
-
-        // YETKİLENDİRME: Admin/Müdür her şeyi görür, diğerleri sadece kendi ilgili olduklarını.
-        $isSuperUser = in_array($user->role, ['admin', 'manager']); 
-
-        if (!$isSuperUser) {
-            $query->where(function($q) use ($user) {
-                $q->where('requester_id', $user->id)      // Kendi açtıkları
-                  ->orWhere('approver_id', $user->id);    // Onayına düşenler
-            });
-        }
-
-        // SIRALAMA: Önce Acil Olanlar (High > Normal > Low)
-        $requests = $query->orderByRaw("FIELD(priority, 'High', 'Normal', 'Low')")
-                          ->latest()
-                          ->paginate(15);
+        // YETKİLENDİRME: Eski manuel rol kontrolleri yerine akıllı kalkanımızı devreye soktuk.
+        // 'purchase_requests' modül anahtarını kullanarak Seviye 1, 2 veya 3 yetkilerini otomatik uygular.
+        $requests = PurchaseRequest::withPermission('purchase_requests')
+            ->with(['requester', 'department', 'approver'])
+            ->withCount('items')
+            ->orderByRaw("FIELD(priority, 'High', 'Normal', 'Low')")
+            ->latest()
+            ->paginate(15);
 
         return view('admin.purchase.requests.index', compact('requests'));
     }
@@ -49,22 +38,21 @@ class PurchaseController extends Controller
     {
         $preSelectedMaterialId = $request->query('material_id'); 
 
-        $materials = Material::select('id', 'name', 'sku', 'unit','cas_no')->get();
+        $materials = Material::select('id', 'name', 'sku', 'unit', 'cas_no')->get();
         $managers = User::where('id', '!=', Auth::id())->get();
         
-        // EKLENEN KISIM: Tüm departmanları çekiyoruz
+        // Tüm departmanları çekiyoruz
         $departments = Department::all(); 
         
         $userDepartment = Auth::user()->department; 
 
-        // compact içine 'departments' eklendi
         return view('admin.purchase.requests.create', compact('materials', 'userDepartment', 'managers', 'preSelectedMaterialId', 'departments'));
     }
 
     /**
      * Talebi Kaydet (Transaction ile)
      */
-  public function store(Request $request)
+    public function store(Request $request)
     {
         // 1. Validasyon Kuralları ve ÖZEL MESAJLAR
         $request->validate([
@@ -76,7 +64,7 @@ class PurchaseController extends Controller
             'items.*.material_id' => 'required|exists:materials,id',
             'items.*.quantity' => 'required|numeric|min:0.0001',
         ], [
-            // BURASI EKLENDİ: Özel Türkçe Hata Mesajları
+            // Özel Türkçe Hata Mesajları
             'approver_id.required' => 'Lütfen onaylayacak yöneticiyi seçiniz.',
             'requested_by_date.required' => 'Lütfen termin tarihini (ne zamana lazım) belirtiniz.',
             'requested_by_date.after' => 'Termin tarihi bugünden ileri bir tarih olmalıdır.',
@@ -97,7 +85,7 @@ class PurchaseController extends Controller
 
             $purchaseRequest = PurchaseRequest::create([
                 'request_no' => $reqNo,
-                'requester_id' => Auth::id(),
+                'requester_id' => Auth::id(), // Kaydı oluşturan kişi otomatik atanıyor (ownerColumn)
                 'department_id' => $request->department_id,
                 'approver_id' => $request->approver_id,
                 'requested_by_date' => $request->requested_by_date,
@@ -149,7 +137,7 @@ class PurchaseController extends Controller
         $purchaseRequest = PurchaseRequest::findOrFail($id);
 
         // Güvenlik Kontrolü: Sadece atanan onaycı veya Admin işlem yapabilir
-        if (Auth::id() != $purchaseRequest->approver_id && Auth::user()->role != 'admin') {
+        if (Auth::id() != $purchaseRequest->approver_id && !Auth::user()->isAdmin()) {
             abort(403, 'Bu işlem için yetkiniz yok.');
         }
 

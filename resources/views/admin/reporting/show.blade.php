@@ -133,14 +133,14 @@
                             <i class="fas fa-print me-1"></i> Taslak Rapor
                         </a>
                         
-                        {{-- ORİJİNAL SİHİRBAZ BUTONU (KORUNDU - BARKOD BAZLI EŞLEŞTİ) --}}
+                        {{-- ORİJİNAL SİHİRBAZ BUTONU --}}
                         <a href="{{ route('admin.reporting.create', $sample->id) }}" class="btn btn-sm btn-dark fw-bold shadow-sm">
                             <i class="fas fa-magic me-1"></i> Sihirbaz
                         </a>
                     </div>
                 </div>
                 
-                {{-- PARAMETRE TABLO GÖVDESİ (AYNI KALDI) --}}
+                {{-- PARAMETRE TABLO GÖVDESİ --}}
                 <div class="card-body p-0">
                     <div class="table-responsive">
                         <table class="table table-hover mb-0 align-middle" style="font-size: 0.85rem;">
@@ -186,11 +186,23 @@
                                                                     <tr>
                                                                         <td class="p-0 text-muted" width="75%"><small>{{ $sub['name'] ?? $sub['code'] }}:</small></td>
                                                                         <td class="p-0 fw-bold text-primary text-end"><small>{{ $sub['value'] }} {{ $sub['unit'] ?? '' }}</small></td>
-                                                                    </tr>
+                                                                   </tr>
                                                                 @endif
                                                             @endforeach
                                                         </table>
                                                     </div>
+                                                    
+                                                    {{-- VOC ANALİZ İÇİN TABLO OLUŞTURMA BUTONU (DB Verisi Eklendi) --}}
+                                                    @if(str_contains(strtolower($param->name), 'voc'))
+                                                        <button type="button" class="btn btn-sm btn-info mt-2 w-100 fw-bold text-white btn-open-voc-modal"
+                                                            data-sample-id="{{ $sample->id }}"
+                                                            data-barcode="{{ $sample->barcode }}"
+                                                            data-date="{{ $sample->created_at ? $sample->created_at->format('d.m.Y') : date('d.m.Y') }}"
+                                                            data-saved="{{ $sample->voc_table_data }}"
+                                                            data-results="{{ json_encode($decoded) }}">
+                                                            <i class="fas fa-table me-1"></i> VOC Tablosu Üret
+                                                        </button>
+                                                    @endif
                                                 @else
                                                     <span class="fw-bold text-primary">{{ $valStr }}</span> <small class="text-muted fw-bold">{{ $res->result_unit ?? '' }}</small>
                                                 @endif
@@ -214,11 +226,89 @@
             </div>
         </div>
     </div>
+
+    {{-- VOC ÇIKTI MODALI --}}
+    <div class="modal fade" id="vocReportModal" data-current-id="" data-current-barcode="" tabindex="-1" aria-labelledby="vocReportModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-xl">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="vocReportModalLabel"><i class="fas fa-file-invoice me-2"></i>VOC Kişisel Maruziyet Ölçüm Tablosu</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    
+                    {{-- DB BİLGİLENDİRME UYARISI --}}
+                    <div id="vocAlertMessage" class="alert alert-success py-2 small d-none shadow-sm mb-3">
+                        <i class="fas fa-cloud-download-alt me-1"></i> Bu numuneye ait **sunucuda kayıtlı veriler başarıyla yüklendi**. Sıfırlamak için aşağıdaki butona basabilirsiniz.
+                    </div>
+
+                    {{-- DİNAMİK BİLGİ GİRİŞ ALANI --}}
+                    <div class="row mb-4 bg-light p-3 rounded border">
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold text-muted small">Çalışan Adı Soyadı / TC</label>
+                            <input type="text" id="vocInputName" class="form-control" placeholder="Örn: AD Soyad 12345678910">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold text-muted small">Çalışılan Bölüm / Yapılan İş</label>
+                            <input type="text" id="vocInputDepartment" class="form-control" placeholder="Örn: Heat Pump Yıkama Üst Kat">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold text-muted small">Maruziyet Süresi (dk)</label>
+                            <input type="number" id="vocInputDuration" class="form-control" placeholder="Örn: 420">
+                        </div>
+                        <div class="col-12 mt-2 text-muted small">
+                            <i class="fas fa-info-circle me-1"></i> <strong>İpucu:</strong> Tablodaki gri/beyaz tüm boş hücrelere (Sıcaklık, Basınç, CAS No vb.) tıklayarak doğrudan klavyeden değişiklik yapabilirsiniz.
+                        </div>
+                    </div>
+
+                    {{-- ÇIKTI TABLOSU --}}
+                    <div class="table-responsive" id="vocTableExportArea">
+                        <h6 class="fw-bold mb-3">Tablo 17. Havada UOB Tayini Kişisel Maruziyet Ölçüm Sonuçları</h6>
+                        <table class="table table-bordered border-dark text-center align-middle" id="vocExportTable" style="font-size: 9pt; font-family: Arial, Helvetica, sans-serif;">
+    <thead class="table-light align-middle" style="font-size: 9pt;">
+        <tr>
+            <th rowspan="2">Cas No.</th>
+            <th rowspan="2">Numune<br>Alma Tarihi</th>
+            <th rowspan="2">Çalışanın Adı-Soyadı/<br>Unvanı/ T.C Kimlik No</th>
+            <th rowspan="2">Çalışılan Bölüm/<br>Yapılan İş</th>
+            <th rowspan="2">Maruziyet<br>Süresi (dk)</th>
+            <th rowspan="2">Parametre Adı</th>
+            <th rowspan="2">Tespit Edilen<br>Konsantrasyon<br>TWA</th>
+            <th rowspan="2" style="white-space: nowrap;">Ölçüm<br>belirsizliği</th>
+            <th colspan="2">Sınır Değer</th>
+            <th colspan="3">Çevre Koşulları</th>
+        </tr>
+        <tr>
+            <th>TWA/<br>mg/m³</th>
+            <th>Notasyon<br>Açıklama</th>
+            <th>Sıcaklık<br>(°C)</th>
+            <th>Basınç<br>(mmbar)</th>
+            <th>Nem<br>(% RH)</th>
+        </tr>
+    </thead>
+    <tbody id="vocTableBody">
+        </tbody>
+</table>
+                    </div>
+
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary shadow-sm fw-bold" data-bs-dismiss="modal">Kapat</button>
+                    <button type="button" class="btn btn-warning text-dark shadow-sm fw-bold" id="btnResetVocData"><i class="fas fa-undo me-1"></i> Sıfırla (Sunucudan Sil)</button>
+                    <button type="button" class="btn btn-success shadow-sm fw-bold" id="btnSaveVocData"><i class="fas fa-cloud-upload-alt me-1"></i> Değişiklikleri Kaydet</button>
+                    <button type="button" class="btn btn-dark shadow-sm fw-bold" id="btnCopyVocTable"><i class="fas fa-copy me-1"></i> Kopyala (Excel/Word)</button>
+                    <button type="button" class="btn btn-danger shadow-sm fw-bold" id="btnDownloadVocPdf"><i class="fas fa-file-pdf me-1"></i> PDF İndir</button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 @endsection
 
 @push('scripts')
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<!-- PDF Üretimi İçin Kütüphane -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script>
 $(document).ready(function() {
 
@@ -261,21 +351,16 @@ $(document).ready(function() {
         }
     }
 
-    // Tekil seçim değiştiğinde
     $(document).on('change', '.sample-select-checkbox', function() {
         updateBulkActionState();
-        
-        // Eğer tümü seçildiyse ana checkbox'ı da aktifleştir
         let totalCheckboxes = $('.sample-select-checkbox').length;
         let totalChecked = $('.sample-select-checkbox:checked').length;
         $('#selectAllSamples').prop('checked', totalCheckboxes === totalChecked);
     });
 
-    // Tümünü Seç / Kaldır tıklandığında
     $('#selectAllSamples').on('change', function() {
         let isChecked = $(this).is(':checked');
         $('.sample-select-checkbox').each(function() {
-            // Arama motoru tarafından gizlenmemiş olanları seç
             if ($(this).closest('.sample-card-item').is(':visible')) {
                 $(this).prop('checked', isChecked);
             }
@@ -311,6 +396,203 @@ $(document).ready(function() {
                 }
             });
         }
+    });
+
+    // ==========================================
+    // 4. VOC TABLOSU VE VERİTABANI İŞLEMLERİ (DB)
+    // ==========================================
+    
+    // Varsayılan Tabloyu Sıfırdan Üreten Yardımcı Fonksiyon
+    function generateDefaultVocTable(results, date) {
+        $('#vocInputName').val('');
+        $('#vocInputDepartment').val('');
+        $('#vocInputDuration').val('');
+
+        let tbodyHtml = '';
+        let validResults = results.filter(r => r.value !== null && r.value !== '');
+        let rowCount = validResults.length;
+
+        validResults.forEach((item, index) => {
+    // Kopyalamada formatı korumak için satıra 9pt eklendi
+    tbodyHtml += `<tr style="font-size: 9pt;">`;
+    
+    if(index === 0) {
+        tbodyHtml += `<td rowspan="${rowCount}" contenteditable="true" class="bg-white">-</td>`; 
+        tbodyHtml += `<td rowspan="${rowCount}">${date}</td>`; 
+        tbodyHtml += `<td rowspan="${rowCount}" id="td-voc-name" contenteditable="true" class="bg-white fw-bold"></td>`; 
+        tbodyHtml += `<td rowspan="${rowCount}" id="td-voc-dept" contenteditable="true" class="bg-white"></td>`; 
+        tbodyHtml += `<td rowspan="${rowCount}" id="td-voc-duration" contenteditable="true" class="bg-white"></td>`; 
+    }
+    
+    tbodyHtml += `<td class="fw-bold">${item.name || item.code}</td>`;
+    tbodyHtml += `<td>${item.value}</td>`;
+    tbodyHtml += `<td contenteditable="true" class="bg-white">± -</td>`; 
+    tbodyHtml += `<td contenteditable="true" class="bg-white">-</td>`; 
+    tbodyHtml += `<td contenteditable="true" class="bg-white">-</td>`; 
+    
+    if(index === 0) {
+        tbodyHtml += `<td rowspan="${rowCount}" contenteditable="true" class="bg-white">17,1</td>`; 
+        tbodyHtml += `<td rowspan="${rowCount}" contenteditable="true" class="bg-white">1017,8</td>`; 
+        tbodyHtml += `<td rowspan="${rowCount}" contenteditable="true" class="bg-white">42,6</td>`; 
+    }
+    tbodyHtml += `</tr>`;
+});
+
+$('#vocTableBody').html(tbodyHtml);
+    }
+
+    // Modal Açma Butonu Tetikleyicisi
+    $('.btn-open-voc-modal').on('click', function() {
+        let btn = $(this);
+        let sampleId = btn.attr('data-sample-id');
+        let barcode = btn.attr('data-barcode');
+        let results = JSON.parse(btn.attr('data-results'));
+        let date = btn.attr('data-date');
+        let dbSavedData = btn.attr('data-saved'); // Sunucudan gelen JSON verisi
+        
+        // Modalın içine numune kimliğini göm
+        $('#vocReportModal').attr('data-current-id', sampleId);
+        $('#vocReportModal').attr('data-current-barcode', barcode);
+        $('#vocReportModal').data('raw-results', results);
+        $('#vocReportModal').data('raw-date', date);
+        $('#vocReportModal').data('trigger-btn', btn); // Güncelleme için butonu da tutalım
+
+        // Veritabanında kayıtlı veri varsa onu kullan, yoksa sıfırdan çiz
+        if (dbSavedData && dbSavedData.trim() !== "") {
+            let data = JSON.parse(dbSavedData);
+            $('#vocInputName').val(data.name || '');
+            $('#vocInputDepartment').val(data.department || '');
+            $('#vocInputDuration').val(data.duration || '');
+            $('#vocTableBody').html(data.tableHtml);
+            $('#vocAlertMessage').removeClass('d-none');
+        } else {
+            generateDefaultVocTable(results, date);
+            $('#vocAlertMessage').addClass('d-none');
+        }
+        
+        var vocModal = new bootstrap.Modal(document.getElementById('vocReportModal'));
+        vocModal.show();
+    });
+
+    // İnputları Tabloya Senkronize Et
+    $('#vocInputName').on('input', function() { $('#td-voc-name').text($(this).val()); });
+    $('#vocInputDepartment').on('input', function() { $('#td-voc-dept').text($(this).val()); });
+    $('#vocInputDuration').on('input', function() { $('#td-voc-duration').text($(this).val()); });
+
+    // VERİTABANINA KAYDET BUTONU (AJAX)
+    $('#btnSaveVocData').on('click', function() {
+        let sampleId = $('#vocReportModal').attr('data-current-id');
+        if(!sampleId) return;
+
+        let btn = $(this);
+        let origText = btn.html();
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Kaydediliyor...');
+
+        let dataToSave = {
+            name: $('#vocInputName').val(),
+            department: $('#vocInputDepartment').val(),
+            duration: $('#vocInputDuration').val(),
+            tableHtml: $('#vocTableBody').html() 
+        };
+
+        let jsonString = JSON.stringify(dataToSave);
+
+        $.ajax({
+            url: "/admin/reporting/save-voc-data/" + sampleId, // URL yapınıza göre ayarladık
+            type: "POST",
+            data: { 
+                _token: "{{ csrf_token() }}",
+                voc_data: jsonString
+            },
+            success: function(res) {
+                if (res.status === 'success') {
+                    // Ekranda güncelleyelim (butonun data attribute'unu) ki sayfayı yenilemeden tekrar açarsak eskiyi görmesin
+                    let triggerBtn = $('#vocReportModal').data('trigger-btn');
+                    triggerBtn.attr('data-saved', jsonString);
+
+                    $('#vocAlertMessage').removeClass('d-none');
+                    btn.removeClass('btn-success').addClass('btn-primary').html('<i class="fas fa-check-double me-1"></i> Başarıyla Kaydedildi!');
+                    setTimeout(() => { btn.prop('disabled', false).removeClass('btn-primary').addClass('btn-success').html(origText); }, 2000);
+                } else {
+                    alert(res.message);
+                    btn.prop('disabled', false).html(origText);
+                }
+            },
+            error: function() {
+                alert('Sistemsel bir hata oluştu, veritabanına ulaşılamadı.');
+                btn.prop('disabled', false).html(origText);
+            }
+        });
+    });
+
+    // SIFIRLA VE VERİTABANINDAN SİL BUTONU (AJAX)
+    $('#btnResetVocData').on('click', function() {
+        if (confirm('Veritabanındaki bu tabloya ait tüm veriler silinecek ve fabrika ayarlarına dönülecektir. Emin misiniz?')) {
+            let sampleId = $('#vocReportModal').attr('data-current-id');
+            let btn = $(this);
+            let origText = btn.html();
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Siliniyor...');
+
+            $.ajax({
+                url: "/admin/reporting/save-voc-data/" + sampleId,
+                type: "POST",
+                data: { 
+                    _token: "{{ csrf_token() }}",
+                    voc_data: "" // Boş göndererek veritabanını null yaparız
+                },
+                success: function(res) {
+                    if (res.status === 'success') {
+                        let triggerBtn = $('#vocReportModal').data('trigger-btn');
+                        triggerBtn.attr('data-saved', ''); // Frontend data temizliği
+
+                        let results = $('#vocReportModal').data('raw-results');
+                        let date = $('#vocReportModal').data('raw-date');
+                        generateDefaultVocTable(results, date);
+                        
+                        $('#vocAlertMessage').addClass('d-none');
+                        btn.prop('disabled', false).html(origText);
+                    }
+                }
+            });
+        }
+    });
+
+    // Pano'ya Kopyalama İşlemi
+    $('#btnCopyVocTable').on('click', function() {
+        var el = document.getElementById('vocExportTable');
+        var range, sel;
+        if (document.createRange && window.getSelection) {
+            range = document.createRange();
+            sel = window.getSelection();
+            sel.removeAllRanges();
+            try {
+                range.selectNodeContents(el);
+                sel.addRange(range);
+            } catch (e) {
+                range.selectNode(el);
+                sel.addRange(range);
+            }
+            document.execCommand("copy");
+            sel.removeAllRanges();
+            
+            let btn = $(this);
+            let origText = btn.html();
+            btn.removeClass('btn-dark').addClass('btn-success').html('<i class="fas fa-check me-1"></i> Kopyalandı!');
+            setTimeout(() => { btn.removeClass('btn-success').addClass('btn-dark').html(origText); }, 2000);
+        }
+    });
+
+    // PDF İndirme İşlemi
+    $('#btnDownloadVocPdf').on('click', function() {
+        var element = document.getElementById('vocTableExportArea');
+        var opt = {
+            margin:       0.5,
+            filename:     'VOC_Kisisel_Maruziyet_Tablosu.pdf',
+            image:        { type: 'jpeg', quality: 0.98 },
+            html2canvas:  { scale: 2 },
+            jsPDF:        { unit: 'in', format: 'a4', orientation: 'landscape' }
+        };
+        html2pdf().set(opt).from(element).save();
     });
 
 });

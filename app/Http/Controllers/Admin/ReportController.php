@@ -173,4 +173,28 @@ class ReportController extends Controller
 
         return response()->download($fullPath);
     }
+
+    /**
+     * VOC Tablosu verilerini veritabanına kaydeder/sıfırlar
+     */
+    public function saveVocData(Request $request, $sampleId)
+    {
+        try {
+            $sample = Sample::findOrFail($sampleId);
+            
+            $sample->update([
+                'voc_table_data' => $request->input('voc_data') // null gelirse sıfırlar, dolu gelirse kaydeder
+            ]);
+
+            return response()->json([
+                'status' => 'success', 
+                'message' => 'VOC Tablo verileri başarıyla veritabanına işlendi.'
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'status' => 'error', 
+                'message' => 'Hata: ' . $e->getMessage()
+            ]);
+        }
+    }
 }
