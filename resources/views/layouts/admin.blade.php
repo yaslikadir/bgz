@@ -57,7 +57,7 @@
                 <i data-feather="menu"></i>
             </button>
             
-            {{-- LOGO ALANI (Sadece Logo Var, Kalabalık Yazılar Gitti) --}}
+            {{-- LOGO ALANI --}}
             <a class="navbar-brand d-flex align-items-center ms-2" href="{{ route('dashboard') }}">
                 @php $logo = \App\Models\Setting::get('site_logo'); @endphp
                 @if($logo)
@@ -172,7 +172,7 @@
                 </ul>
             </li>
 
-            {{-- KULLANICI PROFİLİ (Kaybolmayan Sabit Stil) --}}
+            {{-- KULLANICI PROFİLİ --}}
             <li class="nav-item dropdown no-caret dropdown-user me-2 ms-1">
                 <a class="btn btn-icon btn-transparent-dark dropdown-toggle profile-btn" id="navbarDropdownUserImage" href="javascript:void(0);" data-bs-toggle="dropdown">
                     <img class="img-fluid rounded-circle shadow-sm" src="{{ Auth::user()->profile_photo ? asset(Auth::user()->profile_photo) : asset('assets/img/illustrations/profiles/profile-1.png') }}" />
@@ -188,11 +188,11 @@
                     <div class="dropdown-divider"></div>
                     <a class="dropdown-item" href="{{ route('profile.edit') }}"><div class="dropdown-item-icon"><i data-feather="settings"></i></div> Profil</a>
                     <form action="/logout" method="POST">
-    @csrf
-    <button type="submit" style="background:none; border:none; cursor:pointer; color:blue; text-decoration:underline;">
-        Çıkış Yap
-    </button>
-</form>
+                        @csrf
+                        <button type="submit" style="background:none; border:none; cursor:pointer; color:blue; text-decoration:underline;">
+                            Çıkış Yap
+                        </button>
+                    </form>
                 </div>
             </li>
         </ul>
@@ -224,9 +224,93 @@
     </div>
 
     {{-- Modallar --}}
-    <div class="modal fade" id="modalDoviz" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-primary text-white py-2"><h6 class="modal-title small">Döviz Kurları</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><table class="table table-sm table-borderless mb-0"><tbody><tr class="border-bottom"><td><b>DOLAR (USD)</b></td><td id="dolar-rate">Yükleniyor...</td></tr><tr><td><b>EURO (EUR)</b></td><td id="euro-rate">Yükleniyor...</td></tr></tbody></table></div></div></div></div>
-    <div class="modal fade" id="modalNotlar" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow"><div class="modal-header bg-warning py-2"><h6 class="modal-title small fw-bold text-dark">Kişisel Notlarım</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div id="notes-list" class="mb-3" style="max-height: 300px; overflow-y: auto;"></div><div class="input-group"><input type="text" id="new-note-input" class="form-control form-control-sm" placeholder="Notunuzu yazın..."><button class="btn btn-sm btn-success" id="add-note-btn">Ekle</button></div></div></div></div></div>
-    <div class="modal fade" id="modalDestek" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-header bg-info text-white py-2"><h6 class="modal-title small">Destek Hattı</h6><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body text-center small"><p class="mb-1 fw-bold">QDYS Qbilgi Yazılım Destek</p><p class="mb-1 text-primary fw-bold"><i class="fas fa-phone me-1"></i> 08508888888</p><p class="text-muted mb-0" style="font-size: 11px;">Hafta içi: 10:00 - 18:00</p></div></div></div></div>
+    
+    <div class="modal fade" id="modalDoviz" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white py-2">
+                    <h6 class="modal-title small">Döviz Kurları</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <table class="table table-sm table-borderless mb-0">
+                        <tbody>
+                            <tr class="border-bottom"><td><b>DOLAR (USD)</b></td><td id="dolar-rate">Yükleniyor...</td></tr>
+                            <tr><td><b>EURO (EUR)</b></td><td id="euro-rate">Yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal fade" id="modalNotlar" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-warning py-2">
+                    <h6 class="modal-title small fw-bold text-dark">Kişisel Notlarım</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="notes-list" class="mb-3" style="max-height: 300px; overflow-y: auto;"></div>
+                    <div class="input-group">
+                        <input type="text" id="new-note-input" class="form-control form-control-sm" placeholder="Notunuzu yazın...">
+                        <button class="btn btn-sm btn-success" id="add-note-btn">Ekle</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="modal fade" id="modalDestek" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header bg-info text-white py-2">
+                    <h6 class="modal-title small"><i class="fas fa-life-ring me-1"></i> Yeni Destek Talebi İletin</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="externalTicketForm">
+                        <input type="hidden" name="api_token" value="kys_IuikGa4YdJUsgVab0AvLFT9wsaeUW4t6NfaIV6CATQBTn3zvRMoUxOLH">
+                        <!-- Dış projedeki formu dolduran kişinin gerçek bilgileri -->
+                        <input type="hidden" name="sender_name" value="{{ auth()->check() ? auth()->user()->name : 'Bilinmeyen Kullanıcı' }}">
+                        <input type="hidden" name="sender_email" value="{{ auth()->check() ? auth()->user()->email : '' }}">
+                        
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">Konu Başlığı</label>
+                            <input type="text" name="title" class="form-control form-control-sm" placeholder="Kısaca sorunu özetleyin..." required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">Kategori</label>
+                            <select name="category" class="form-select form-select-sm" required>
+                                <option value="Teknik Destek">Teknik Destek</option>
+                                <option value="Hata Bildirimi">Hata / Bug Bildirimi</option>
+                                <option value="Eğitim Talebi">Eğitim Talebi</option>
+                                <option value="Muhasebe / Fatura">Muhasebe / Fatura</option>
+                                <option value="Diğer">Diğer</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">Detaylı Mesajınız</label>
+                            <textarea name="message" class="form-control form-control-sm" rows="4" placeholder="Nasıl yardımcı olabiliriz?" required></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">Ekran Görüntüsü / Dosya <small class="text-muted">(Opsiyonel)</small></label>
+                            <input type="file" name="file" class="form-control form-control-sm">
+                        </div>
+                        <div class="d-grid mt-4">
+                            <button type="submit" class="btn btn-sm btn-info text-white fw-bold" id="submitExternalTicket">
+                                Talebi Merkeze İlet <i class="fas fa-paper-plane ms-1"></i>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer bg-light p-2 justify-content-center">
+                    <small class="text-muted"><i class="fas fa-phone me-1"></i> Acil durumlar için: <b>0850 888 88 88</b></small>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
@@ -238,21 +322,22 @@
         $(document).ready(function() {
             feather.replace();
 
-            // HAMBURGER MENÜ MOBİL & MASAÜSTÜ KONTROLÜ (SB Admin Pro standardına uygun)
+            // HAMBURGER MENÜ KONTROLÜ
             $('#sidebarToggle').on('click', function(e) {
                 e.preventDefault();
-                $('body').toggleClass('sb-sidenav-toggled'); // SB Admin Pro sınıfı
+                $('body').toggleClass('sb-sidenav-toggled');
             });
 
-            // Mobilde dışarı tıklandığında menüyü kapat (Overlay mantığı)
+            // Mobilde dışarı tıklandığında menüyü kapat
             $(document).on('click', function (e) {
-                if ($(window).width() < 992) { // Bootstrap'in 'lg' breakpoint'i
+                if ($(window).width() < 992) { 
                     if (!$('#layoutSidenav_nav').is(e.target) && $('#layoutSidenav_nav').has(e.target).length === 0 && !$(e.target).closest('#sidebarToggle').length && $('body').hasClass('sb-sidenav-toggled')) {
                         $('body').removeClass('sb-sidenav-toggled');
                     }
                 }
             });
 
+            // Bildirim Okuma İşlemleri
             $(document).on('click', '.notification-item', function(e) {
                 e.preventDefault();
                 let nId = $(this).data('id'), tUrl = $(this).data('url'), item = $(this);
@@ -262,6 +347,7 @@
                 }).fail(function() { if(tUrl && tUrl !== '#') window.location.href = tUrl; });
             });
 
+            // Döviz Verileri
             $('#modalDoviz').on('show.bs.modal', function () {
                 $('#dolar-rate').html('Yükleniyor...');
                 $('#euro-rate').html('Yükleniyor...');
@@ -274,6 +360,7 @@
                 });
             });
 
+            // Notlar İşlemleri
             function refreshNotes() {
                 $.get('/admin/get-notes', function(data) {
                     let html = data.length === 0 ? '<div class="text-center text-muted small">Henüz not eklenmemiş.</div>' : data.map(n => `
@@ -302,10 +389,57 @@
                 }
             });
 
+            // ==========================================
+            // HELPDESK API ENTEGRASYONU AJAX KODU (YENİ)
+            // ==========================================
+            $('#externalTicketForm').on('submit', function(e) {
+                e.preventDefault();
+                
+                let form = $(this);
+                let submitBtn = $('#submitExternalTicket');
+                let originalText = submitBtn.html(); // İçindeki ikonu kaybetmemek için html() aldım
+                let formData = new FormData(this);
+
+                submitBtn.text('Gönderiliyor...').prop('disabled', true);
+
+                $.ajax({
+                    url: 'https://help.kyslab.com.tr/api/external-ticket',
+                    type: 'POST',
+                    data: formData,
+                    processData: false,
+                    contentType: false,
+                    success: function(response) {
+                        if(response.success) {
+                            $('#modalDestek').modal('hide');
+                            form[0].reset();
+                            Swal.fire({ 
+                                icon: 'success', 
+                                title: 'Harika!', 
+                                text: 'Talebiniz başarıyla merkeze ulaştı! Takip numaranız: #' + response.ticket_id,
+                                confirmButtonColor: '#3085d6'
+                            });
+                        }
+                    },
+                    error: function(xhr) {
+                        Swal.fire({ 
+                            icon: 'error', 
+                            title: 'Hata Oluştu', 
+                            text: 'Talebiniz iletilemedi. Lütfen bağlantınızı kontrol edip tekrar deneyin.' 
+                        });
+                    },
+                    complete: function() {
+                        submitBtn.html(originalText).prop('disabled', false);
+                    }
+                });
+            });
+            // ==========================================
+
+            // SweetAlert Bildirimleri
             @if(session('success')) Swal.fire({ position: 'center', icon: 'success', title: 'İşlem Başarılı!', text: "{{ session('success') }}", showConfirmButton: false, timer: 2000 }); @endif
             @if(session('error')) Swal.fire({ position: 'center', icon: 'warning', title: 'Dikkat!', text: "{{ session('error') }}", confirmButtonColor: "#d33" }); @endif
             @if(session('info')) Swal.fire({ icon: 'info', title: 'Bilgi', text: "{{ session('info') }}", confirmButtonColor: "#3085d6" }); @endif
 
+            // Karanlık Mod
             const body = $('body'), darkModeToggle = $('#darkModeToggle'), darkModeIcon = $('#darkModeIcon');
             if (localStorage.getItem('theme') === 'dark') { enableDarkMode(); }
 

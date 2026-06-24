@@ -461,16 +461,16 @@ class SampleManagementController extends Controller
                 $acceptedAt = !empty($sampleData['accepted_at']) ? Carbon::parse($sampleData['accepted_at']) : now();
 
                 $updateData = [
-    'status' => 'Kabul Edildi',
-    'storage_location_id' => $locationId,
-    'accepted_at' => $acceptedAt,
-    'acceptor_id' => $userId,
-    'arrival_type' => !empty($sampleData['arrival_type']) ? $sampleData['arrival_type'] : null,
-    // analysis_summary satırını sildik, çünkü o zaten barkod basılırken "Parametre Adı" olarak kaydedildi, ezilmemeli!
-    'sampler_id' => !empty($sampleData['sampler_id']) ? $sampleData['sampler_id'] : null,
-    'description' => $sampleData['content_note'] ?? null, // UI'dan gelen metin sadece açıklamaya (description) yazılacak
+                    'status' => 'Kabul Edildi',
+                    'storage_location_id' => $locationId,
+                    'accepted_at' => $acceptedAt,
+                    'acceptor_id' => $userId,
+                    'arrival_type' => !empty($sampleData['arrival_type']) ? $sampleData['arrival_type'] : null,
+                    'sampler_id' => !empty($sampleData['sampler_id']) ? $sampleData['sampler_id'] : null,
+                    'description' => $sampleData['content_note'] ?? null, 
+                    'packaging_type' => $sampleData['packaging_type'] ?? null, // TABLODAN (DROPDOWN) GELECEK
                     
-                    // GELİŞMİŞ SEÇENEKLER
+                    // GELİŞMİŞ SEÇENEKLER (Ambalaj Tipi buradan çıkarıldı)
                     'sampling_location' => $adv['sampling_location'] ?? null,
                     'coordinate_x' => $adv['coordinate_x'] ?? null,
                     'coordinate_y' => $adv['coordinate_y'] ?? null,
@@ -479,7 +479,6 @@ class SampleManagementController extends Controller
                     'sampling_purpose' => $adv['sampling_purpose'] ?? null,
                     'sampling_standard' => $adv['sampling_standard'] ?? null,
                     'sampling_method' => $adv['sampling_method'] ?? null,
-                    'packaging_type' => $adv['packaging_type'] ?? null,
                     'is_protected' => $adv['is_protected'] ?? null,
                     'transport_method' => $adv['transport_method'] ?? null,
                     'seal_number' => $adv['seal_number'] ?? null,

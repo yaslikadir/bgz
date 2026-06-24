@@ -14,7 +14,16 @@ class Sample extends Model
         'accepted_at', 'completed_at', 'expiration_date', 'accepted_by', 'storage_location_id',
         'arrival_type', 'sampler_id', 'description', 'analysis_summary', 
         'sampling_location', 'sampling_time', 'sampling_method', 'sampling_notes',
-        'global_status', 'acceptor_id','voc_table_data',
+        'global_status', 'acceptor_id',
+        
+        // YENİ EKLENEN SAHA VE GELİŞMİŞ DETAY ALANLARI
+        'packaging_type', 'coordinate_x', 'coordinate_y', 
+        'sampling_start_date', 'sampling_end_date', 'sampling_purpose', 
+        'sampling_standard', 'is_protected', 'transport_method', 
+        'seal_number', 'total_volume', 'environment_temp', 
+        'has_witness_sample', 'witness_seal_number', 'report_number', 
+        'pre_treatments',
+
         // YENİ EKLENEN DİJİTAL AYAK İZİ ALANLARI
         'lab_accepted_by', 'lab_accepted_at', 'lab_acceptance_note'
     ];
