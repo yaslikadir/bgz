@@ -12,8 +12,19 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 
+// YENİ: Emisyon Hesaplama Servisimizi dahil ediyoruz
+use App\Services\EmissionReportService;
+
 class ReportController extends Controller
 {
+    protected $emissionService;
+
+    // YENİ: Servisi Controller ayağa kalkarken içeri alıyoruz (Dependency Injection)
+    public function __construct(EmissionReportService $emissionService)
+    {
+        $this->emissionService = $emissionService;
+    }
+
     public function index()
     {
         $offers = Offer::with([
@@ -45,6 +56,27 @@ class ReportController extends Controller
             'samples.workOrders.method',
             'samples.workOrders.analyst'
         ])->findOrFail($id);
+
+        // YENİ EKLENEN BLOK: Blade'e gitmeden önce arka planda hesaplamaları yapıyoruz
+        foreach ($offer->samples as $sample) {
+            foreach ($sample->workOrders as $wo) {
+                $scopeName = $wo->parameter->scopeType->name ?? '';
+                $paramName = $wo->parameter->name ?? '';
+
+                // Kapsam Emisyon ve Parametre VOC ise motoru tetikle
+if ($scopeName === 'Emisyon' && str_contains(strtolower($paramName), 'voc')) {
+    
+    // Şimdilik test için 5000 debi veriyoruz.
+    $dryFlowRate = 5000.0; 
+    
+    // YENİ: Artık voc_table_data değil, senin alt parametre json verini gönderiyoruz!
+    $sample->emission_voc_data = $this->emissionService->calculateVocMetrics(
+        $wo->result->result_value ?? '[]', 
+        $dryFlowRate
+    );
+}
+            }
+        }
             
         return view('admin.reporting.show', compact('offer'));
     }

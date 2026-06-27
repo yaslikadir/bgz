@@ -1,6 +1,23 @@
 @extends('layouts.admin')
 @section('title', 'Rapor İnceleme ve Detay')
 
+{{-- VOC TOPLU RAPOR KONTROLÜ (Sayfada VOC var mı taraması) --}}
+    @php
+        $hasVoc = false;
+        $vocSamples = [];
+        foreach($offer->samples as $samp) {
+            foreach($samp->workOrders as $wo) {
+                $sName = $wo->parameter->scopeType->name ?? '';
+                $pName = $wo->parameter->name ?? '';
+                if($sName === 'Emisyon' && str_contains(strtolower($pName), 'voc')) {
+                    $hasVoc = true;
+                    $vocSamples[] = $samp;
+                    break; // Bir tane bulması bu numuneyi listeye eklemek için yeterli
+                }
+            }
+        }
+    @endphp
+
 @section('content')
 <div class="container-fluid px-4 mt-4 mb-5">
     
@@ -11,18 +28,27 @@
             <p class="text-muted mb-0">Teklif No: <span class="badge bg-dark fs-6">{{ $offer->offer_no }}</span></p>
         </div>
         
-        {{-- SAĞ ÜST BARKOD ARAMA ALANI --}}
         <div class="d-flex gap-2">
             <div class="input-group" style="width: 250px;">
                 <span class="input-group-text bg-light border-end-0"><i class="fas fa-search text-muted"></i></span>
                 <input type="text" id="barcodeSearchInput" class="form-control border-start-0" placeholder="Barkod Ara...">
             </div>
-            <a href="{{ route('admin.reporting.index') }}" class="btn btn-secondary shadow-sm fw-bold">
-                <i class="fas fa-arrow-left me-1"></i> LİSTEYE DÖN
+            
+            {{-- YENİ EKLENEN: SADECE VOC VARSA GÖRÜNEN TOPLU RAPOR BUTONU --}}
+            @if($hasVoc)
+                <button class="btn btn-warning fw-bold shadow-sm text-dark" data-bs-toggle="modal" data-bs-target="#bulkVocModal">
+                    <i class="fas fa-layer-group me-1"></i> Toplu VOC Raporu
+                </button>
+            @endif
+
+            <a href="{{ route('admin.reporting.index') }}" class="btn btn-secondary fw-bold shadow-sm">
+                <i class="fas fa-arrow-left me-1"></i> Listeye Dön
             </a>
+            <button class="btn btn-success fw-bold shadow-sm" id="btnCompleteReporting" data-id="{{ $offer->id }}">
+                <i class="fas fa-check-circle me-1"></i> Raporlamayı Tamamla
+            </button>
         </div>
     </div>
-
     {{-- TOPLU İŞLEMLER VE SEÇİM ÇUBUĞU --}}
     <div class="card shadow-sm mb-4 border-0 bg-light border-start border-4 border-success">
         <div class="card-body py-2 d-flex justify-content-between align-items-center">
@@ -154,64 +180,137 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @if($sample->workOrders->isEmpty())
-                                    <tr><td colspan="5" class="text-center text-muted py-4 fst-italic">Bu numunede analiz verisi bulunamadı.</td></tr>
-                                @else
-                                    @foreach($sample->workOrders as $wo)
-                                        @php
-                                            $res = $wo->result; $param = $wo->parameter;
-                                            $scopeName = $param->scopeType->name ?? 'Tanımsız';
-                                            $valStr = $res->result_value ?? '';
-                                            $isJson = is_string($valStr) && is_array(json_decode($valStr, true)) && (json_last_error() == JSON_ERROR_NONE);
-                                            if($isJson) { $decoded = json_decode($valStr, true); }
-                                            $cClass = 'bg-secondary';
-                                            if(isset($res->conformance)) {
-                                                if($res->conformance == 'Uygun') $cClass = 'bg-success';
-                                                if($res->conformance == 'Uygun Değil') $cClass = 'bg-danger';
-                                            }
-                                        @endphp
-                                        <tr>
-                                            <td class="ps-3">
-                                                <div class="fw-bold text-dark">{{ $param->name ?? '-' }}</div>
-                                                <div class="small text-danger fw-bold"><i class="fas fa-layer-group me-1"></i>{{ $scopeName }}</div>
-                                            </td>
-                                            <td class="text-muted fw-bold"><small>{{ $wo->method->code ?? ($param->analysis_methods ?? 'Metot Belirtilmemiş') }}</small></td>
-                                            <td class="text-center text-muted fw-bold">{{ $param->limit_min ?? '-' }} / {{ $param->limit_max ?? '-' }}</td>
-                                            <td>
-                                                @if($isJson)
-                                                    <div class="p-1 bg-light border rounded">
-                                                        <table class="table table-sm table-borderless mb-0">
-                                                            @foreach($decoded as $sub)
-                                                                @if(!empty($sub['value']))
-                                                                    <tr>
-                                                                        <td class="p-0 text-muted" width="75%"><small>{{ $sub['name'] ?? $sub['code'] }}:</small></td>
-                                                                        <td class="p-0 fw-bold text-primary text-end"><small>{{ $sub['value'] }} {{ $sub['unit'] ?? '' }}</small></td>
-                                                                   </tr>
-                                                                @endif
-                                                            @endforeach
-                                                        </table>
-                                                    </div>
-                                                    
-                                                    {{-- VOC ANALİZ İÇİN TABLO OLUŞTURMA BUTONU (DB Verisi Eklendi) --}}
-                                                    @if(str_contains(strtolower($param->name), 'voc'))
-                                                        <button type="button" class="btn btn-sm btn-info mt-2 w-100 fw-bold text-white btn-open-voc-modal"
-                                                            data-sample-id="{{ $sample->id }}"
-                                                            data-barcode="{{ $sample->barcode }}"
-                                                            data-date="{{ $sample->created_at ? $sample->created_at->format('d.m.Y') : date('d.m.Y') }}"
-                                                            data-saved="{{ $sample->voc_table_data }}"
-                                                            data-results="{{ json_encode($decoded) }}">
-                                                            <i class="fas fa-table me-1"></i> VOC Tablosu Üret
-                                                        </button>
-                                                    @endif
-                                                @else
-                                                    <span class="fw-bold text-primary">{{ $valStr }}</span> <small class="text-muted fw-bold">{{ $res->result_unit ?? '' }}</small>
-                                                @endif
-                                            </td>
-                                            <td class="text-center pe-3"><span class="badge {{ $cClass }} w-100">{{ $res->conformance ?? 'Bilgi' }}</span></td>
-                                        </tr>
+    @if($sample->workOrders->isEmpty())
+        <tr><td colspan="5" class="text-center text-muted py-4 fst-italic">Bu numunede analiz verisi bulunamadı.</td></tr>
+    @else
+        @foreach($sample->workOrders as $wo)
+            @php
+                $res = $wo->result; 
+                $param = $wo->parameter;
+                $scopeName = $param->scopeType->name ?? 'Tanımsız';
+                $paramName = $param->name ?? 'Tanımsız Parametre'; // Parametre adını değişkene aldık
+                
+                $valStr = $res->result_value ?? '';
+                $isJson = is_string($valStr) && is_array(json_decode($valStr, true)) && (json_last_error() == JSON_ERROR_NONE);
+                if($isJson) { $decoded = json_decode($valStr, true); }
+                
+                $cClass = 'bg-secondary';
+                if(isset($res->conformance)) {
+                    if($res->conformance == 'Uygun') $cClass = 'bg-success';
+                    if($res->conformance == 'Uygun Değil') $cClass = 'bg-danger';
+                }
+            @endphp
+            <tr>
+                <td class="ps-3">
+                    <div class="fw-bold text-dark">{{ $paramName }}</div>
+                    <div class="small text-danger fw-bold"><i class="fas fa-layer-group me-1"></i>{{ $scopeName }}</div>
+                </td>
+                <td class="text-muted fw-bold"><small>{{ $wo->method->code ?? ($param->analysis_methods ?? 'Metot Belirtilmemiş') }}</small></td>
+                <td class="text-center text-muted fw-bold">{{ $param->limit_min ?? '-' }} / {{ $param->limit_max ?? '-' }}</td>
+                
+                {{-- SONUÇ DEĞERLERİ VE BUTONLARIN OLDUĞU HÜCRE --}}
+                <td>
+                    {{-- 1. DURUM: KAPSAM EMİSYON İSE YENİ ŞABLON SİSTEMİ ÇALIŞIR --}}
+                    @if($scopeName === 'Emisyon')
+                        @if(str_contains(strtolower($paramName), 'voc'))
+                            <div class="d-flex flex-column gap-2">
+                                <div class="fw-bold text-primary"><i class="fas fa-database me-1"></i> Tablo Verisi Kayıtlı</div>
+                                <div>
+                                    <button class="btn btn-xs btn-success fw-bold text-white px-3 shadow-sm" type="button" data-bs-toggle="collapse" data-bs-target="#collapse_emisyon_{{ $wo->id }}" aria-expanded="false">
+                                        <i class="fas fa-file-excel me-1"></i> Emisyon VOC Şablonunu Aç
+                                    </button>
+                                </div>
+                            </div>
+                        @elseif(str_contains(strtolower($paramName), 'toz'))
+                            <div class="d-flex flex-column gap-2">
+                                <div class="fw-bold text-primary">{{ $valStr }}</div>
+                                <div>
+                                    <button class="btn btn-xs btn-info fw-bold text-white px-3 shadow-sm" type="button" data-bs-toggle="collapse" data-bs-target="#collapse_emisyon_{{ $wo->id }}" aria-expanded="false">
+                                        <i class="fas fa-industry me-1"></i> Toz Emisyon Şablonunu Aç
+                                    </button>
+                                </div>
+                            </div>
+                        @elseif(str_contains(strtolower($paramName), 'yanma'))
+                            <div class="d-flex flex-column gap-2">
+                                <div class="fw-bold text-primary">Gaz Verileri Kayıtlı</div>
+                                <div>
+                                    <button class="btn btn-xs btn-warning fw-bold text-dark px-3 shadow-sm" type="button" data-bs-toggle="collapse" data-bs-target="#collapse_emisyon_{{ $wo->id }}" aria-expanded="false">
+                                        <i class="fas fa-fire me-1"></i> Yanma Gazları Şablonunu Aç
+                                    </button>
+                                </div>
+                            </div>
+                        @elseif(str_contains(strtolower($paramName), 'metal'))
+                            <div class="d-flex flex-column gap-2">
+                                <div class="fw-bold text-primary">Metal Verileri Kayıtlı</div>
+                                <div>
+                                    <button class="btn btn-xs btn-danger fw-bold text-white px-3 shadow-sm" type="button" data-bs-toggle="collapse" data-bs-target="#collapse_emisyon_{{ $wo->id }}" aria-expanded="false">
+                                        <i class="fas fa-vial me-1"></i> Ağır Metal Şablonunu Aç
+                                    </button>
+                                </div>
+                            </div>
+                        @else
+                            {{-- Emisyon olup spesifik şablonu olmayanlar için standart JSON/Metin basımı --}}
+                            @if($isJson)
+                                <span class="text-muted fst-italic small">Veri JSON formatında kaydedilmiş.</span>
+                            @else
+                                <span class="fw-bold text-primary">{{ $valStr }}</span> <small class="text-muted fw-bold">{{ $res->result_unit ?? '' }}</small>
+                            @endif
+                        @endif
+
+                    {{-- 2. DURUM: KAPSAM İŞ HİJYENİ VEYA DİĞERLERİ İSE SENİN ORİJİNAL SİSTEMİN ÇALIŞIR --}}
+                    @else
+                        @if($isJson)
+                            <div class="p-1 bg-light border rounded">
+                                <table class="table table-sm table-borderless mb-0">
+                                    @foreach($decoded as $sub)
+                                        @if(!empty($sub['value']))
+                                            <tr>
+                                                <td class="p-0 text-muted" width="75%"><small>{{ $sub['name'] ?? $sub['code'] }}:</small></td>
+                                                <td class="p-0 fw-bold text-primary text-end"><small>{{ $sub['value'] }} {{ $sub['unit'] ?? '' }}</small></td>
+                                            </tr>
+                                        @endif
                                     @endforeach
-                                @endif
-                            </tbody>
+                                </table>
+                            </div>
+                            
+                            {{-- İŞ HİJYENİ VOC ANALİZ İÇİN TABLO OLUŞTURMA MODAL BUTONU (Orijinal Kod) --}}
+                            @if(str_contains(strtolower($param->name), 'voc'))
+                                <button type="button" class="btn btn-sm btn-info mt-2 w-100 fw-bold text-white btn-open-voc-modal"
+                                    data-sample-id="{{ $sample->id }}"
+                                    data-barcode="{{ $sample->barcode }}"
+                                    data-date="{{ $sample->created_at ? $sample->created_at->format('d.m.Y') : date('d.m.Y') }}"
+                                    data-saved="{{ $sample->voc_table_data }}"
+                                    data-results="{{ json_encode($decoded) }}">
+                                    <i class="fas fa-table me-1"></i> İş Hijyeni VOC Tablosu Üret
+                                </button>
+                            @endif
+                        @else
+                            <span class="fw-bold text-primary">{{ $valStr }}</span> <small class="text-muted fw-bold">{{ $res->result_unit ?? '' }}</small>
+                        @endif
+                    @endif
+                </td>
+                <td class="text-center pe-3"><span class="badge {{ $cClass }} w-100">{{ $res->conformance ?? 'Bilgi' }}</span></td>
+            </tr>
+
+            {{-- YENİ: EMİSYON KAPSAMI İÇİN AÇILIR KAPANIR (COLLAPSE) ŞABLON SATIRI --}}
+            @if($scopeName === 'Emisyon')
+                <tr class="collapse bg-light" id="collapse_emisyon_{{ $wo->id }}">
+                    <td colspan="5" class="p-3 border-start border-end border-bottom shadow-inner">
+                        @if(str_contains(strtolower($paramName), 'voc'))
+                            @include('admin.reporting.templates.emisyon._voc', ['sample' => $sample, 'vocData' => $sample->emission_voc_data ?? null])
+                        @elseif(str_contains(strtolower($paramName), 'toz'))
+                            @include('admin.reporting.templates.emisyon._toz', ['sample' => $sample])
+                        @elseif(str_contains(strtolower($paramName), 'yanma'))
+                            @include('admin.reporting.templates.emisyon._yanma_gazlari', ['sample' => $sample])
+                        @elseif(str_contains(strtolower($paramName), 'metal'))
+                            @include('admin.reporting.templates.emisyon._agir_metaller', ['sample' => $sample])
+                        @endif
+                    </td>
+                </tr>
+            @endif
+        @endforeach
+    @endif
+</tbody>
                         </table>
                     </div>
                 </div>
@@ -303,6 +402,127 @@
         </div>
     </div>
 </div>
+
+{{-- YENİ: BİREBİR EXCEL FORMATINDA (ALT ALTA SINIFLANDIRILMIŞ) TOPLU VOC RAPOR MODALI --}}
+    @if($hasVoc)
+    <div class="modal fade" id="bulkVocModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-xl" style="max-width: 1200px;">
+            <div class="modal-content border-0 shadow-lg" style="height: 90vh;">
+                <div class="modal-header bg-warning text-dark py-3">
+                    <h5 class="modal-title fw-bold"><i class="fas fa-file-excel me-2"></i> Toplu VOC Emisyon Çıktısı (Excel Rapor Formatı)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4 bg-light" id="bulk_voc_export_area">
+                    
+                    @foreach($vocSamples as $vSamp)
+                        @php
+                            $vData = $vSamp->emission_voc_data ?? null;
+                            if(!$vData || empty($vData['items'])) continue; 
+                            
+                            // Maddeleri 1. Sınıf, 2. Sınıf diye gruplara ayırıyoruz
+                            $items = collect($vData['items']);
+                            $groupedItems = $items->groupBy('class');
+                            $summary = $vData['summary'];
+
+                            // Mevzuat Sınır Değerleri ve Başlıklar
+                            $classes = [
+                                '1. Sınıf' => ['title' => '1. Sınıf Organik Bileşikler', 'limit' => '20 mg/Nm³ (> 0.1 kg/sa)'],
+                                '2. Sınıf' => ['title' => '2. Sınıf Organik Bileşikler', 'limit' => '100 mg/Nm³ (> 2 kg/sa)'],
+                                '3. Sınıf' => ['title' => '3. Sınıf Organik Bileşikler', 'limit' => '150 mg/Nm³ (> 3 kg/sa)']
+                            ];
+                        @endphp
+                        
+                        {{-- BACA BAŞLIĞI (Hangi Kaynak Olduğunu Belirtir) --}}
+                        <div class="bg-dark text-white p-2 fw-bold mb-0 mt-3 d-flex justify-content-between align-items-center" style="border: 2px solid #dee2e6; border-bottom: none;">
+                            <span class="fs-6"><i class="fas fa-industry me-2"></i> Kaynak: {{ $vSamp->barcode }}</span>
+                            <small class="fw-normal fst-italic">{{ Str::limit($vSamp->description, 60) }}</small>
+                        </div>
+                        
+                        <table class="table table-bordered border-dark text-center align-middle mb-4 bg-white" style="font-size: 0.85rem; border: 2px solid #dee2e6;">
+                            
+                            {{-- HER BİR SINIFI (1, 2, 3) AYRI AYRI DÖNDÜRÜYORUZ --}}
+                            @foreach($classes as $className => $classInfo)
+                                <thead class="table-light">
+                                    <tr class="fw-bold border-dark">
+                                        <td class="text-start text-dark bg-secondary bg-opacity-10" width="22%">{{ $classInfo['title'] }}</td>
+                                        <td width="13%">1. Ölçüm</td>
+                                        <td width="13%">2. Ölçüm</td>
+                                        <td width="13%">3. Ölçüm</td>
+                                        <td width="13%">Ortalama</td>
+                                        <td width="13%">Sınır Değer</td>
+                                        <td width="13%">Madde</td>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @php 
+                                        $classItems = $groupedItems->get($className, collect([])); 
+                                    @endphp
+
+                                    @if($classItems->count() > 0)
+                                        @foreach($classItems as $item)
+                                            <tr>
+                                                {{-- DÜZELTİLEN KISIM: BARKOD VE BİRİM ALT ALTA --}}
+                                                <td class="text-start text-muted">
+                                                    <span class="fw-bold text-dark">{{ $vSamp->barcode }}</span> <br>
+                                                    <small>mg/Nm³</small>
+                                                </td>
+                                                {{-- YENİ: Yuvarlama kaldırıldı, virgülden sonra gereksiz sıfırlar silinerek net cihaz sonucu basılır --}}
+                                                <td>{{ str_replace('.', ',', rtrim(rtrim($item['measurements']['m1'], '0'), '.')) }}</td>
+                                                <td>{{ str_replace('.', ',', rtrim(rtrim($item['measurements']['m2'], '0'), '.')) }}</td>
+                                                <td>{{ str_replace('.', ',', rtrim(rtrim($item['measurements']['m3'], '0'), '.')) }}</td>
+                                                <td class="fw-bold text-primary">{{ number_format($item['concentration'], 2, ',', '.') }}</td>
+                                                <td>-</td>
+                                                <td class="fw-bold text-dark">{{ $item['name'] }}</td>
+                                            </tr>
+                                        @endforeach
+                                    @else
+                                        {{-- MADDE YOKSA BİLE BARKOD GÖRÜNECEK --}}
+                                        <tr>
+                                            <td class="text-start text-muted">
+                                                <span class="fw-bold text-dark">{{ $vSamp->barcode }}</span> <br>
+                                                <small>mg/Nm³</small>
+                                            </td>
+                                            <td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td class="text-muted fst-italic">Madde Yok</td>
+                                        </tr>
+                                    @endif
+
+                                    {{-- O SINIFIN ALT TOPLAMI VE DEBİ BİLGİSİ --}}
+                                    <tr class="table-warning fw-bold text-dark border-dark">
+                                        <td class="text-start">{{ $vSamp->barcode }} Toplam</td>
+                                        <td>-</td>
+                                        <td>-</td>
+                                        <td>-</td>
+                                        <td class="text-danger fs-6">{{ number_format($summary[$className]['concentration'], 2, ',', '.') }}</td>
+                                        <td class="small">{{ $classInfo['limit'] }}</td>
+                                        <td>{{ number_format($summary[$className]['mass_flow'], 4, ',', '.') }} kg/sa</td>
+                                    </tr>
+                                </tbody>
+                            @endforeach
+                            
+                            {{-- EN ALT: BACA GENEL TOPLAM (TOC) --}}
+                            <tbody>
+                                <tr class="bg-success text-white fw-bold border-dark" style="font-size: 0.9rem;">
+                                    <td colspan="2" class="text-start"><i class="fas fa-leaf me-1"></i> BACA GENEL TOPLAMI (TOC)</td>
+                                    <td colspan="4" class="text-end fw-normal">Karbon Cinsinden Eşdeğer Kütlesel Debi:</td>
+                                    <td class="text-center">{{ number_format($summary['Toplam']['carbon_flow'], 4, ',', '.') }} kg/sa</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    @endforeach
+
+                </div>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">Kapat</button>
+                    {{-- KOPYALAMA BUTONU DEVAM --}}
+                    <button type="button" class="btn btn-dark fw-bold btn-copy-voc" data-target="#bulk_voc_export_area">
+                        <i class="fas fa-copy me-1"></i> Tüm Tabloyu Rapor İçin Kopyala
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
 @endsection
 
 @push('scripts')
@@ -593,6 +813,33 @@ $('#vocTableBody').html(tbodyHtml);
             jsPDF:        { unit: 'in', format: 'a4', orientation: 'landscape' }
         };
         html2pdf().set(opt).from(element).save();
+    });
+
+    // Emisyon Tablolarını Excel/Word'e Kopyalama Motoru
+    $(document).on('click', '.btn-copy-voc', function() {
+    let btn = $(this);
+    let targetId = btn.data('target');
+    let el = document.querySelector(targetId + ' table'); // Sadece tabloyu kopyala
+    
+    let range, sel;
+    if (document.createRange && window.getSelection) {
+        range = document.createRange();
+        sel = window.getSelection();
+        sel.removeAllRanges();
+        try {
+            range.selectNodeContents(el);
+            sel.addRange(range);
+        } catch (e) {
+            range.selectNode(el);
+            sel.addRange(range);
+        }
+        document.execCommand("copy");
+        sel.removeAllRanges();
+        
+        let origText = btn.html();
+        btn.removeClass('btn-light text-success').addClass('btn-dark text-white').html('<i class="fas fa-check"></i> Kopyalandı!');
+        setTimeout(() => { btn.removeClass('btn-dark text-white').addClass('btn-light text-success').html(origText); }, 2000);
+    }
     });
 
 });

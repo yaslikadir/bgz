@@ -237,7 +237,7 @@
             </div>
         </div>
     </div>
-</div>
+</div> 
 
 {{-- ALT PARAMETRE SONUÇ GİRİŞ MODALI (DİNAMİK THEAD) --}}
 <div class="modal fade" id="subResultModal" tabindex="-1" aria-hidden="true">
@@ -252,7 +252,7 @@
                 <input type="hidden" id="currentSubResultParamId">
                 
                 <table class="table table-hover align-middle mb-0">
-                    {{-- Dinamik Başlık Alanı (Ağır Metale Göre Değişir) --}}
+                    {{-- Dinamik Başlık Alanı (Ağır Metale Göre Değişir / VOC vs eklendi) --}}
                     <thead class="table-light" id="subResultThead">
                         <tr>
                             <th>Parametre (Element)</th>
@@ -817,12 +817,12 @@ $(document).ready(function() {
     });
 
     // ==========================================
-    // ALT DEĞERLER (JSON) İŞLEMLERİ VE AĞIR METAL HESAPLAMASI
+    // ALT DEĞERLER (JSON) İŞLEMLERİ VE ÖZEL HESAPLAMALAR
     // ==========================================
     $(document).on('click', '.btn-open-subs', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
-        
+
         let paramObj = null;
         globalResData.offer.items.forEach(i => { if(i.parameter && i.parameter.id == paramId) paramObj = i.parameter; });
         if(!paramObj || !paramObj.sub_parameters) return;
@@ -831,82 +831,153 @@ $(document).ready(function() {
         $('#currentSubResultParamId').val(paramId);
 
         let paramNameLower = paramObj.name.toLowerCase();
+        
+        let scopeObj = paramObj.scope_type || paramObj.scopeType || null;
+        let scopeNameLower = scopeObj && scopeObj.name ? scopeObj.name.toLowerCase() : '';
+        
         let isHeavyMetal = paramNameLower.includes('ağır metal') || paramNameLower.includes('klorür örneklemesi');
+        let isEmisyonVoc = scopeNameLower.includes('emisyon') && paramNameLower.includes('voc');
 
-        let theadHtml = `
-            <tr>
-                <th>Parametre (Element)</th>
-                ${isHeavyMetal ? '<th width="110" class="text-center bg-warning-subtle text-dark">Cihaz Değeri</th><th width="100" class="text-center bg-warning-subtle text-dark">Hacim</th>' : ''}
-                <th width="160">Sonuç Değeri</th>
-                <th width="130">Belirsizlik (±)</th>
-                <th width="200">Açıklama / Not</th>
-            </tr>
-        `;
-        $('#subResultThead').html(theadHtml);
-
+        // Kayıtlı değerleri çek
         let currentValStr = $(`#val_${sampleId}_${paramId}`).val();
         let currentVals = [];
         try { currentVals = JSON.parse(currentValStr) || []; } catch(e) {}
 
-        let tbody = $('#subResultTbody');
-        tbody.empty();
+        // Kayıtlı çözücü hacimlerini (vF) çek (Yoksa varsayılan 1.0 mL)
+        let savedVf1 = currentVals.length && currentVals[0].vf1 !== undefined ? currentVals[0].vf1 : '1.0';
+        let savedVf2 = currentVals.length && currentVals[0].vf2 !== undefined ? currentVals[0].vf2 : '1.0';
+        let savedVf3 = currentVals.length && currentVals[0].vf3 !== undefined ? currentVals[0].vf3 : '1.0';
 
-        paramObj.sub_parameters.forEach(sub => {
-            let ex = currentVals.find(x => x.id == sub.id);
-            let val = ex ? (ex.value || '') : '';
-            let uncert = ex ? (ex.uncertainty || '') : '';
-            let note = ex ? (ex.note || '') : '';
+        // DİNAMİK THEAD (Sütunları 150'den 180'e çıkardık ki uzun sayılar sığsın)
+    let theadHtml = `
+    <tr>
+        <th class="align-middle">Parametre (Element)</th>
+        ${isHeavyMetal ? '<th width="110" class="text-center bg-warning-subtle text-dark align-middle">Cihaz Değeri</th><th width="100" class="text-center bg-warning-subtle text-dark align-middle">Hacim</th>' : ''}
+        ${isEmisyonVoc ? `
+            <th width="180" class="text-center bg-success-subtle text-dark">
+                1. Ölçüm 
+                <div class="input-group input-group-sm mt-1 shadow-sm" title="1. Ölçüm Çözücü Hacmi (vF)">
+                    <span class="input-group-text bg-white" style="font-size:0.65rem;">vF (mL)</span>
+                    <input type="number" step="any" class="form-control text-center global-vf fw-bold text-primary" data-target="1" id="vf_1" value="${savedVf1}">
+                </div>
+            </th>
+            <th width="180" class="text-center bg-success-subtle text-dark">
+                2. Ölçüm 
+                <div class="input-group input-group-sm mt-1 shadow-sm" title="2. Ölçüm Çözücü Hacmi (vF)">
+                    <span class="input-group-text bg-white" style="font-size:0.65rem;">vF (mL)</span>
+                    <input type="number" step="any" class="form-control text-center global-vf fw-bold text-primary" data-target="2" id="vf_2" value="${savedVf2}">
+                </div>
+            </th>
+            <th width="180" class="text-center bg-success-subtle text-dark">
+                3. Ölçüm 
+                <div class="input-group input-group-sm mt-1 shadow-sm" title="3. Ölçüm Çözücü Hacmi (vF)">
+                    <span class="input-group-text bg-white" style="font-size:0.65rem;">vF (mL)</span>
+                    <input type="number" step="any" class="form-control text-center global-vf fw-bold text-primary" data-target="3" id="vf_3" value="${savedVf3}">
+                </div>
+            </th>
+        ` : `
+            <th width="160" class="align-middle">Sonuç Değeri</th>
+        `}
+        <th width="130" class="align-middle">Belirsizlik (±)</th>
+        <th width="200" class="align-middle">Açıklama / Not</th>
+    </tr>
+    `;
+    $('#subResultThead').html(theadHtml);
+
+    let tbody = $('#subResultTbody');
+    tbody.empty();
+
+    paramObj.sub_parameters.forEach(sub => {
+        let ex = currentVals.find(x => x.id == sub.id);
+        let val = ex ? (ex.value || '') : '';
+        let uncert = ex ? (ex.uncertainty || '') : '';
+        let note = ex ? (ex.note || '') : '';
+
+        let devVal = ex && ex.device_value !== undefined ? ex.device_value : '';
+        let volVal = ex && ex.volume_value !== undefined ? ex.volume_value : (isHeavyMetal ? '0.05' : '');
+
+        let cf1Val = ex && ex.cf1 !== undefined ? ex.cf1 : '';
+        let cf2Val = ex && ex.cf2 !== undefined ? ex.cf2 : '';
+        let cf3Val = ex && ex.cf3 !== undefined ? ex.cf3 : '';
+
+        let m1Val = ex && ex.m1 !== undefined ? ex.m1 : '';
+        let m2Val = ex && ex.m2 !== undefined ? ex.m2 : '';
+        let m3Val = ex && ex.m3 !== undefined ? ex.m3 : '';
+
+        // mg/L text span'ını kaldırdık ve uzun sayılar okunabilsin diye type="text" yaptık
+        let tr = `
+        <tr class="sub-result-row" data-id="${sub.id}" data-name="${sub.name}" data-code="${sub.code || ''}">
+            <td class="fw-bold align-middle">${sub.name} <small class="text-danger">(${formatChem(sub.code) || '-'})</small></td>
             
-            let devVal = ex && ex.device_value !== undefined ? ex.device_value : '';
-            let volVal = ex && ex.volume_value !== undefined ? ex.volume_value : (isHeavyMetal ? '0.05' : '');
-
-            let tr = `
-            <tr class="sub-result-row" data-id="${sub.id}" data-name="${sub.name}" data-code="${sub.code || ''}">
-                <td class="fw-bold">${sub.name} <small class="text-danger">(${formatChem(sub.code) || '-'})</small></td>
-                ${isHeavyMetal ? `
+            ${isHeavyMetal ? `
                 <td><input type="number" step="any" class="form-control form-control-sm sub-device-val text-center border-warning" value="${devVal}" placeholder="Cihaz"></td>
                 <td><input type="number" step="any" class="form-control form-control-sm sub-volume-val text-center border-warning" value="${volVal}" placeholder="Hacim"></td>
-                ` : ''}
+            ` : ''}
+            
+            ${isEmisyonVoc ? `
                 <td>
+                    <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="1" value="${cf1Val}" placeholder="Cihaz (cF)">
+                    <input type="text" class="form-control form-control-sm text-center border-success emisyon-m-val emisyon-m1-val bg-light fw-bold text-success" data-meas="1" value="${m1Val}" placeholder="Sonuç (mg)" readonly tabindex="-1" style="font-size: 0.8rem;">
+                </td>
+                <td>
+                    <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="2" value="${cf2Val}" placeholder="Cihaz (cF)">
+                    <input type="text" class="form-control form-control-sm text-center border-success emisyon-m-val emisyon-m2-val bg-light fw-bold text-success" data-meas="2" value="${m2Val}" placeholder="Sonuç (mg)" readonly tabindex="-1" style="font-size: 0.8rem;">
+                </td>
+                <td>
+                    <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="3" value="${cf3Val}" placeholder="Cihaz (cF)">
+                    <input type="text" class="form-control form-control-sm text-center border-success emisyon-m-val emisyon-m3-val bg-light fw-bold text-success" data-meas="3" value="${m3Val}" placeholder="Sonuç (mg)" readonly tabindex="-1" style="font-size: 0.8rem;">
+                </td>
+            ` : `
+                <td class="align-middle">
                     <div class="input-group input-group-sm">
                         <input type="text" class="form-control sub-val ${isHeavyMetal ? 'bg-light fw-bold text-primary' : ''}" value="${val}" placeholder="Sonuç" ${isHeavyMetal ? 'readonly tabindex="-1"' : ''}>
                         <span class="input-group-text bg-light text-muted">${sub.unit || ''}</span>
                     </div>
                 </td>
-                <td><input type="text" class="form-control form-control-sm sub-uncert text-center" value="${uncert}" placeholder="Örn: 0.2"></td>
-                <td><input type="text" class="form-control form-control-sm sub-note" value="${note}" placeholder="Not..."></td>
-            </tr>`;
-            tbody.append(tr);
-        });
-
-        new bootstrap.Modal(document.getElementById('subResultModal')).show();
+            `}
+            
+            <td class="align-middle"><input type="text" class="form-control form-control-sm sub-uncert text-center" value="${uncert}" placeholder="Örn: 0.2"></td>
+            <td class="align-middle"><input type="text" class="form-control form-control-sm sub-note" value="${note}" placeholder="Not..."></td>
+        </tr>`;
+        tbody.append(tr);
     });
 
-    $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
-        let row = $(this).closest('tr');
-        let dev = parseFloat(row.find('.sub-device-val').val());
-        let vol = parseFloat(row.find('.sub-volume-val').val());
-
-        if (!isNaN(dev) && !isNaN(vol)) {
-            let result = dev * vol;
-            row.find('.sub-val').val(result.toFixed(4).replace(/\.?0+$/, '')); 
-        } else {
-            row.find('.sub-val').val('');
-        }
+    new bootstrap.Modal(document.getElementById('subResultModal')).show();
     });
 
-    $(document).on('input', '.single-dev-val, .single-vol-val', function() {
-        let td = $(this).closest('td');
-        let dev = parseFloat(td.find('.single-dev-val').val());
-        let vol = parseFloat(td.find('.single-vol-val').val());
-
-        if (!isNaN(dev) && !isNaN(vol)) {
-            let result = dev * vol;
-            let resInput = td.find('.single-calc-res');
-            resInput.val(result.toFixed(4).replace(/\.?0+$/, ''));
-            resInput.trigger('change'); 
-        } else {
-            td.find('.single-calc-res').val('').trigger('change');
+    // ==========================================
+    // YENİ: EMİSYON VOC CİHAZ (cF) -> MG HESAPLAMASI
+    // Formül: mN (mg) = [cF (Cihaz) * vF (Hacim)] / 1000
+    // ==========================================
+    $(document).on('input', '.emisyon-cf-val, .global-vf', function() {
+        let measIndex = $(this).data('meas') || $(this).data('target');
+        
+        // Eğer Hacim (vF) değiştiyse o sütundaki tüm maddelerin mg'larını güncelle
+        if($(this).hasClass('global-vf')) {
+            let vf = parseFloat($(this).val()) || 1.0;
+            $('.emisyon-cf-val[data-meas="'+measIndex+'"]').each(function() {
+                let cf = parseFloat($(this).val());
+                let $mInput = $(this).closest('td').find('.emisyon-m-val');
+                if (!isNaN(cf)) {
+                    let mg = (cf * vf) / 1000;
+                    $mInput.val(mg.toFixed(10).replace(/\.?0+$/, '')); // Virgülden sonra gereksiz sıfırları atar
+                } else {
+                    $mInput.val('');
+                }
+            });
+        } 
+        // Sadece o satırdaki cihaz değeri değiştiyse
+        else {
+            let cf = parseFloat($(this).val());
+            let vf = parseFloat($('#vf_' + measIndex).val()) || 1.0;
+            let $mInput = $(this).closest('td').find('.emisyon-m-val');
+            
+            if (!isNaN(cf)) {
+                let mg = (cf * vf) / 1000;
+                $mInput.val(mg.toFixed(10).replace(/\.?0+$/, ''));
+            } else {
+                $mInput.val('');
+            }
         }
     });
 
@@ -921,15 +992,49 @@ $(document).ready(function() {
         $('.sub-result-row').each(function() {
             let devVal = $(this).find('.sub-device-val').length ? $(this).find('.sub-device-val').val() : null;
             let volVal = $(this).find('.sub-volume-val').length ? $(this).find('.sub-volume-val').val() : null;
+            
+            // Emisyon Cihaz ve Hesaplanmış MG Değerleri
+            let cf1Val = $(this).find('.emisyon-cf-val[data-meas="1"]').length ? $(this).find('.emisyon-cf-val[data-meas="1"]').val() : null;
+            let cf2Val = $(this).find('.emisyon-cf-val[data-meas="2"]').length ? $(this).find('.emisyon-cf-val[data-meas="2"]').val() : null;
+            let cf3Val = $(this).find('.emisyon-cf-val[data-meas="3"]').length ? $(this).find('.emisyon-cf-val[data-meas="3"]').val() : null;
+
+            let m1Val = $(this).find('.emisyon-m1-val').length ? $(this).find('.emisyon-m1-val').val() : null;
+            let m2Val = $(this).find('.emisyon-m2-val').length ? $(this).find('.emisyon-m2-val').val() : null;
+            let m3Val = $(this).find('.emisyon-m3-val').length ? $(this).find('.emisyon-m3-val').val() : null;
+
+            // Sonuç Hücresi
+            let finalValue = $(this).find('.sub-val').length ? $(this).find('.sub-val').val() : null;
+
+            // Cihaz verisi varsa ortalamasını alıp arayüzde dolu görünsün diye finalValue'ya yazıyoruz
+            if (m1Val !== null && m2Val !== null && m3Val !== null) {
+                let v1 = parseFloat(m1Val) || 0;
+                let v2 = parseFloat(m2Val) || 0;
+                let v3 = parseFloat(m3Val) || 0;
+                
+                if(m1Val !== '' || m2Val !== '' || m3Val !== '') {
+                    finalValue = ((v1 + v2 + v3) / 3).toFixed(10).replace(/\.?0+$/, ''); 
+                } else {
+                    finalValue = '';
+                }
+            }
 
             results.push({
-                id: $(this).data('id'), 
-                name: $(this).data('name'), 
+                id: $(this).data('id'),
+                name: $(this).data('name'),
                 code: $(this).data('code'),
-                value: $(this).find('.sub-val').val(), 
-                device_value: devVal, 
+                value: finalValue,
+                device_value: devVal,
                 volume_value: volVal,
-                uncertainty: $(this).find('.sub-uncert').val(), 
+                cf1: cf1Val,
+                cf2: cf2Val,
+                cf3: cf3Val,
+                m1: m1Val,
+                m2: m2Val,
+                m3: m3Val,
+                vf1: $('#vf_1').length ? $('#vf_1').val() : '1.0',
+                vf2: $('#vf_2').length ? $('#vf_2').val() : '1.0',
+                vf3: $('#vf_3').length ? $('#vf_3').val() : '1.0',
+                uncertainty: $(this).find('.sub-uncert').val(),
                 note: $(this).find('.sub-note').val()
             });
         });
@@ -938,10 +1043,9 @@ $(document).ready(function() {
         $(`#val_${sampleId}_${paramId}`).val(jsonStr);
         $(`#summary_${sampleId}_${paramId}`).html(formatSubResultSummary(jsonStr));
 
-        // En az bir tane geçerli değer girilmişse dolu kabul et
         let isFilled = results.some(x => x.value !== null && x.value !== '');
         let btn = $(`.btn-open-subs[data-sample="${sampleId}"][data-param="${paramId}"]`);
-        
+
         if (isFilled) {
             btn.removeClass('btn-info text-dark').addClass('btn-success text-white');
             btn.find('i').removeClass('fa-list-ol').addClass('fa-edit');
@@ -952,12 +1056,9 @@ $(document).ready(function() {
             btn.find('.btn-text').text('Alt Değerleri Gir');
         }
 
-        // KRİTİK EKLENTİ: İlgili satırın data-filled özelliğini güncelle ki global sayaç hızlıca görsün
-        btn.closest('tr').attr('data-filled', isFilled ? '1' : '0');
-
-        updateDashboardCounts(); 
-        runManualFilter(); 
         bootstrap.Modal.getInstance(document.getElementById('subResultModal')).hide();
+        updateRowStatus(btn.closest('tr'));
+        updateDashboardCounts();
     });
 
     // ==========================================
