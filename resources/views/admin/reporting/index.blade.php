@@ -78,28 +78,67 @@
                     <tbody>
                         @foreach($offers as $offer)
                             @php
-                                $totalSamples = $offer->samples->count();
-                                $completed = $offer->samples->where('status', 'Tamamlandı')->count();
+                                $totalSamples = 0;
+                                $completed = 0;
+                                $mergedCount = 0;
+
+                                foreach($offer->samples as $s) {
+                                    if ($s->global_status === 'İptal Edildi' || $s->status === 'İptal') continue;
+
+                                    $isMerged = false;
+                                    foreach($s->workOrders as $wo) {
+                                        if ($wo->result && $wo->result->result_value === '[BİRLEŞTİRİLDİ]') {
+                                            $isMerged = true;
+                                            break;
+                                        }
+                                    }
+
+                                    if ($isMerged) {
+                                        $mergedCount++;
+                                        continue;
+                                    }
+
+                                    $totalSamples++;
+                                    if ($s->status === 'Tamamlandı') {
+                                        $completed++;
+                                    }
+                                }
+
                                 $progress = $totalSamples > 0 ? round(($completed / $totalSamples) * 100) : 0;
                                 
                                 $pColor = 'danger';
                                 if($progress > 0 && $progress < 100) $pColor = 'warning';
                                 if($progress == 100) $pColor = 'success';
 
-                                $analizBitenCount = $offer->samples->filter(function($s) {
-                                    return in_array($s->status, ['Raporlama Bekliyor', 'Onay Bekliyor', 'Tamamlandı']) || $s->global_status == 'Analiz Tamamlandı';
-                                })->count();
+                                $analizBitenCount = 0;
+                                foreach($offer->samples as $s) {
+                                    // Birleştirilmişleri analiz biten olarak saymalı mıyız? Evet, çünkü işleri bitti.
+                                    if (in_array($s->status, ['Raporlama Bekliyor', 'Onay Bekliyor', 'Tamamlandı']) || $s->global_status == 'Analiz Tamamlandı') {
+                                        $analizBitenCount++;
+                                    }
+                                }
+                                // Real total samples for analysis badge
+                                $realTotalForAnalysis = $offer->samples->count();
 
                                 $analysisBadge = '';
-                                if($totalSamples == 0) $analysisBadge = '<span class="badge bg-secondary">-</span>';
-                                elseif ($analizBitenCount == $totalSamples) $analysisBadge = '<span class="badge bg-success shadow-sm"><i class="fas fa-check-double me-1"></i>Analiz Bitti</span>';
-                                elseif ($analizBitenCount > 0) $analysisBadge = '<span class="badge bg-warning text-dark shadow-sm"><i class="fas fa-spinner fa-spin me-1"></i>Kısmi (' . $analizBitenCount . '/' . $totalSamples . ')</span>';
+                                if($realTotalForAnalysis == 0) $analysisBadge = '<span class="badge bg-secondary">-</span>';
+                                elseif ($analizBitenCount == $realTotalForAnalysis) $analysisBadge = '<span class="badge bg-success shadow-sm"><i class="fas fa-check-double me-1"></i>Analiz Bitti</span>';
+                                elseif ($analizBitenCount > 0) $analysisBadge = '<span class="badge bg-warning text-dark shadow-sm"><i class="fas fa-spinner fa-spin me-1"></i>Kısmi (' . $analizBitenCount . '/' . $realTotalForAnalysis . ')</span>';
                                 else $analysisBadge = '<span class="badge bg-info text-dark shadow-sm"><i class="fas fa-flask me-1"></i>Devam Ediyor</span>';
                             @endphp
                             <tr>
                                 <td class="fw-bold text-primary fs-6 ps-3">{{ $offer->offer_no }}</td>
                                 <td class="fw-bold">{{ $offer->customer->name ?? $offer->customer->company_name ?? '-' }}</td>
-                                <td class="text-center"><span class="badge bg-dark fs-6">{{ $totalSamples }} Numune</span></td>
+                                <td class="text-center">
+                                    <span class="badge bg-dark fs-6">{{ $totalSamples }} Numune</span>
+                                    @if($mergedCount > 0)
+                                        <div class="mt-1" title="Bu numuneler ana barkodlara bağlanmıştır, ayrıca raporlanmaz.">
+                                            <span class="badge bg-secondary bg-opacity-75" style="font-size:0.65rem;">
+                                                <i class="fas fa-link me-1"></i>{{ $mergedCount }} Alt Numune
+                                            </span>
+                                        </div>
+                                    @endif
+                                </td>
                                 <td class="text-center">{!! $analysisBadge !!}</td>
                                 <td>
                                     <div class="d-flex justify-content-between small fw-bold text-muted mb-1">
@@ -150,53 +189,73 @@
                 </div>
 
                 <div class="modal-body p-4">
-                    
-                    {{-- 1. KISIM: ZENGİNLEŞTİRİLMİŞ SONUÇ TABLOSU --}}
+                    {{-- ÜST KARTLAR (Müşteri & Analist Özetleri) --}}
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <div class="card shadow-sm border-0 h-100">
+                                <div class="card-header bg-white py-2"><h6 class="m-0 fw-bold text-primary">Müşteri Bilgileri</h6></div>
+                                <div class="card-body">
+                                    <h6 class="fw-bold">{{ $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmiyor' }}</h6>
+                                    <p class="text-muted small mb-1"><i class="fas fa-envelope me-1"></i>{{ $offer->customer->email ?? '-' }}</p>
+                                    <p class="text-muted small mb-0"><i class="fas fa-phone me-1"></i>{{ $offer->customer->phone ?? '-' }}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card shadow-sm border-0 h-100">
+                                <div class="card-header bg-white py-2"><h6 class="m-0 fw-bold text-success">Durum Özeti</h6></div>
+                                <div class="card-body d-flex justify-content-around text-center">
+                                    <div>
+                                        <div class="fs-4 fw-bold text-dark">{{ $offer->samples->count() }}</div>
+                                        <div class="small text-muted">Toplam Numune</div>
+                                    </div>
+                                    <div>
+                                        <div class="fs-4 fw-bold text-success">{{ $offer->samples->where('status', 'Tamamlandı')->count() }}</div>
+                                        <div class="small text-muted">Biten Rapor</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- 1. KISIM: DETAYLI ZENGİN TABLO --}}
                     <div class="card shadow-sm border-0 mb-4">
-                        <div class="card-header bg-white py-3">
-                            <h6 class="m-0 fw-bold text-dark"><i class="fas fa-microscope text-primary me-2"></i> Numune Analiz Bilgileri ve Sonuçları</h6>
+                        <div class="card-header bg-dark text-white py-2">
+                            <h6 class="m-0 fw-bold"><i class="fas fa-flask me-1"></i> Parametre ve Analiz Sonuç Dökümü</h6>
                         </div>
                         <div class="card-body p-0">
                             <div class="table-responsive">
-                                <table class="table res-table mb-0 align-middle">
+                                <table class="table res-table mb-0">
                                     <thead>
                                         <tr>
-                                            <th width="140" class="text-center">Numune & Barkod</th>
-                                            <th width="220">Parametre & Kapsam</th>
-                                            <th width="180">Analiz Künyesi</th>
-                                            <th width="110" class="text-center">Limitler</th>
-                                            <th width="300">Sonuç Değerleri</th>
-                                            <th>Analist Notu / Gözlem</th>
-                                            <th width="100" class="text-center">Durum</th>
+                                            <th width="200" class="text-center">Barkod & Durum</th>
+                                            <th width="250">Parametre & Kapsam</th>
+                                            <th width="200">Metot & Analist</th>
+                                            <th width="150" class="text-center">Min/Max</th>
+                                            <th width="300">Ölçüm Sonucu & Belirsizlik</th>
+                                            <th>Açıklama / Not</th>
+                                            <th width="120" class="text-center">Uygunluk</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         @foreach($offer->samples as $sample)
-                                            @php $woCount = $sample->workOrders->count(); @endphp
-                                            
-                                            @if($woCount == 0)
-                                                <tr>
-                                                    <td class="fw-bold text-center barcode-cell">
-                                                        <div class="font-monospace text-primary mb-1">{{ $sample->barcode }}</div>
-                                                        <div class="small text-muted">{{ $sample->description ?? $sample->analysis_summary ?? 'Belirtilmemiş' }}</div>
-                                                    </td>
-                                                    <td colspan="6" class="text-muted fst-italic text-center py-4">Bu numune için analiz verisi bulunamadı.</td>
-                                                </tr>
-                                            @else
+                                            @php 
+                                                $woCount = $sample->workOrders->count(); 
+                                                if($woCount == 0) continue;
+                                            @endphp
+
+                                            @if($sample->workOrders->isNotEmpty())
                                                 @foreach($sample->workOrders as $index => $wo)
                                                     @php
-                                                        $res = $wo->result;
+                                                        $res = $wo->result; 
                                                         $param = $wo->parameter;
-                                                        $scopeName = $param->scopeType->name ?? 'Tanımsız Kapsam';
+                                                        $scopeName = $param->scopeType->name ?? 'Tanımsız';
                                                         
-                                                        // JSON Kontrolü (Ağır Metal vb.)
                                                         $valStr = $res->result_value ?? '';
-                                                        $isJson = false; $decoded = [];
-                                                        if(is_string($valStr) && is_array(json_decode($valStr, true)) && (json_last_error() == JSON_ERROR_NONE)) {
-                                                            $isJson = true; $decoded = json_decode($valStr, true);
-                                                        }
-
-                                                        $cClass = 'bg-secondary';
+                                                        $isJson = is_string($valStr) && is_array(json_decode($valStr, true)) && (json_last_error() == JSON_ERROR_NONE);
+                                                        if($isJson) { $decoded = json_decode($valStr, true); }
+                                                        
+                                                        $cClass = 'badge bg-secondary';
                                                         if(isset($res->conformance)) {
                                                             if($res->conformance == 'Uygun') $cClass = 'bg-success';
                                                             if($res->conformance == 'Uygun Değil') $cClass = 'bg-danger';
@@ -304,50 +363,68 @@
                         }
 
                         $datasets = [];
-                        $colors = ['#0d6efd', '#198754', '#dc3545', '#ffc107', '#6f42c1', '#fd7e14', '#20c997', '#0dcaf0'];
-                        foreach($subParams as $index => $pName) {
-                            $data = [];
+                        $colors = ['#4e73df', '#1cc88a', '#36b9cc', '#f6c23e', '#e74a3b', '#858796', '#5a5c69'];
+                        $colorIndex = 0;
+
+                        foreach($subParams as $paramName) {
+                            $dataArray = [];
                             foreach($chartLabels as $barcode) {
-                                $data[] = $sampleDataMap[$barcode][$pName] ?? 0; 
+                                $dataArray[] = $sampleDataMap[$barcode][$paramName] ?? 0;
                             }
                             $datasets[] = [
-                                'label' => $pName,
-                                'data' => $data,
-                                'backgroundColor' => $colors[$index % count($colors)],
-                                'borderRadius' => 4
+                                'label' => $paramName,
+                                'data' => $dataArray,
+                                'backgroundColor' => $colors[$colorIndex % count($colors)],
+                                'borderWidth' => 1
                             ];
+                            $colorIndex++;
                         }
                     @endphp
 
-                    @if(count($chartLabels) > 0)
-                    <div class="card shadow-sm border-0 mb-4 rounded-3">
-                        <div class="card-body p-4">
-                            <h6 class="fw-bold text-center text-dark mb-4">
-                                <i class="fas fa-chart-column text-primary me-2"></i> Numuneler Arası Analiz Karşılaştırma Grafiği
-                            </h6>
-                            <div style="height: 350px;">
-                                <canvas class="offer-unified-chart" id="chart_offer_{{ $offer->id }}" data-labels="{{ json_encode($chartLabels) }}" data-datasets="{{ json_encode($datasets) }}"></canvas>
+                    @if(!empty($chartLabels) && !empty($datasets))
+                        <div class="card shadow-sm border-0">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                                <h6 class="m-0 fw-bold text-dark"><i class="fas fa-chart-bar text-primary me-2"></i> Numuneler Arası Analiz Karşılaştırma Grafiği</h6>
+                                <span class="badge bg-light text-muted border"><i class="fas fa-info-circle me-1"></i> Sayısal JSON verileri baz alınmıştır</span>
+                            </div>
+                            <div class="card-body">
+                                <div style="height: 350px;">
+                                    <canvas id="chartOffer_{{ $offer->id }}"></canvas>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    @endif
 
-                    {{-- 3. KISIM: ANALİZ HAM DATA DÖKÜMANLARI --}}
-                    @if($offer->raw_data_file)
-                        <div class="alert alert-info shadow-sm border-info d-flex justify-content-between align-items-center mb-0">
-                            <div>
-                                <h6 class="fw-bold mb-1 text-info-dark"><i class="fas fa-file-archive me-2"></i>Analiz Kanıt / Ham Data Dokümanı</h6>
-                                <small class="text-muted">Laboratuvar analistleri tarafından sisteme yüklenen hesaplama, cihaz çıktısı ve veri dosyaları.</small>
-                            </div>
-                            <a href="{{ asset('storage/' . $offer->raw_data_file) }}" target="_blank" class="btn btn-info text-white fw-bold shadow-sm px-4">
-                                <i class="fas fa-download me-1"></i> DOSYAYI İNDİR
-                            </a>
-                        </div>
-                    @else
-                        <div class="alert alert-secondary border-0 text-center mb-0 text-muted shadow-sm">
-                            <i class="fas fa-folder-open fa-2x mb-2 opacity-50 d-block"></i>
-                            Bu teklife ait laboratuvar tarafından yüklenmiş bir ham data / analiz belgesi bulunmamaktadır.
-                        </div>
+                        {{-- HER TEKLİF İÇİN ÖZEL CHART.JS SCRİPTİ --}}
+                        <script>
+                            document.addEventListener('DOMContentLoaded', function() {
+                                var modalEl = document.getElementById('offerModal{{ $offer->id }}');
+                                var chartRendered = false;
+
+                                modalEl.addEventListener('shown.bs.modal', function () {
+                                    if(!chartRendered) {
+                                        var ctx = document.getElementById('chartOffer_{{ $offer->id }}').getContext('2d');
+                                        new Chart(ctx, {
+                                            type: 'bar',
+                                            data: {
+                                                labels: {!! json_encode($chartLabels) !!},
+                                                datasets: {!! json_encode($datasets) !!}
+                                            },
+                                            options: {
+                                                responsive: true,
+                                                maintainAspectRatio: false,
+                                                plugins: {
+                                                    legend: { position: 'bottom' }
+                                                },
+                                                scales: {
+                                                    y: { beginAtZero: true, title: { display: true, text: 'Değer' } }
+                                                }
+                                            }
+                                        });
+                                        chartRendered = true;
+                                    }
+                                });
+                            });
+                        </script>
                     @endif
 
                 </div>
@@ -364,45 +441,21 @@
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
+    
     <script>
         $(document).ready(function() {
-            toastr.options = { "closeButton": true, "progressBar": true };
+            toastr.options = { "closeButton": true, "progressBar": true, "timeOut": "5000" };
 
-            $('#reportTable').DataTable({
-                dom: '<"d-flex justify-content-between align-items-center m-3"f>rt<"d-flex justify-content-between align-items-center m-3"ip>',
-                pageLength: 25,
-                language: { url: '//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json' }
+            $('#reportTable').DataTable({ 
+                "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" }, 
+                "order": [],
+                "pageLength": 25,
+                "dom": '<"d-flex justify-content-between align-items-center mb-3"<"dt-search-large"f><"text-muted small"i>>rt<"d-flex justify-content-end mt-3"p><"clear">',
             });
+            $('.dt-search-large input').attr('placeholder', 'Teklif, Müşteri Ara...').addClass('shadow-sm');
 
-            // MODAL AÇILINCA GRAFİKLERİ ÇİZ
-            $('.offer-detail-modal').on('shown.bs.modal', function () {
-                $(this).find('.offer-unified-chart').each(function() {
-                    let canvasId = $(this).attr('id');
-                    let canvas = document.getElementById(canvasId);
-                    
-                    if(Chart.getChart(canvasId)) return;
-
-                    let labels = JSON.parse($(this).attr('data-labels'));
-                    let datasets = JSON.parse($(this).attr('data-datasets'));
-
-                    new Chart(canvas, {
-                        type: 'bar',
-                        data: { labels: labels, datasets: datasets },
-                        options: {
-                            responsive: true, maintainAspectRatio: false,
-                            plugins: { 
-                                legend: { display: true, position: 'bottom', labels: { boxWidth: 15, padding: 20, font: { size: 12, weight: 'bold' } } },
-                                tooltip: { mode: 'index', intersect: false }
-                            },
-                            scales: { y: { beginAtZero: true, grid: { color: '#e9ecef' } }, x: { grid: { display: false } } }
-                        }
-                    });
-                });
-            });
-
-            // YENİ: ANALİZE GERİ GÖNDERME AJAX MOTORU
-            $(document).on('click', '.btn-return-analysis', function() {
+            // ANALİZE GERİ GÖNDERME İŞLEMİ
+            $('.btn-return-analysis').on('click', function() {
                 let offerId = $(this).data('id');
                 let btn = $(this);
                 
@@ -410,7 +463,6 @@
                     btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> İŞLENİYOR...');
                     
                     $.ajax({
-                        // URL dinamik hale getirildi
                         url: "{{ url('admin/reporting/return-to-analysis') }}/" + offerId,
                         type: "POST",
                         data: { _token: "{{ csrf_token() }}" },

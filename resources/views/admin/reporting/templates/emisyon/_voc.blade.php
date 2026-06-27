@@ -30,10 +30,12 @@
                         <tr>
                             <td class="text-start fw-bold text-secondary">{{ $item['name'] }}</td>
                             <td><span class="badge bg-secondary">{{ $item['class'] }}</span></td>
-                            {{-- YENİ: Yuvarlama kaldırıldı, virgülden sonra gereksiz sıfırlar silindi --}}
+                            
+                            {{-- YENİ: Yuvarlama kaldırıldı, virgülden sonra gereksiz sıfırlar silindi (Tam Hassasiyet) --}}
                             <td>{{ str_replace('.', ',', rtrim(rtrim($item['measurements']['m1'], '0'), '.')) }}</td>
                             <td>{{ str_replace('.', ',', rtrim(rtrim($item['measurements']['m2'], '0'), '.')) }}</td>
                             <td>{{ str_replace('.', ',', rtrim(rtrim($item['measurements']['m3'], '0'), '.')) }}</td>
+                            
                             <td class="text-primary fw-bold">{{ number_format($item['concentration'], 2, ',', '.') }}</td>
                             <td class="text-danger fw-bold">{{ number_format($item['mass_flow'], 4, ',', '.') }}</td>
                             <td class="text-dark fw-bold">{{ number_format($item['carbon_flow'], 4, ',', '.') }}</td>
@@ -41,6 +43,8 @@
                     @endforeach
 
                     <tr class="table-light"><td colspan="8" class="p-1"></td></tr>
+                    
+                    {{-- Sınıf Toplamları --}}
                     <tr class="table-warning fw-bold text-dark">
                         <td colspan="2" class="text-start"><i class="fas fa-calculator me-1"></i> 1. Sınıf Organik Bileşikler Toplamı</td>
                         <td colspan="3" class="text-muted small">Sınır Değer: 20 mg/Nm³ (Debi > 0.1 kg/sa ise)</td>
@@ -62,6 +66,8 @@
                         <td>{{ number_format($vocData['summary']['3. Sınıf']['mass_flow'], 4, ',', '.') }}</td>
                         <td>{{ number_format($vocData['summary']['3. Sınıf']['carbon_flow'], 4, ',', '.') }}</td>
                     </tr>
+                    
+                    {{-- Genel Toplam (TOC) --}}
                     <tr class="table-info fw-bold text-dark">
                         <td colspan="2" class="text-start"><i class="fas fa-chart-pie me-1"></i> GENEL TOPLAM (TOC)</td>
                         <td colspan="3" class="text-muted small">Karbon Cinsinden Toplam Değerler</td>

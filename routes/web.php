@@ -479,6 +479,8 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
             // YENİ EKLENEN ROTA BURADA (DOĞRU YERDE)
             Route::get('/print-lab-receipt/{offer_id}', 'printLabReceipt')->name('print-lab-receipt');
             
+            // YENİ EKLENEN MANUEL DURUM DEĞİŞTİRME ROTASI (Raporlama ve Analiz İçin)
+            Route::post('/{id}/update-status', 'updateStatus')->name('update-status');
         });
         // --- BARKOD KONTROL MASASI (ARAMA MOTORU) ---
 Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {

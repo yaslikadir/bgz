@@ -418,4 +418,24 @@ class SampleController extends Controller
 
         return view('admin.samples.print_bulk_v2', compact('chunks'));
     }
+
+    /**
+     * AJAX: Numune Statüsünü Dinamik Olarak Güncelle (Raporlama Sayfası İçin)
+     */
+    public function updateStatus(Request $request, $id)
+    {
+        $request->validate([
+            'status' => 'required|string'
+        ]);
+
+        $sample = \App\Models\Sample::findOrFail($id);
+        $sample->status = $request->status;
+        $sample->save();
+
+        return response()->json([
+            'status' => 'success', 
+            'message' => 'Numune durumu güncellendi.'
+        ]);
+    }
+    
 }
