@@ -217,6 +217,8 @@
     @include('admin.test_management.modals._sub_results')
     @include('admin.test_management.modals._sub_parameters')
     @include('admin.test_management.modals._voc_merge')
+    @include('admin.test_management.modals._toz_modal')
+    @include('admin.test_management.modals._pm10_modal')
 
 
 @endsection
