@@ -981,15 +981,15 @@ $(document).ready(function() {
                 
                 ${isEmisyonVoc ? `
                     <td class="border-start">
-                        <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="1" value="${cf1Val}" placeholder="Cihaz (cF)">
+                        <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="1" value="${cf1Val}" placeholder="Cihaz (ppm)">
                         <input type="text" class="form-control form-control-sm text-center border-success emisyon-m-val emisyon-m1-val bg-light fw-bold text-success" data-meas="1" value="${m1Val}" placeholder="Net (mg)" readonly tabindex="-1" style="font-size: 0.75rem;">
                     </td>
                     <td class="border-start">
-                        <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="2" value="${cf2Val}" placeholder="Cihaz (cF)">
+                        <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="2" value="${cf2Val}" placeholder="Cihaz (ppm)">
                         <input type="text" class="form-control form-control-sm text-center border-success emisyon-m-val emisyon-m2-val bg-light fw-bold text-success" data-meas="2" value="${m2Val}" placeholder="Net (mg)" readonly tabindex="-1" style="font-size: 0.75rem;">
                     </td>
                     <td class="border-start">
-                        <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="3" value="${cf3Val}" placeholder="Cihaz (cF)">
+                        <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="3" value="${cf3Val}" placeholder="Cihaz (ppm)">
                         <input type="text" class="form-control form-control-sm text-center border-success emisyon-m-val emisyon-m3-val bg-light fw-bold text-success" data-meas="3" value="${m3Val}" placeholder="Net (mg)" readonly tabindex="-1" style="font-size: 0.75rem;">
                     </td>
                     ${showBlankColumn ? `
@@ -1100,7 +1100,7 @@ $(document).ready(function() {
 
         if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
             let mainBarcode = window.currentVocMergeData.m1[2];
-            let message = "Bu analiz, " + mainBarcode + " numaralı ana barkod üzerinden birleştirilmiştir.";
+            let message = " ";
 
             let updateMergedRow = function(id) {
                 if(!id) return;
