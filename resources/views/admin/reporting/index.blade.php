@@ -2,7 +2,6 @@
 @section('title', 'Rapor Takip ve Onay')
 
 @push('css')
-    
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
     <link rel="stylesheet" href="https://cdn.datatables.net/buttons/2.4.1/css/buttons.bootstrap5.min.css">
@@ -42,8 +41,12 @@
         .info-item { display: flex; align-items: center; margin-bottom: 4px; font-size: 0.75rem; }
         .info-item i { width: 16px; text-align: center; margin-right: 6px; }
         
-        /* JSON ve Çok Satırlı Verilerin Ezilmesini Engeller (<loq hatası çözümü) */
         .pre-wrap-text { white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+        
+        /* DataTables Arama Kutusu Optimizasyonu */
+        .dataTables_filter { margin-bottom: 0 !important; }
+        .dataTables_filter label { display: flex; align-items: center; margin-bottom: 0; font-weight: bold; color: #475569; }
+        .dataTables_filter input { margin-left: 0.5rem; border-radius: 20px; border: 1px solid #cbd5e1; padding: 0.25rem 1rem; outline: none; box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
     </style>
 @endpush
 
@@ -61,15 +64,31 @@
         </div>
     </div>
 
+    {{-- KAPSAM RENK HARİTASI (Sunucu Taraflı Tanımlama) --}}
+    @php
+        $scopeColors = [
+            'Emisyon' => 'bg-danger text-white',
+            'İSG' => 'bg-primary text-white',
+            'İş Hijyeni' => 'bg-primary text-white',
+            'Çevre Havası' => 'bg-success text-white',
+            'Su' => 'bg-info text-dark',
+            'Atıksu' => 'bg-info text-dark',
+            'Toprak' => 'bg-warning text-dark',
+            'Gürültü' => 'bg-dark text-white',
+            'Atık' => 'bg-secondary text-white'
+        ];
+    @endphp
+
     <div class="card shadow border-0">
         <div class="card-body p-0"> 
-            <div class="table-responsive">
+            <div class="table-responsive p-3">
                 <table class="table table-hover mb-0" id="reportTable" width="100%" cellspacing="0">
                     <thead>
                         <tr>
                             <th class="ps-3">Teklif No</th>
                             <th>Müşteri Adı</th>
                             <th class="text-center">Numune Sayısı</th>
+                            <th>Kapsam Tipi</th>
                             <th class="text-center">Analiz Durumu</th>
                             <th>Raporlama İlerlemesi</th>
                             <th class="text-center pe-3" width="120">İşlem</th>
@@ -81,6 +100,7 @@
                                 $totalSamples = 0;
                                 $completed = 0;
                                 $mergedCount = 0;
+                                $scopeTypes = [];
 
                                 foreach($offer->samples as $s) {
                                     if ($s->global_status === 'İptal Edildi' || $s->status === 'İptal') continue;
@@ -89,7 +109,9 @@
                                     foreach($s->workOrders as $wo) {
                                         if ($wo->result && $wo->result->result_value === '[BİRLEŞTİRİLDİ]') {
                                             $isMerged = true;
-                                            break;
+                                        }
+                                        if (isset($wo->parameter->scopeType->name)) {
+                                            $scopeTypes[] = trim($wo->parameter->scopeType->name);
                                         }
                                     }
 
@@ -103,6 +125,8 @@
                                         $completed++;
                                     }
                                 }
+                                
+                                $uniqueScopes = array_unique($scopeTypes);
 
                                 $progress = $totalSamples > 0 ? round(($completed / $totalSamples) * 100) : 0;
                                 
@@ -112,12 +136,10 @@
 
                                 $analizBitenCount = 0;
                                 foreach($offer->samples as $s) {
-                                    // Birleştirilmişleri analiz biten olarak saymalı mıyız? Evet, çünkü işleri bitti.
                                     if (in_array($s->status, ['Raporlama Bekliyor', 'Onay Bekliyor', 'Tamamlandı']) || $s->global_status == 'Analiz Tamamlandı') {
                                         $analizBitenCount++;
                                     }
                                 }
-                                // Real total samples for analysis badge
                                 $realTotalForAnalysis = $offer->samples->count();
 
                                 $analysisBadge = '';
@@ -139,6 +161,29 @@
                                         </div>
                                     @endif
                                 </td>
+                                
+                                {{-- KAPSAM TİPİ YAZDIRMA (RENK HARİTASI İLE) --}}
+                                <td>
+                                    @if(empty($uniqueScopes))
+                                        <span class="text-muted fst-italic small">Belirtilmemiş</span>
+                                    @else
+                                        @foreach($uniqueScopes as $scope)
+                                            @php
+                                                $assignedClass = 'bg-secondary text-white'; // Varsayılan renk
+                                                foreach($scopeColors as $key => $colorClass) {
+                                                    if (stripos($scope, $key) !== false) {
+                                                        $assignedClass = $colorClass;
+                                                        break;
+                                                    }
+                                                }
+                                            @endphp
+                                            <span class="badge {{ $assignedClass }} shadow-sm mb-1 d-inline-block">
+                                                <i class="fas fa-layer-group me-1"></i>{{ $scope }}
+                                            </span><br>
+                                        @endforeach
+                                    @endif
+                                </td>
+
                                 <td class="text-center">{!! $analysisBadge !!}</td>
                                 <td>
                                     <div class="d-flex justify-content-between small fw-bold text-muted mb-1">
@@ -174,12 +219,10 @@
                     <h5 class="modal-title fw-bold m-0"><i class="fas fa-chart-line me-2"></i> Raporlama ve Analiz Detayları - <span class="text-warning">{{ $offer->offer_no }}</span></h5>
                     
                     <div class="d-flex gap-2 align-items-center">
-                        {{-- YENİ: ANALİZE GERİ GÖNDER BUTONU --}}
                         <button type="button" class="btn btn-danger fw-bold shadow-sm btn-return-analysis" data-id="{{ $offer->id }}">
                             <i class="fas fa-undo-alt me-1"></i> Analize Geri Gönder
                         </button>
 
-                        {{-- TEKİL RAPOR İŞLEMLERİ BUTONU --}}
                         <a href="{{ route('admin.reporting.show', $offer->id) }}" class="btn btn-warning text-dark fw-bold shadow-sm">
                             <i class="fas fa-pen me-1"></i> Rapor İşlemleri ve Detay
                         </a>
@@ -297,7 +340,6 @@
                                                                             @if(!empty($sub['value']))
                                                                                 <tr>
                                                                                     <td class="p-0 text-muted" width="75%"><small>{{ $sub['name'] ?? $sub['code'] }}:</small></td>
-                                                                                    {{-- PRE-WRAP DÜZELTMESİ EKLENDİ --}}
                                                                                     <td class="p-0 fw-bold text-primary text-end pre-wrap-text"><small>{{ $sub['value'] }} {{ $sub['unit'] ?? '' }}</small></td>
                                                                                 </tr>
                                                                             @endif
@@ -305,7 +347,6 @@
                                                                     </table>
                                                                 </div>
                                                             @else
-                                                                {{-- PRE-WRAP DÜZELTMESİ EKLENDİ (<loq hatasını çözer) --}}
                                                                 <div class="fw-bold text-primary fs-6 pre-wrap-text">{{ $valStr }} <small class="text-muted fw-bold">{{ $res->result_unit ?? '' }}</small></div>
                                                             @endif
                                                             
@@ -394,7 +435,6 @@
                             </div>
                         </div>
 
-                        {{-- HER TEKLİF İÇİN ÖZEL CHART.JS SCRİPTİ --}}
                         <script>
                             document.addEventListener('DOMContentLoaded', function() {
                                 var modalEl = document.getElementById('offerModal{{ $offer->id }}');
@@ -447,14 +487,45 @@
             toastr.options = { "closeButton": true, "progressBar": true, "timeOut": "5000" };
 
             $('#reportTable').DataTable({ 
-                "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" }, 
+                "language": { 
+                    "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json",
+                    "search": "" // Arama kelimesini gizledik ki yanına dropdown ekleyince sırıtmasın
+                }, 
                 "order": [],
                 "pageLength": 25,
-                "dom": '<"d-flex justify-content-between align-items-center mb-3"<"dt-search-large"f><"text-muted small"i>>rt<"d-flex justify-content-end mt-3"p><"clear">',
+                // YENİ: Arama kutusu ve Kapsam Filtresi için tertemiz bir flex satırı oluşturduk
+                "dom": '<"row align-items-center mb-3"<"col-md-7 d-flex align-items-center gap-2"f<"custom-filter-area">><"col-md-5 text-end text-muted small"i>>rt<"d-flex justify-content-end mt-3"p><"clear">',
+                
+                initComplete: function () {
+                    this.api().columns(3).every(function () { 
+                        var column = this;
+                        
+                        // Dropdown'u yeni açtığımız 'custom-filter-area' div'inin içine koyuyoruz
+                        var select = $('<select class="form-select form-select-sm shadow-sm border-info" style="width: 200px; border-radius: 20px;"><option value="">Tüm Kapsamlar (Filtrele)</option></select>')
+                            .appendTo('.custom-filter-area')
+                            .on('change', function () {
+                                var val = $.fn.dataTable.util.escapeRegex($(this).val());
+                                column.search(val ? val : '', true, false).draw();
+                            });
+                        
+                        var uniqueVals = [];
+                        column.nodes().to$().each(function() {
+                            $(this).find('.badge').each(function() {
+                                var text = $(this).text().trim();
+                                if(text && uniqueVals.indexOf(text) === -1) uniqueVals.push(text);
+                            });
+                        });
+                        
+                        uniqueVals.sort().forEach(function (d) {
+                            select.append('<option value="' + d + '">' + d + '</option>');
+                        });
+                    });
+                }
             });
-            $('.dt-search-large input').attr('placeholder', 'Teklif, Müşteri Ara...').addClass('shadow-sm');
+            
+            // Arama kutusuna hafif bir estetik dokunuş
+            $('.dataTables_filter input').attr('placeholder', 'Teklif, Müşteri Ara...').addClass('form-control form-control-sm shadow-sm').css('border-radius', '20px');
 
-            // ANALİZE GERİ GÖNDERME İŞLEMİ
             $('.btn-return-analysis').on('click', function() {
                 let offerId = $(this).data('id');
                 let btn = $(this);
