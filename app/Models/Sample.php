@@ -14,7 +14,7 @@ class Sample extends Model
         'accepted_at', 'completed_at', 'expiration_date', 'accepted_by', 'storage_location_id',
         'arrival_type', 'sampler_id', 'description', 'analysis_summary', 
         'sampling_location', 'sampling_time', 'sampling_method', 'sampling_notes',
-        'global_status', 'acceptor_id',
+        'global_status', 'acceptor_id','selected_sub_parameters',
         
         // YENİ EKLENEN SAHA VE GELİŞMİŞ DETAY ALANLARI
         'packaging_type', 'coordinate_x', 'coordinate_y', 
@@ -32,7 +32,8 @@ class Sample extends Model
         'created_at' => 'datetime', 'updated_at' => 'datetime',
         'accepted_at' => 'datetime', 'completed_at' => 'datetime',
         'expiration_date' => 'date', 'sampling_time' => 'datetime',
-        'lab_accepted_at' => 'datetime', // YENİ
+        'lab_accepted_at' => 'datetime', 
+        'selected_sub_parameters' => 'array',// YENİ
     ];
 
     public function offer() { return $this->belongsTo(Offer::class); }

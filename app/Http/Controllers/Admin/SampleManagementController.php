@@ -35,12 +35,12 @@ class SampleManagementController extends Controller
     {
         $samples = Sample::orderBy('created_at', 'desc')->paginate(10);
         
-        // Son kabul edilen numuneler (Geçmiş Kabuller sekmesi için)
-        $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
-                    ->where('status', 'Kabul Edildi')
-                    ->orderBy('accepted_at', 'desc')
-                    ->take(200) 
-                    ->get();
+        // Son 3 ayda kabul edilen numuneler (Geçmiş Kabuller sekmesi için varsayılan liste)
+$recentSamples = Sample::with(['offer.customer', 'storageLocation'])
+            ->where('status', 'Kabul Edildi')
+            ->where('accepted_at', '>=', now()->subMonths(3)) // <--- 3 AYLIK ZAMAN FİLTRESİ
+            ->orderBy('accepted_at', 'desc')
+            ->get();
         
         // Aktif depo lokasyonları
         $locations = StorageLocation::where('is_active', 1)->get();
@@ -79,8 +79,11 @@ class SampleManagementController extends Controller
         // Personel listesi
         $personnels = User::all(); 
 
-        // allPendingOffers'i de compact içine ekledik
-        return view('admin.sample_management.index', compact('samples', 'recentSamples', 'locations', 'activeOffers', 'allPendingOffers', 'personnels'));
+        // YENİ EKLENEN: Alt Parametre Modalı için tüm Ana Parametreleri (ScopeParameters) gönderiyoruz
+        $allScopeParameters = \App\Models\ScopeParameter::orderBy('name', 'asc')->get();
+
+        // allScopeParameters'i compact içine ekledik
+        return view('admin.sample_management.index', compact('samples', 'recentSamples', 'locations', 'activeOffers', 'allPendingOffers', 'personnels', 'allScopeParameters'));
     }
 
     /**
@@ -409,7 +412,7 @@ class SampleManagementController extends Controller
             $samples = \App\Models\Sample::with([
                 'offer',                      
                 'offer.items',                
-                'offer.items.parameter'       
+                'offer.items.parameter.subParameters' // YENİ: Alt parametreleri de getiriyoruz       
             ])
             ->where('samples.offer_id', $offerId)
             ->where(function($query) {
@@ -469,6 +472,7 @@ class SampleManagementController extends Controller
                     'sampler_id' => !empty($sampleData['sampler_id']) ? $sampleData['sampler_id'] : null,
                     'description' => $sampleData['content_note'] ?? null, 
                     'packaging_type' => $sampleData['packaging_type'] ?? null, // TABLODAN (DROPDOWN) GELECEK
+                    'selected_sub_parameters' => $sampleData['selected_sub_parameters'] ?? null,
                     
                     // GELİŞMİŞ SEÇENEKLER (Ambalaj Tipi buradan çıkarıldı)
                     'sampling_location' => $adv['sampling_location'] ?? null,

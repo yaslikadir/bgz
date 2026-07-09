@@ -404,7 +404,16 @@ $(document).ready(function() {
                 let btnIcon = isMerged ? 'fa-link' : (isJsonFilled ? 'fa-edit' : 'fa-list-ol');
                 let btnText = isMerged ? 'Kilitli' : (isJsonFilled ? 'Düzenle' : 'Alt Değerler');
                 let disabledAttr = isMerged ? 'disabled' : '';
-                let badgeHtml = isMerged ? '' : `(${param.sub_parameters.length})`;
+                
+                // --- YENİ: BUTON ÜZERİNDEKİ RAKAMI DÜZELTME ---
+                let badgeCount = param.sub_parameters.length;
+                let selectedSubs = sample.selected_sub_parameters ? sample.selected_sub_parameters : [];
+                if (selectedSubs && selectedSubs.length > 0) {
+                    let filteredCount = param.sub_parameters.filter(sub => selectedSubs.map(String).includes(String(sub.id))).length;
+                    if(filteredCount > 0) badgeCount = filteredCount;
+                }
+                let badgeHtml = isMerged ? '' : `(${badgeCount})`;
+                // ----------------------------------------------
 
                 valueCell = `
                     <td>
@@ -865,6 +874,11 @@ $(document).ready(function() {
         }
         if(!paramObj || !paramObj.sub_parameters) return;
 
+        // --- YENİ EKLENEN FİLTRE MANTIĞI ---
+        let currentSample = globalResData.samples.find(s => s.id == sampleId);
+        let selectedSubs = currentSample && currentSample.selected_sub_parameters ? currentSample.selected_sub_parameters : [];
+        // -----------------------------------
+
         $('#currentSubResultSampleId').val(sampleId);
         $('#currentSubResultParamId').val(paramId);
         
@@ -952,7 +966,20 @@ $(document).ready(function() {
         let tbody = $('#subResultTbody');
         tbody.empty();
 
+        let addedCount = 0; // Ekrana çizilen satır sayacı
+
         paramObj.sub_parameters.forEach(sub => {
+            
+            // --- YENİ EKLENEN FİLTRE UYGULAMASI ---
+            if (selectedSubs && selectedSubs.length > 0) {
+                // Eğer bu alt parametrenin ID'si, Numune Kabulde seçilenler içinde yoksa es geç!
+                if (!selectedSubs.map(String).includes(String(sub.id))) {
+                    return; 
+                }
+            }
+            addedCount++;
+            // --------------------------------------
+
             let ex = currentVals.find(x => x.id == sub.id);
             let val = ex ? (ex.value || '') : '';
             let uncert = ex ? (ex.uncertainty || '') : '';
@@ -1012,6 +1039,10 @@ $(document).ready(function() {
             </tr>`;
             tbody.append(tr);
         });
+
+        if(addedCount === 0) {
+            tbody.append('<tr><td colspan="5" class="text-center py-4 text-warning fw-bold"><i class="fas fa-exclamation-triangle me-1"></i> Bu numune için Numune Kabul aşamasında hiçbir alt parametre seçilmemiş!</td></tr>');
+        }
 
         new bootstrap.Modal(document.getElementById('subResultModal')).show();
         setTimeout(() => $('.global-vf').first().trigger('input'), 200); 
@@ -1247,7 +1278,19 @@ $(document).ready(function() {
                 if (!item.isFilled) {
                     if (item.hasSubParams) {
                         let results = [];
+                        
+                        // --- YENİ EKLENEN FİLTRE MANTIĞI ---
+                        let currentSample = item.sample;
+                        let selectedSubs = currentSample && currentSample.selected_sub_parameters ? currentSample.selected_sub_parameters : [];
+                        // -----------------------------------
+
                         item.parameter.sub_parameters.forEach(sub => {
+                            // --- YENİ FİLTRE UYGULAMASI ---
+                            if (selectedSubs && selectedSubs.length > 0) {
+                                if (!selectedSubs.map(String).includes(String(sub.id))) return; // Eşleşmeyenleri Doldurma!
+                            }
+                            // --------------------------------------
+                            
                             results.push({
                                 id: sub.id, name: sub.name, code: sub.code || '',
                                 value: '0.0001', device_value: '0.002', volume_value: '0.05',

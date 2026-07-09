@@ -19,11 +19,22 @@
         .adv-label { font-size: 0.75rem; font-weight: 600; color: #555; margin-bottom: 2px; }
         .modal-barcode-search:focus { box-shadow: none; border-color: #ced4da; }
         .dynamic-col { transition: all 0.3s; background-color: #f8f9fa !important; border-left: 1px dashed #dee2e6; }
+        
+        /* Select2 Tablo içi taşıma engeli */
+        .select2-container--bootstrap-5 .select2-selection--multiple .select2-selection__rendered { max-height: 60px; overflow-y: auto; }
     </style>
 @endpush
 
 @section('content')
 <div class="container-fluid px-4 mt-4">
+
+    {{-- YENİ EKLENEN: BAŞLIK VE ALT PARAMETRE YÖNETİM BUTONU --}}
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h3 mb-0 text-gray-800"><i class="fas fa-boxes me-2 text-primary"></i>Numune Kabul & Yönetim</h1>
+        <button class="btn btn-warning shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#subParameterModal">
+            <i class="fas fa-sitemap me-1"></i> Alt Parametre Yönetimi
+        </button>
+    </div>
     
     {{-- ÜST PANEL: TEKLİF VE BARKOD SEÇİMİ --}}
     <div class="card shadow-sm mb-4 border-start-lg border-primary">
@@ -174,7 +185,7 @@
                         </div>
                     </div>
                     
-                    <div class="table-responsive">
+                    <div class="table-responsive" style="min-height: 400px;">
                         <table class="table table-hover table-sm mb-0 align-middle" id="multiSampleTable" style="font-size: 0.85rem;">
                             <thead class="table-light" id="tableThead">
                                 <tr>
@@ -184,6 +195,7 @@
                                     <th width="40" class="text-center">#</th> 
                                     <th width="140">Barkod</th>
                                     <th width="200">Analiz Tipi / Metot</th>
+                                    <th width="250">Alt Parametre Seçimi</th>
                                     <th width="200">Açıklama / İçerik</th>
                                     <th width="120">Ambalaj Tipi</th>
                                     <th width="120">Geliş Şekli</th>
@@ -193,7 +205,7 @@
                             </thead>
                             <tbody id="multiSampleTbody">
                                 <tr>
-                                    <td colspan="9" class="text-center py-5 text-muted">
+                                    <td colspan="10" class="text-center py-5 text-muted">
                                         <i class="fas fa-arrow-up fa-2x mb-3 d-block opacity-50"></i>
                                         Lütfen önce yukarıdan bir <strong>Teklif Seçin</strong>.
                                     </td>
@@ -415,6 +427,9 @@
     </div>
 </div>
 
+{{-- ALT PARAMETRE YÖNETİM MODALI --}}
+@include('admin.test_management.modals._sub_parameters')
+
 @endsection
 
 @push('scripts')
@@ -569,6 +584,7 @@ $(document).ready(function() {
     }
 
     let pendingBarcodeToCheck = null;
+    window.loadedOfferParams = []; // YENİ: Parametreleri tutacağımız küresel sepet
 
     $('#btnFetchOfferSamples').on('click', function() {
         let offerId = $('#offerSelect').val();
@@ -588,6 +604,8 @@ $(document).ready(function() {
                     let defaultDateTime = getCurrentDateTimeLocal();
                     let indexCounter = 1;
                     
+                    window.loadedOfferParams = []; // Yeni teklif gelince sepeti temizle
+                    
                     let packagingOptions = `
                         <option value="">Seçiniz</option><option value="1 Lt PP">1 Lt PP</option><option value="2 Lt PP">2 Lt PP</option>
                         <option value="5 Lt PP">5 Lt PP</option><option value="100 ml Cam">100 ml Cam</option><option value="250 ml Cam">250 ml Cam</option>
@@ -599,7 +617,33 @@ $(document).ready(function() {
                         let samplerOptions = '<option value="">Seçiniz</option>';
                         if(typeof personnels !== 'undefined') { personnels.forEach(p => { samplerOptions += `<option value="${p.id}">${p.name}</option>`; }); }
 
-                        // Dinamik hücreleri string'e ekle
+                        let subParamsHtml = '';
+                        let hasSubParams = false;
+                        
+                        if(item.offer && item.offer.items) {
+                            item.offer.items.forEach(function(oItem) {
+                                if(oItem.parameter) {
+                                    // Parametreyi sepete at (Eğer daha önce eklenmediyse)
+                                    if(!window.loadedOfferParams.some(p => p.id === oItem.parameter.id)) {
+                                        window.loadedOfferParams.push({id: oItem.parameter.id, name: oItem.parameter.name});
+                                    }
+                                    
+                                    if(oItem.parameter.sub_parameters && oItem.parameter.sub_parameters.length > 0) {
+                                        hasSubParams = true;
+                                        subParamsHtml += `<optgroup label="${oItem.parameter.name}">`;
+                                        oItem.parameter.sub_parameters.forEach(function(sub) {
+                                            subParamsHtml += `<option value="${sub.id}">${sub.name}</option>`;
+                                        });
+                                        subParamsHtml += `</optgroup>`;
+                                    }
+                                }
+                            });
+                        }
+
+                        let subParamSelect = hasSubParams 
+                            ? `<select class="table-input sub-param-select form-select form-select-sm" multiple="multiple" data-placeholder="Alt Parametre Seçin...">${subParamsHtml}</select>` 
+                            : `<span class="badge bg-light text-muted border w-100 py-2">Alt Parametre Yok</span>`;
+
                         let dynamicCells = '';
                         activeDynamicColumns.forEach(field => { dynamicCells += `<td class="align-middle dynamic-col dynamic-${field}">${generateDynamicInputHtml(field)}</td>`; });
 
@@ -609,6 +653,7 @@ $(document).ready(function() {
                             <td class="text-center align-middle fw-bold text-muted">${indexCounter++}</td>
                             <td class="font-monospace fw-bold text-primary align-middle">${item.barcode}</td>
                             <td class="align-middle lh-sm"><span class="fw-bold text-dark">${paramName}</span></td>
+                            <td class="align-middle">${subParamSelect}</td>
                             <td class="align-middle"><textarea class="table-input content-input form-control shadow-none" rows="2" placeholder="Notlar..."></textarea></td>
                             <td class="align-middle"><select class="table-input packaging-select form-select form-select-sm shadow-none">${packagingOptions}</select></td>
                             <td class="align-middle"><input type="text" class="table-input arrival-input form-control form-control-sm shadow-none" value="${item.arrival_type || ''}" placeholder="Kargo vb."></td>
@@ -621,6 +666,15 @@ $(document).ready(function() {
                     tbody.html(html);
                     $('#massActionArea').slideDown(); $('#masterControlsArea').slideDown();
                     
+                    // Tablodaki Select2'leri aktifleştiriyoruz
+                    setTimeout(() => {
+                        $('.sub-param-select').select2({
+                            theme: 'bootstrap-5',
+                            width: '100%',
+                            closeOnSelect: false 
+                        });
+                    }, 50);
+                    
                     if (pendingBarcodeToCheck) {
                         setTimeout(() => { checkAndScrollToRow(pendingBarcodeToCheck); pendingBarcodeToCheck = null; }, 150);
                     }
@@ -630,6 +684,28 @@ $(document).ready(function() {
                 updateBadge();
             }
         });
+    });
+
+    // ==============================================================================
+    // YENİ: MODAL AÇILDIĞINDA PARAMETRELERİ DOLDUR (GİZLİ İKEN DEĞİŞTİRME HATASINI ÖNLER)
+    // ==============================================================================
+    $('#subParameterModal').on('show.bs.modal', function () {
+        let paramSelect = $('#scope_parameter_id');
+        if (paramSelect.length > 0) {
+            if (window.loadedOfferParams && window.loadedOfferParams.length > 0) {
+                paramSelect.empty().append('<option value="">-- Tablodaki Parametrelerden Seçin --</option>');
+                window.loadedOfferParams.forEach(p => {
+                    paramSelect.append(new Option(p.name, p.id));
+                });
+            } else {
+                paramSelect.empty().append('<option value="">-- Önce Teklif Seçip GETİR Yapın --</option>');
+            }
+
+            if(paramSelect.hasClass('select2-hidden-accessible')) {
+                paramSelect.select2('destroy');
+            }
+            paramSelect.select2({ theme: 'bootstrap-5', dropdownParent: $('#subParameterModal') });
+        }
     });
 
     function checkAndScrollToRow(barcode) {
@@ -684,7 +760,7 @@ $(document).ready(function() {
             coordinate_x: $('#adv_coord_x').val(),
             coordinate_y: $('#adv_coord_y').val(),
             sampling_start_date: $('#adv_start_date').val(),
-            packaging_type: $('#adv_packaging').val(), // Eğer tabloda boş bırakılırsa Master'daki bu değer geçerli olur
+            packaging_type: $('#adv_packaging').val(), 
             environment_temp: $('#adv_temp').val(),
             transport_method: $('#adv_transport').val(),
             seal_number: $('#adv_seal').val(),
@@ -709,15 +785,19 @@ $(document).ready(function() {
 
             // Sabit tablodaki ambalaj tipi önceliği
             let rowPackaging = row.find('.packaging-select').val();
+            
+            // YENİ: Seçilen Alt Parametreleri Dizi Olarak Al
+            let selectedSubs = row.find('.sub-param-select').val() || [];
 
             samplesToProcess.push({
                 id: $(this).val(),
                 content_note: row.find('.content-input').val(),
-                packaging_type: rowPackaging ? rowPackaging : rowAdvData.packaging_type, // Dropdown seçiliyse al, yoksa Master paneldeki metni al
+                packaging_type: rowPackaging ? rowPackaging : rowAdvData.packaging_type, 
                 arrival_type: row.find('.arrival-input').val(),
                 sampler_id: row.find('.sampler-select').val(),
                 accepted_at: row.find('.accepted-date-input').val(),
-                advanced_options: rowAdvData // Satıra özel ezilmiş nihai paket
+                advanced_options: rowAdvData,
+                selected_sub_parameters: selectedSubs // YENİ EKLENDİ
             });
         });
 
@@ -811,6 +891,157 @@ $(document).ready(function() {
                 }
             });
         }
+    });
+
+    // ==============================================================================
+    // ALT PARAMETRE YÖNETİM MODALI İŞLEMLERİ (ANALİZ SAYFASI İLE BİREBİR AYNI)
+    // ==============================================================================
+
+    function formatChem(text) {
+        if (!text) return '';
+        return text.replace(/_([0-9₀-₉]+|[a-zA-Z]+)/g, function(match, p1) {
+            let normalNum = p1.replace(/[₀-₉]/g, c => "₀₁₂₃₄₅₆₇₈₉".indexOf(c));
+            return '<sub>' + normalNum + '</sub>';
+        });
+    }
+
+    // Select2 Alt parametre yönetimi (AJAX ARAMALI ORİJİNAL KOD)
+    $('.select2-subparam').select2({
+        dropdownParent: $('#subParameterModal'), 
+        theme: 'bootstrap-5', 
+        placeholder: "Parametre Arayın (Örn: Ağır Metal)", 
+        allowClear: true, 
+        minimumInputLength: 0,
+        ajax: {
+            url: "{{ route('admin.samples.search-parameters') }}",
+            dataType: 'json',
+            delay: 250,
+            data: function (params) { return { q: params.term }; },
+            processResults: function (data) { return { results: data.results }; },
+            cache: true
+        }
+    });
+
+    $('#mainParamSelect').on('change', function() {
+        let id = $(this).val();
+        if(!id) { 
+            $('#btnToggleAddForm').prop('disabled', true);
+            $('#subParamAddSection').slideUp(); 
+            $('#subParamsTbody').html('<tr><td colspan="4" class="text-center py-4 text-muted">Lütfen bir parametre seçin.</td></tr>'); 
+            return; 
+        }
+        $('#btnToggleAddForm').prop('disabled', false);
+        loadSubParameters(id);
+    });
+
+    $('#btnToggleAddForm').on('click', function() { $('#subParamAddSection').slideToggle(); });
+
+    function loadSubParameters(id) {
+        $('#subParamsTbody').html('<tr><td colspan="4" class="text-center py-4"><i class="fas fa-spinner fa-spin"></i> Yükleniyor...</td></tr>');
+        let url = "{{ route('admin.test-management.sub-parameters.get', ':id') }}".replace(':id', id);
+        
+        $.get(url, function(res) {
+            if(res.status === 'success') {
+                let html = '';
+                if(res.data.length === 0) { 
+                    html = '<tr><td colspan="4" class="text-center py-4 text-muted fst-italic">Bu ana parametreye ait alt parametre bulunamadı.</td></tr>'; 
+                } else {
+                    res.data.forEach(sub => {
+                        html += `
+                        <tr>
+                            <td class="fw-bold ps-3">${sub.name}</td>
+                            <td class="text-danger fw-bold">${formatChem(sub.code) || '-'}</td>
+                            <td class="text-center text-muted">${sub.unit || '-'}</td>
+                            <td class="text-center pe-3">
+                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 btn-edit-sub me-1" data-id="${sub.id}" data-code="${sub.code || ''}" data-name="${sub.name}" data-unit="${sub.unit || ''}" title="Düzenle"><i class="fas fa-edit"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-delete-sub" data-id="${sub.id}" title="Sil"><i class="fas fa-trash"></i></button>
+                            </td>
+                        </tr>`;
+                    });
+                }
+                $('#subParamsTbody').html(html);
+            }
+        });
+    }
+
+    $(document).on('click', '.btn-edit-sub', function() {
+        $('#edit_sub_param_id').val($(this).data('id'));
+        $('#sub_code').val($(this).data('code'));
+        $('#sub_name').val($(this).data('name'));
+        $('#sub_unit').val($(this).data('unit'));
+        
+        $('#btnSubmitSubParam').removeClass('btn-success').addClass('btn-warning text-dark').html('<i class="fas fa-edit"></i> GÜNCELLE');
+        $('#btnCancelEdit').show();
+        $('#subParamAddSection').slideDown(); 
+    });
+
+    $('#btnCancelEdit').on('click', function() {
+        $('#edit_sub_param_id').val('');
+        $('#sub_code, #sub_name, #sub_unit').val('');
+        $('#btnSubmitSubParam').removeClass('btn-warning text-dark').addClass('btn-success').html('<i class="fas fa-save"></i> KAYDET');
+        $(this).hide();
+    });
+
+    $('#addSubParamForm').on('submit', function(e) {
+        e.preventDefault(); 
+        let mainId = $('#mainParamSelect').val();
+        let editId = $('#edit_sub_param_id').val(); 
+        if(!mainId) return;
+
+        let btn = $('#btnSubmitSubParam'); 
+        let origHtml = btn.html();
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+
+        let isEdit = (editId !== "");
+        let url = isEdit ? "/admin/test-management/sub-parameters/" + editId : "{{ route('admin.test-management.sub-parameters.store') }}";
+
+        $.ajax({
+            url: url, 
+            type: "POST", 
+            data: { 
+                _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}", 
+                _method: isEdit ? "PUT" : "POST", 
+                scope_parameter_id: mainId, 
+                code: $('#sub_code').val(), 
+                name: $('#sub_name').val(), 
+                unit: $('#sub_unit').val() 
+            },
+            success: function(res) {
+                if(res.status === 'success') { 
+                    toastr.success(res.message); 
+                    $('#btnCancelEdit').click(); 
+                    if(!isEdit) $('#subParamAddSection').slideUp(); 
+                    loadSubParameters(mainId); 
+                } else { toastr.error(res.message); }
+            },
+            error: function(xhr) { 
+                let errMsg = xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Kayıt başarısız! Form verilerini kontrol edin.';
+                toastr.error(errMsg); 
+            },
+            complete: function() { btn.prop('disabled', false).html(origHtml); }
+        });
+    });
+
+    $(document).on('click', '.btn-delete-sub', function() {
+        if(confirm('Bu alt parametreyi silmek istediğinize emin misiniz?')) {
+            let id = $(this).data('id');
+            let mainId = $('#mainParamSelect').val();
+            let url = "{{ route('admin.test-management.sub-parameters.destroy', ':id') }}".replace(':id', id);
+            
+            $.ajax({ 
+                url: url, type: 'DELETE', data: { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}" }, 
+                success: function(res) { 
+                    if(res.status === 'success') { toastr.success(res.message); loadSubParameters(mainId); }
+                } 
+            });
+        }
+    });
+
+    $('#sub_code').on('input', function() {
+        let val = $(this).val();
+        const subMap = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
+        let newVal = val.replace(/[0-9]/g, function(match) { return subMap[match]; });
+        if (val !== newVal) $(this).val(newVal);
     });
 
 });
