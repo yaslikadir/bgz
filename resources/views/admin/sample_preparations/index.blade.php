@@ -424,9 +424,11 @@
                                         <th width="40" class="text-center">
                                             <input type="checkbox" id="modalCheckAll" class="form-check-input" style="transform: scale(1.2); cursor:pointer;" checked>
                                         </th>
-                                        <th>Barkod</th>
-                                        <th>İçerik / Analiz</th>
-                                        <th>Mevcut Durum</th>
+                                        <th width="240">Barkod</th>
+                                        <th width="200">Ölçüm Parametresi</th>
+                                        <th width="400">İstenen Ölçümler</th>
+                                        <th width="200">Açıklama / İçerik</th>
+                                        <th width="130">Mevcut Durum</th>
                                     </tr>
                                 </thead>
                                 <tbody id="modalBulkBody"></tbody>
@@ -784,13 +786,30 @@ $(document).ready(function() {
                 if (res.status === 'success') {
                     let html = '';
                     res.data.forEach(function(s) {
+                        let paramName = s.analysis_summary || '-';
+                        let desc = s.description || '-';
+                        
+                        // Backend'den gelecek alt parametre isimleri
+                        let subParamsHtml = '-';
+                        if (s.sub_parameter_names && s.sub_parameter_names.length > 0) {
+                            subParamsHtml = s.sub_parameter_names;
+                        } else if (s.selected_sub_parameters && s.selected_sub_parameters.length > 0) {
+                            subParamsHtml = `<span class="badge bg-info">${s.selected_sub_parameters.length} Alt Parametre</span>`;
+                        }
+                        
                         html += `
                         <tr class="prep-modal-row">
                             <td class="text-center">
                                 <input type="checkbox" name="sample_ids[]" value="${s.id}" class="form-check-input modal-sample-cb" checked style="transform: scale(1.2); cursor:pointer;">
                             </td>
                             <td class="fw-bold font-monospace text-primary">${s.barcode}</td>
-                            <td class="small">${s.analysis_summary || '-'}</td>
+                            <td class="small fw-bold text-dark lh-sm">${paramName}</td>
+                            <td class="small text-danger fw-bold lh-sm" title="${subParamsHtml}">
+                                <div style="max-height:40px; overflow:hidden; text-overflow:ellipsis;">${subParamsHtml}</div>
+                            </td>
+                            <td class="small text-muted lh-sm" title="${desc}">
+                                <div style="max-height:40px; overflow:hidden; text-overflow:ellipsis;">${desc}</div>
+                            </td>
                             <td><span class="badge bg-warning text-dark">${s.global_status || 'İşlem Bekliyor'}</span></td>
                         </tr>`;
                     });

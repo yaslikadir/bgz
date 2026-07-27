@@ -37,8 +37,8 @@ class SampleManagementController extends Controller
         
         // Son 3 ayda kabul edilen numuneler (Geçmiş Kabuller sekmesi için varsayılan liste)
 $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
-            ->where('status', 'Kabul Edildi')
-            ->where('accepted_at', '>=', now()->subMonths(3)) // <--- 3 AYLIK ZAMAN FİLTRESİ
+            ->whereNotNull('accepted_at')
+           // ->where('accepted_at', '>=', now()->subMonths(3)) // <--- 3 AYLIK ZAMAN FİLTRESİ
             ->orderBy('accepted_at', 'desc')
             ->get();
         

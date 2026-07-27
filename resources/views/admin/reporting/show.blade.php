@@ -1,73 +1,117 @@
 @extends('layouts.admin')
 @section('title', 'Rapor İnceleme ve Detay')
 
-{{-- VERİ ÖN İŞLEME, GRUPLAMA VE SUNUCU TARAFLI SAYFALAMA (RAM DOSTU) --}}
+{{-- VERİ ÖN İŞLEME, GRUPLAMA VE SUNUCU TARAFLI SAYFALAMA (RAM DOSTU & ZIRHLI MOTOR) --}}
 @php
     $hasVoc = false;
     $vocSamples = collect();
+    
+    $hasToz = false;
+    $tozSamples = collect();
+    
     $uniqueParamsList = [];
     
-    // 1. Numuneleri Gruplamak için Hazırlık
     $mergedSamplesMap = [];
     $mainSamples = collect();
-    
+    $childIds = [];
+
+    // 1. AŞAMA: JSON İçinden Ebeveyn-Çocuk (Ana-Alt) İlişkisini Çözme (YENİ TOZ Matrisi için)
     foreach($offer->samples as $samp) {
-        $isMerged = false;
-        $mainBarcode = null;
-        
+        foreach($samp->workOrders as $wo) {
+            $valStr = $wo->result->result_value ?? '';
+            if(is_string($valStr) && (str_starts_with($valStr, '[') || str_starts_with($valStr, '{'))) {
+                $decoded = json_decode($valStr, true);
+                // Yeni Toz Matrisi Kontrolü (içinde type: m1, m2 vs. barındırır)
+                if(is_array($decoded) && isset($decoded[0]) && is_array($decoded[0]) && isset($decoded[0]['type'])) { 
+                    foreach($decoded as $row) {
+                        if(isset($row['barcode']) && $row['barcode'] !== $samp->barcode) {
+                            $child = $offer->samples->firstWhere('barcode', $row['barcode']);
+                            if($child && !in_array($child->id, $childIds)) {
+                                $mergedSamplesMap[$samp->barcode][] = $child;
+                                $childIds[] = $child->id;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. AŞAMA: Standart Numune Tarama (VOC ve diğer parametreler için)
+    foreach($offer->samples as $samp) {
+        if(in_array($samp->id, $childIds)) continue; // Zaten alt numune olarak eklendiyse atla
+
+        $isLegacyChild = false;
+        $legacyMainBarcode = null;
+
         foreach($samp->workOrders as $wo) {
             $sName = $wo->parameter->scopeType->name ?? '';
             $pName = $wo->parameter->name ?? '';
             $valStr = $wo->result->result_value ?? '';
             $noteStr = $wo->result->raw_data ?? '';
-            
+
             if(!empty($pName) && !in_array($pName, $uniqueParamsList)) {
                 $uniqueParamsList[] = $pName;
             }
-            
+
+            // VOC KONTROLÜ
             if($sName === 'Emisyon' && str_contains(strtolower($pName), 'voc')) {
                 $hasVoc = true;
-                if (!$vocSamples->contains('id', $samp->id)) {
-                    $vocSamples->push($samp);
-                }
+                if (!$vocSamples->contains('id', $samp->id)) $vocSamples->push($samp);
             }
-            
-            // BİRLEŞMİŞ NUMUNE TESPİTİ (Ana Barkodu Bul)
+
+            // TOZ KONTROLÜ
+            $cleanParamName = str_replace([' ', '-'], '', strtolower($pName));
+            $isToz = str_contains($cleanParamName, 'toz') || str_contains($cleanParamName, '9096') || str_contains($cleanParamName, 'partikül') || str_contains($cleanParamName, 'epa17') || str_contains($cleanParamName, '13284') || str_contains($cleanParamName, 'epa5');
+            if($sName === 'Emisyon' && $isToz) {
+                $hasToz = true;
+                if (!$tozSamples->contains('id', $samp->id)) $tozSamples->push($samp);
+            }
+
+            // Eski Usül [BİRLEŞTİRİLDİ] Kontrolü (VOC vb. için)
             if ($valStr === '[BİRLEŞTİRİLDİ]') {
-                $isMerged = true;
+                $isLegacyChild = true;
                 if (preg_match('/Bu analiz, (.*?) numaralı/', $noteStr, $matches)) {
-                    $mainBarcode = trim($matches[1]);
+                    $legacyMainBarcode = trim($matches[1]);
+                } else {
+                    // Otomatik ana barkod tahmincisi (Örn: -2 ise ana barkod -1'dir)
+                    $parts = explode('-', $samp->barcode);
+                    if(count($parts) > 1) {
+                        array_pop($parts);
+                        $legacyMainBarcode = implode('-', $parts) . '-1';
+                    }
                 }
             }
         }
-        
-        if ($isMerged && $mainBarcode) {
-            if (!isset($mergedSamplesMap[$mainBarcode])) {
-                $mergedSamplesMap[$mainBarcode] = collect();
+
+        // Eski birleştirme varsa ve ana barkodu bulduysa
+        if ($isLegacyChild && $legacyMainBarcode) {
+            if(!in_array($samp->id, $childIds)) {
+                $mergedSamplesMap[$legacyMainBarcode][] = $samp;
+                $childIds[] = $samp->id;
             }
-            $mergedSamplesMap[$mainBarcode]->push($samp);
         } else {
+            // Hiçbir yere bağlı değilse Ana Numunedir
             $mainSamples->push($samp);
         }
     }
-    
-    // 2. Alt (Birleşmiş) numuneleri Ana numunelere bağla
+
+    // 3. Alt (Birleşmiş) numuneleri Ana numunelere Koleksiyon olarak bağla
     foreach($mainSamples as $samp) {
-        $samp->merged_children = $mergedSamplesMap[$samp->barcode] ?? collect();
+        $samp->merged_children = isset($mergedSamplesMap[$samp->barcode]) ? collect($mergedSamplesMap[$samp->barcode]) : collect();
     }
 
     sort($uniqueParamsList); 
 
-    // 3. Arama ve Filtreleme (Sadece Ana Kartlar Üzerinde Çalışır)
+    // Arama ve Filtreleme (Sadece Ana Kartlar Üzerinde Çalışır)
     $search = request('search', '');
     $paramF = request('param', 'all');
     $page = max((int)request('page', 1), 1);
-    $perPage = 10; // Ekranda aynı anda sadece 10 ANA numune olacak!
+    $perPage = 10; 
 
     $filteredSamples = $mainSamples->filter(function($samp) use ($search, $paramF) {
         $s = strtolower($search);
         
-        // Barkod kontrolü
         $matchSearch = empty($search) || str_contains(strtolower($samp->barcode), $s);
         if (!$matchSearch) {
             foreach($samp->merged_children as $child) {
@@ -77,7 +121,6 @@
             }
         }
         
-        // Parametre kontrolü
         $matchParam = ($paramF === 'all');
         if (!$matchParam) {
             $checkParam = function($sample) use ($paramF) {
@@ -90,16 +133,13 @@
             $matchParam = $checkParam($samp);
             if (!$matchParam) {
                 foreach($samp->merged_children as $child) {
-                    if ($checkParam($child)) {
-                        $matchParam = true; break;
-                    }
+                    if ($checkParam($child)) { $matchParam = true; break; }
                 }
             }
         }
         return $matchSearch && $matchParam;
     })->values(); 
 
-    // 4. Sayfalama Matematiği
     $totalItems = $filteredSamples->count();
     $totalPages = ceil($totalItems / $perPage);
     if ($page > $totalPages && $totalPages > 0) $page = $totalPages;
@@ -134,6 +174,12 @@
             @if($hasVoc)
                 <button class="btn btn-warning fw-bold shadow-sm text-dark" data-bs-toggle="modal" data-bs-target="#bulkVocModal">
                     <i class="fas fa-layer-group me-1"></i> Sayfadaki VOC'ler
+                </button>
+            @endif
+
+            @if($hasToz)
+                <button class="btn btn-info fw-bold shadow-sm text-white" data-bs-toggle="modal" data-bs-target="#bulkTozModal">
+                    <i class="fas fa-industry me-1"></i> Sayfadaki Toz'lar
                 </button>
             @endif
 
@@ -346,18 +392,9 @@
                                                     if($res->conformance == 'Uygun Değil') $cClass = 'bg-danger';
                                                 }
 
-                                                // =========================================================
-                                                // YENİ: KELİME YAKALAYICI (9096 ve Diğerleri İçin)
-                                                // =========================================================
                                                 $cleanParamName = str_replace([' ', '-'], '', strtolower($paramName));
-                                                
                                                 $isVoc = str_contains($cleanParamName, 'voc');
-                                                $isToz = str_contains($cleanParamName, 'toz') || 
-                                                         str_contains($cleanParamName, '9096') || 
-                                                         str_contains($cleanParamName, 'partikül') || 
-                                                         str_contains($cleanParamName, 'epa17') || 
-                                                         str_contains($cleanParamName, '13284') || 
-                                                         str_contains($cleanParamName, 'epa5');
+                                                $isToz = str_contains($cleanParamName, 'toz') || str_contains($cleanParamName, '9096') || str_contains($cleanParamName, 'partikül') || str_contains($cleanParamName, 'epa17') || str_contains($cleanParamName, '13284') || str_contains($cleanParamName, 'epa5');
                                                 $isYanma = str_contains($cleanParamName, 'yanma') || str_contains($cleanParamName, 'gaz');
                                                 $isMetal = str_contains($cleanParamName, 'metal');
                                             @endphp
@@ -485,8 +522,6 @@
                         $isTozType = false;
                         foreach($sample->workOrders as $mWo) {
                             $mParamName = strtolower(trim($mWo->parameter->name ?? ''));
-                            
-                            // VOC Kontrolü
                             if (str_contains($mParamName, 'voc')) {
                                 $mVal = $mWo->result->result_value ?? '';
                                 $mDecoded = is_string($mVal) ? json_decode($mVal, true) : $mVal;
@@ -494,8 +529,6 @@
                                     $blankBarcode = trim($mDecoded[0]['blank_barcode']);
                                 }
                             }
-                            
-                            // Toz Kontrolü
                             $cParam = str_replace([' ', '-'], '', $mParamName);
                             if(str_contains($cParam, 'toz') || str_contains($cParam, '9096') || str_contains($cParam, 'partikül') || str_contains($cParam, 'epa17') || str_contains($cParam, '13284') || str_contains($cParam, 'epa5')) {
                                 $isTozType = true;
@@ -510,25 +543,17 @@
                                 @foreach($sample->merged_children as $child)
                                 @php
                                     $isChildBlank = false;
-                                    
-                                    // 1. VOC için Şahit Kontrolü
                                     if ($blankBarcode && $child->barcode === $blankBarcode) {
                                         $isChildBlank = true;
                                     }
-                                    
-                                    // 2. TOZ için Şahit Kontrolü (Saha Gerçekleri)
                                     if ($isTozType && !$isChildBlank) {
                                         $cNameCheck = strtolower($child->barcode . ' ' . ($child->description ?? ''));
-                                        
                                         if (str_contains($cNameCheck, 'şahit') || str_contains($cNameCheck, 'blank') || str_contains($cNameCheck, '-ş')) {
                                             $isChildBlank = true;
-                                        } 
-                                        // Eğer 3 alt numune varsa ve bu en sonuncusuysa şahit yap!
-                                        elseif ($sample->merged_children->count() === 3 && $loop->last) {
+                                        } elseif ($sample->merged_children->count() === 3 && $loop->last) {
                                             $isChildBlank = true;
                                         }
                                     }
-
                                     if ($isChildBlank) {
                                         $childLabel = "Şahit (Tanık) Numune";
                                         $childColor = "danger";
@@ -728,6 +753,256 @@
                     <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">Kapat</button>
                     <button type="button" class="btn btn-dark fw-bold btn-copy-voc" data-target="#bulk_voc_export_area">
                         <i class="fas fa-copy me-1"></i> Excel'e Kopyala
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
+   {{-- ============================================================================== --}}
+    {{-- TOPLU TOZ EMİSYON ÇIKTISI MODALI (YENİ MATRİS JSON VE ESKİ JSON UYUMLU) --}}
+    {{-- ============================================================================== --}}
+    @if($hasToz)
+    <div class="modal fade" id="bulkTozModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-xl" style="max-width: 1200px;">
+            <div class="modal-content border-0 shadow-lg" style="height: 90vh;">
+                <div class="modal-header bg-info text-white py-3">
+                    <h5 class="modal-title fw-bold"><i class="fas fa-file-excel me-2"></i> Toplu Toz Emisyon Çıktısı (Ekranda Görünenler)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4 bg-light" id="bulk_toz_export_area">
+                    
+                    <style>
+                      .mevzuat-table-toz { border-collapse: collapse; width: 100%; max-width: 100%; font-size: 9pt; color:#000; font-family: Arial, sans-serif; background: #fff; table-layout: fixed; word-wrap: break-word; }
+                      .mevzuat-table-toz th, .mevzuat-table-toz td { border: 1px solid #000; padding: 4px; text-align: center; vertical-align: middle; }
+                      .mevzuat-table-toz thead th { font-weight: bold; background-color: #f0f0f0; }
+                      .mevzuat-table-toz .section-title { background-color: #d9d9d9; font-weight: bold; text-align: left; padding-left: 8px; }
+                      .mevzuat-table-toz .text-start { text-align: left; padding-left: 8px; }
+                    </style>
+
+                    @php
+                        $visibleIds = collect();
+                        foreach($pagedSamples as $ps) {
+                            $visibleIds->push($ps->id);
+                            foreach($ps->merged_children as $child) $visibleIds->push($child->id);
+                        }
+                        $visibleTozSamples = $tozSamples->whereIn('id', $visibleIds);
+                    @endphp
+
+                    @if($visibleTozSamples->isEmpty())
+                        <div class="alert alert-info text-center fw-bold"><i class="fas fa-info-circle me-1"></i> Bu sayfada Toz analizi içeren numune yok.</div>
+                    @else
+                        @foreach($visibleTozSamples as $tSamp)
+                            @php
+                                $meas = [1 => ['c_nm3'=>0, 'c_m3'=>0], 2 => ['c_nm3'=>0, 'c_m3'=>0], 3 => ['c_nm3'=>0, 'c_m3'=>0]];
+                                $samplesToProcess = [1 => $tSamp];
+                                $childCount = isset($tSamp->merged_children) ? $tSamp->merged_children->count() : 0;
+                                
+                                // OKSİJEN DÜZELTMESİ DEĞİŞKENLERİ BURAYA EKLENDİ!
+                                $o2_meas = 0; $ref_o2 = 0; $hasO2Correction = false;
+                                foreach($tSamp->workOrders as $wo) {
+                                    $pName = strtolower(trim($wo->parameter->name ?? ''));
+                                    if(str_contains($pName, 'yanma') || str_contains($pName, 'gaz') || str_contains($pName, 'o2')) {
+                                        $val = $wo->result->result_value ?? '';
+                                        $decoded = is_string($val) ? json_decode($val, true) : $val;
+                                        if (is_array($decoded)) {
+                                            $o2_meas = (float)str_replace(',', '.', $decoded['o2'] ?? 0);
+                                            $ref_o2 = (float)str_replace(',', '.', $decoded['ref_o2'] ?? 0);
+                                            if ($o2_meas > 0 && $ref_o2 > 0) $hasO2Correction = true;
+                                        }
+                                    }
+                                }
+
+                                $idx = 2; $loopIndex = 0;
+                                if($childCount > 0) {
+                                    foreach($tSamp->merged_children as $child) {
+                                        $loopIndex++;
+                                        $cNameCheck = strtolower($child->barcode . ' ' . ($child->description ?? ''));
+                                        $isBlank = str_contains($cNameCheck, 'şahit') || str_contains($cNameCheck, '-ş') || str_contains($cNameCheck, 'blank');
+                                        if (!$isBlank && $childCount == 3 && $loopIndex == 3) $isBlank = true;
+                                        if (!$isBlank && $idx <= 3) { $samplesToProcess[$idx] = $child; $idx++; }
+                                    }
+                                }
+
+                                foreach($samplesToProcess as $mIdx => $s) {
+                                    if(!$s) continue;
+                                    foreach($s->workOrders as $wo) {
+                                        $pName = strtolower(trim($wo->parameter->name ?? ''));
+                                        $cleanParamName = str_replace([' ', '-'], '', $pName);
+                                        $isTozCheck = str_contains($cleanParamName, 'toz') || str_contains($cleanParamName, '9096') || str_contains($cleanParamName, 'partikül') || str_contains($cleanParamName, 'epa17');
+
+                                        if($isTozCheck) {
+                                            $val = $wo->result->result_value ?? '';
+                                            if ($val === '[BİRLEŞTİRİLDİ]') continue; 
+
+                                            $decoded = is_string($val) ? json_decode($val, true) : $val;
+                                            if (is_string($decoded)) $decoded = json_decode($decoded, true); 
+
+                                            if (is_array($decoded) && isset($decoded[0]) && is_array($decoded[0]) && isset($decoded[0]['type'])) { 
+                                                
+                                                $blankMass = 0;
+                                                foreach($decoded as $matrisRow) {
+                                                    if ($matrisRow['type'] === 'blank') {
+                                                        $fi = (float)str_replace(',', '.', $matrisRow['data']['filtre_ilk'] ?? 0);
+                                                        $fs = (float)str_replace(',', '.', $matrisRow['data']['filtre_son'] ?? 0);
+                                                        $yi = (float)str_replace(',', '.', $matrisRow['data']['yikama_ilk'] ?? 0);
+                                                        $ys = (float)str_replace(',', '.', $matrisRow['data']['yikama_son'] ?? 0);
+                                                        $blankMass = ($fs - $fi) + ($ys - $yi);
+                                                    }
+                                                }
+
+                                                foreach($decoded as $matrisRow) {
+                                                    if ($matrisRow['type'] === 'm1') $rowIdx = 1;
+                                                    elseif ($matrisRow['type'] === 'm2') $rowIdx = 2;
+                                                    elseif ($matrisRow['type'] === 'm3') $rowIdx = 3;
+                                                    else continue;
+
+                                                    $c_nm3 = 0; $c_m3 = 0;
+                                                    
+                                                    $fi = (float)str_replace(',', '.', $matrisRow['data']['filtre_ilk'] ?? 0);
+                                                    $fs = (float)str_replace(',', '.', $matrisRow['data']['filtre_son'] ?? 0);
+                                                    $yi = (float)str_replace(',', '.', $matrisRow['data']['yikama_ilk'] ?? 0);
+                                                    $ys = (float)str_replace(',', '.', $matrisRow['data']['yikama_son'] ?? 0);
+                                                    
+                                                    // Şahit Numuneyi Kasten Düşmüyoruz! (Excel ile birebir uyum için)
+                                                    $netMassGrams = ($fs - $fi) + ($ys - $yi);
+                                                    if ($netMassGrams < 0) $netMassGrams = 0;
+                                                    $netMassMg = $netMassGrams * 1000;
+
+                                                    if ($netMassMg > 0) {
+                                                        $konsan = (float)str_replace(',', '.', $matrisRow['data']['konsantrasyon'] ?? 0);
+                                                        
+                                                        if ($konsan > 0) { 
+                                                            $c_nm3 = $konsan; 
+                                                        } else {
+                                                            $vmStr = $matrisRow['data']['vm'] ?? '';
+                                                            $tmStr = $matrisRow['data']['tm'] ?? '';
+                                                            $pmStr = $matrisRow['data']['pm'] ?? '';
+                                                            
+                                                            $vm = (float)str_replace(',', '.', $vmStr);
+                                                            $tm = (float)str_replace(',', '.', $tmStr);
+                                                            $pm = (float)str_replace(',', '.', $pmStr);
+                                                            
+                                                            // Boşsa Standart Değerler
+                                                            if ($vmStr === '' || $vm <= 0) $vm = 1000;
+                                                            if ($tmStr === '') $tm = 0; 
+                                                            if ($pmStr === '' || $pm <= 0) $pm = 1013.25;
+
+                                                            $vm_std = ($vm / 1000) * (273.15 / (273.15 + $tm)) * ($pm / 1013.25);
+                                                            if ($vm_std > 0) {
+                                                                $c_nm3 = $netMassMg / $vm_std;
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if ($hasO2Correction && $o2_meas < 21 && $c_nm3 > 0) {
+                                                        $correctionFactor = (21 - $ref_o2) / (21 - $o2_meas);
+                                                        $c_nm3 = $c_nm3 * $correctionFactor;
+                                                    }
+                                                    
+                                                    $c_m3 = $c_nm3 * 0.8103; 
+                                                    $meas[$rowIdx]['c_nm3'] = $c_nm3; $meas[$rowIdx]['c_m3'] = $c_m3;
+                                                }
+                                                break; 
+                                            } else {
+                                                $c_nm3 = 0; $c_m3 = 0; 
+                                                if (is_array($decoded)) {
+                                                    $toz_mg = (float)str_replace(',', '.', $decoded['toplam_toz'] ?? 0);
+                                                    $vm_std = (float)str_replace(',', '.', $decoded['vm_std'] ?? 0);
+                                                    $vm     = (float)str_replace(',', '.', $decoded['vm'] ?? 0);
+                                                    $konsan = (float)str_replace(',', '.', $decoded['konsantrasyon'] ?? 0);
+
+                                                    if ($konsan > 0) { $c_nm3 = $konsan; } 
+                                                    elseif ($toz_mg > 0) {
+                                                        $hacim_nm3 = ($vm_std > 0) ? $vm_std : (($vm > 0) ? ($vm / 1000) : 1);
+                                                        if ($hacim_nm3 > 0) {
+                                                            $c_nm3 = $toz_mg / $hacim_nm3;
+                                                        }
+                                                    }
+
+                                                    if ($hasO2Correction && $o2_meas < 21 && $c_nm3 > 0) {
+                                                        $correctionFactor = (21 - $ref_o2) / (21 - $o2_meas);
+                                                        $c_nm3 = $c_nm3 * $correctionFactor;
+                                                    }
+                                                    $c_m3 = $c_nm3 * 0.8103; 
+                                                } elseif(is_numeric(str_replace(',', '.', $val))) {
+                                                    $c_nm3 = (float)str_replace(',', '.', $val); 
+                                                    if ($hasO2Correction && $o2_meas < 21 && $c_nm3 > 0) {
+                                                        $c_nm3 = $c_nm3 * ((21 - $ref_o2) / (21 - $o2_meas));
+                                                    }
+                                                    $c_m3 = $c_nm3 * 0.8103;
+                                                }
+                                                $meas[$mIdx]['c_nm3'] = $c_nm3; $meas[$mIdx]['c_m3'] = $c_m3;
+                                                break; 
+                                            }
+                                        }
+                                    }
+                                }
+
+                                $validCount = 0; $sum_nm3 = 0; $sum_m3 = 0;
+                                for($i=1; $i<=3; $i++) {
+                                    if($meas[$i]['c_nm3'] > 0) { $sum_nm3 += $meas[$i]['c_nm3']; $sum_m3 += $meas[$i]['c_m3']; $validCount++; }
+                                }
+                                $avg_nm3 = $validCount > 0 ? ($sum_nm3 / $validCount) : 0;
+                                $avg_m3 = $validCount > 0 ? ($sum_m3 / $validCount) : 0;
+
+                                $realDebi = 18620.45; 
+                                $mf1 = ($meas[1]['c_nm3'] * $realDebi) / 1000000;
+                                $mf2 = ($meas[2]['c_nm3'] * $realDebi) / 1000000;
+                                $mf3 = ($meas[3]['c_nm3'] * $realDebi) / 1000000;
+                                $mfAvg = ($avg_nm3 * $realDebi) / 1000000;
+
+                                $fmt2 = function($val) { return $val > 0 ? number_format((float)$val, 2, ',', '') : 'N/A'; };
+                                $fmt6 = function($val) { return $val > 0 ? number_format((float)$val, 6, ',', '') : 'N/A'; };
+                            @endphp
+
+                            <div class="bg-dark text-white p-2 fw-bold mb-0 mt-3 d-flex justify-content-between align-items-center" style="border: 2px solid #dee2e6; border-bottom: none;">
+                                <span class="fs-6"><i class="fas fa-industry me-2"></i> Kaynak: {{ $tSamp->barcode }}</span>
+                                <small class="fw-normal fst-italic">{{ Str::limit($tSamp->description, 60) }}</small>
+                            </div>
+                            <table class="mevzuat-table-toz mb-4" style="border: 2px solid #dee2e6;">
+                              <tbody>
+                                <tr><td class="section-title" colspan="8">Konsantrasyonlar</td></tr>
+                                <tr style="background-color: #f0f0f0; font-weight: bold;">
+                                  <td class="text-start" style="width: 20%;">Parametre</td>
+                                  <td style="width: 12%;"></td>
+                                  <td style="width: 10%;">1. Ölçüm</td><td style="width: 10%;">2. Ölçüm</td><td style="width: 10%;">3. Ölçüm</td>
+                                  <td style="width: 10%;">Ortalama</td><td style="width: 13%;">Sınır Değer</td><td style="width: 15%;">Madde</td>
+                                </tr>
+                                <tr>
+                                  <td class="text-start fw-bold" rowspan="2" style="vertical-align: middle;">Toz</td>
+                                  <td><u>mg/m³</u></td>
+                                  <td>{{ $fmt2($meas[1]['c_m3']) }}</td><td>{{ $fmt2($meas[2]['c_m3']) }}</td><td>{{ $fmt2($meas[3]['c_m3']) }}</td>
+                                  <td class="fw-bold">{{ $fmt2($avg_m3) }}</td><td></td><td></td>
+                                </tr>
+                                <tr>
+                                  <td><u>mg/Nm³</u></td>
+                                  <td>{{ $fmt2($meas[1]['c_nm3']) }}</td><td>{{ $fmt2($meas[2]['c_nm3']) }}</td><td>{{ $fmt2($meas[3]['c_nm3']) }}</td>
+                                  <td class="fw-bold text-danger">{{ $fmt2($avg_nm3) }}</td><td>162,7</td><td>Ek-1.b.1</td>
+                                </tr>
+                                <tr><td class="section-title" colspan="8" style="border-top: 2px solid #000;">Kütlesel Debi kg/saat</td></tr>
+                                <tr style="background-color: #f0f0f0; font-weight: bold;">
+                                  <td class="text-start">Parametre</td>
+                                  <td></td>
+                                  <td>1. Ölçüm</td><td>2. Ölçüm</td><td>3. Ölçüm</td>
+                                  <td>Ortalama</td><td>Sınır Değer</td><td>Madde</td>
+                                </tr>
+                                <tr>
+                                  <td class="text-start fw-bold">Toz</td>
+                                  <td></td>
+                                  <td>{{ $fmt6($mf1) }}</td><td>{{ $fmt6($mf2) }}</td><td>{{ $fmt6($mf3) }}</td>
+                                  <td class="fw-bold text-primary">{{ $fmt6($mfAvg) }}</td><td>10</td><td>Ek-3.d.2</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                        @endforeach
+                    @endif
+                </div>
+                <div class="modal-footer bg-light py-2 border-top">
+                    <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">Kapat</button>
+                    <button type="button" class="btn btn-info text-white fw-bold btn-copy-voc" data-target="#bulk_toz_export_area">
+                        <i class="fas fa-copy me-1"></i> Excel/Word'e Kopyala
                     </button>
                 </div>
             </div>

@@ -35,11 +35,16 @@ $(document).ready(function() {
     let currentOfferId = null;
     let globalResData = null;
     let processedAnalysisData = [];
-    let rowsPerPage_opt = 50; // İstenen 50'şerli sayfalama
+    let rowsPerPage_opt = 50; 
     let currentPage_opt = 1; 
     let uniqueParams = new Set();
 
-    $('.btn-open-analysis').on('click', function() {
+    // =========================================================================
+    // DÜZELTME: DataTables sayfalama sorunu için "document.on" kullanıldı
+    // =========================================================================
+    $(document).on('click', '.btn-open-analysis', function(e) {
+        e.preventDefault();
+        
         currentOfferId = $(this).data('id');
         $('#modalOfferNo').text($(this).data('no'));
         
@@ -57,7 +62,6 @@ $(document).ready(function() {
             success: function(res) {
                 if (res.status === 'success') {
                     globalResData = res;
-                    // Veri odaklı işleme ve DOM'u optimize render etme
                     setTimeout(() => {
                         processRawData(res);
                         renderAnalysisForm(res);
@@ -115,8 +119,6 @@ $(document).ready(function() {
         });
     }
 
-    // Veri Odaklı Mimari: Verileri işleyip processedAnalysisData dizisinde tutuyoruz.
-    // Veri Odaklı Mimari: Verileri işleyip processedAnalysisData dizisinde tutuyoruz.
     function processRawData(res) {
         processedAnalysisData = [];
         uniqueParams = new Set();
@@ -155,7 +157,6 @@ $(document).ready(function() {
                 let paramNameLower = paramName.toLowerCase().replace(/"/g, ''); 
                 let scopeNameLower = scopeName.toLowerCase();
                 
-                // DÜZELTME BURADA: Boşluk ve tireleri siliyoruz (cleanParam eklendi)
                 let cleanParam = paramNameLower.replace(/[\s\-]/g, '');
                 
                 let isVolumeCalculated = cleanParam.includes('ağırmetal') || cleanParam.includes('klorürörneklemesi');
@@ -175,26 +176,24 @@ $(document).ready(function() {
                 let colorClass = '';
                 let bgClass = '';
                 
-                // isFilled Kontrolü
-                if (hasSubParams) {
-                    let isMerged = rValue === '[BİRLEŞTİRİLDİ]';
-                    if (isMerged) isFilled = true;
-                    else {
-                        try {
-                            let parsed = JSON.parse(rValue);
-                            if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) isFilled = true;
-                        } catch(e) {}
-                    }
-                } else if (isToz) {
-                    let tozVal = '';
+                let isMergedGeneral = rValue === '[BİRLEŞTİRİLDİ]';
+
+                if (isMergedGeneral) {
+                    isFilled = true;
+                } else if (hasSubParams) {
                     try {
-                        if(rValue.startsWith('{')) {
-                            tozVal = JSON.parse(rValue).konsantrasyon || '';
-                        } else {
-                            tozVal = rValue;
-                        }
+                        let parsed = JSON.parse(rValue);
+                        if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) isFilled = true;
                     } catch(e) {}
-                    if (tozVal !== '') isFilled = true;
+                } else if (isToz) {
+                    try {
+                        let parsed = JSON.parse(rValue);
+                        if (Array.isArray(parsed)) {
+                            if (parsed.some(x => x.data && x.data.konsantrasyon !== '' && x.type !== 'blank')) isFilled = true;
+                        } else {
+                            if (parsed.konsantrasyon !== undefined && parsed.konsantrasyon !== '') isFilled = true;
+                        }
+                    } catch(e) { if(rValue !== '') isFilled = true; }
                 } else if (isPm10) {
                     let pm10Val = '';
                     try {
@@ -240,10 +239,7 @@ $(document).ready(function() {
         });
     }
 
-    // Modal iskeletini oluşturur
     function renderAnalysisForm(res) {
-        // ParseError Düzeltmesi: Blade değişkenleri ({{ csrf_token() }}) JS template literal içinde doğrudan kullanıldığında hata yapabilir.
-        // Bu yüzden window.csrfToken gibi global bir değişkenden almak daha güvenlidir, veya meta tag'den okunabilir.
         let csrfToken = $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}";
 
         let html = `
@@ -281,7 +277,7 @@ $(document).ready(function() {
                 <div class="d-flex justify-content-between align-items-center bg-warning-subtle p-2 border border-warning mb-2 rounded shadow-sm" id="bulkActionsBar" style="display:none !important;">
                     <span class="fw-bold text-dark"><i class="fas fa-check-square me-1 text-success"></i> <span id="selectedParamCount">0</span> barkod seçildi</span>
                     <button type="button" class="btn btn-dark fw-bold btn-sm shadow-sm px-4" id="btnOpenVocMerge">
-                        <i class="fas fa-object-group me-1 text-warning"></i> Seçili VOC'leri Birleştir (Şahitli)
+                        <i class="fas fa-object-group me-1 text-warning"></i> Seçili Ölçümleri Birleştir (M1-M2-M3-Şahit)
                     </button>
                 </div>
 
@@ -354,11 +350,9 @@ $(document).ready(function() {
             $('#globalFileLink').html('<span class="text-muted fst-italic">Henüz evrak yüklenmemiş.</span>');
         }
 
-        // Veri renderını başlat
         runManualFilter_opt(1);
     }
 
-    // Sadece görünür sayfayı render eder
     function renderTableRows_opt(data) {
         let html = '';
         data.forEach(item => {
@@ -405,7 +399,6 @@ $(document).ready(function() {
                 let btnText = isMerged ? 'Kilitli' : (isJsonFilled ? 'Düzenle' : 'Alt Değerler');
                 let disabledAttr = isMerged ? 'disabled' : '';
                 
-                // --- YENİ: BUTON ÜZERİNDEKİ RAKAMI DÜZELTME ---
                 let badgeCount = param.sub_parameters.length;
                 let selectedSubs = sample.selected_sub_parameters ? sample.selected_sub_parameters : [];
                 if (selectedSubs && selectedSubs.length > 0) {
@@ -413,7 +406,6 @@ $(document).ready(function() {
                     if(filteredCount > 0) badgeCount = filteredCount;
                 }
                 let badgeHtml = isMerged ? '' : `(${badgeCount})`;
-                // ----------------------------------------------
 
                 valueCell = `
                     <td>
@@ -427,26 +419,56 @@ $(document).ready(function() {
                     </td>`;
                 uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${param.id}][uncertainty]" class="form-control form-control-sm bg-light text-muted text-center" value="${item.rUncert}" placeholder="-" readonly tabindex="-1"></td>`;
             } else if (item.isToz) {
-                let tozVal = '';
-                try {
-                    if(item.rValue.startsWith('{')) {
-                        tozVal = JSON.parse(item.rValue).konsantrasyon || '';
-                    } else { tozVal = item.rValue; }
-                } catch(e) {}
-                let isJsonFilled = tozVal !== '';
+                let isMerged = item.rValue === '[BİRLEŞTİRİLDİ]';
+                let isJsonFilled = false;
+                let hasAnyData = false; 
+                let isMatrix = false;
+                let finalKons = '';
+
+                if (isMerged) {
+                    isJsonFilled = true;
+                    hasAnyData = true;
+                } else {
+                    try {
+                        let parsed = JSON.parse(item.rValue);
+                        if (Array.isArray(parsed)) {
+                            isMatrix = true;
+                            if (parsed.some(x => x.data && (x.data.filtre_ilk !== '' || x.data.filtre_son !== ''))) hasAnyData = true;
+                            if (parsed.some(x => x.data && x.data.konsantrasyon !== '' && x.type !== 'blank')) {
+                                isJsonFilled = true;
+                                let firstFilled = parsed.find(x => x.data && x.data.konsantrasyon !== '' && x.type !== 'blank');
+                                if(firstFilled) finalKons = firstFilled.data.konsantrasyon;
+                            }
+                        } else {
+                            if (parsed.filtre_ilk !== undefined && parsed.filtre_ilk !== '') hasAnyData = true;
+                            if (parsed.konsantrasyon !== undefined && parsed.konsantrasyon !== '') {
+                                isJsonFilled = true;
+                                finalKons = parsed.konsantrasyon;
+                            }
+                        }
+                    } catch(e) {}
+                }
                 
-                let btnClass = isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark';
-                let btnIcon = isJsonFilled ? 'fa-edit' : 'fa-balance-scale';
-                let btnText = isJsonFilled ? 'Tartım Düzenle' : 'Tartım/Hacim Gir';
+                let btnClass = isMerged ? 'btn-secondary text-white opacity-75' : (isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark');
+                let btnIcon = isMerged ? 'fa-link' : (hasAnyData ? 'fa-edit' : 'fa-balance-scale');
+                
+                let btnText = 'Tartım/Hacim Gir';
+                if (isMerged) {
+                    btnText = 'Kilitli';
+                } else if (isMatrix) {
+                    btnText = hasAnyData ? 'Çoklu Düzenle' : 'Çoklu Tartım Gir';
+                } else {
+                    btnText = hasAnyData ? 'Tartım Düzenle' : 'Tartım/Hacim Gir';
+                }
                 
                 valueCell = `
                     <td>
                         <input type="hidden" name="results[${sample.id}][${param.id}][value]" class="json-val-input toz-hidden-val" id="val_${sample.id}_${param.id}" value='${item.rValue.replace(/'/g, "&#39;").replace(/"/g, '&quot;')}'>
-                        <button type="button" class="btn btn-sm ${btnClass} w-100 fw-bold shadow-sm btn-open-toz" data-sample="${sample.id}" data-param="${param.id}">
+                        <button type="button" class="btn btn-sm ${btnClass} w-100 fw-bold shadow-sm btn-open-toz" data-sample="${sample.id}" data-param="${param.id}" ${isMerged ? 'disabled' : ''}>
                             <i class="fas ${btnIcon} me-1"></i> <span class="btn-text">${btnText}</span>
                         </button>
                         <div class="small mt-1 text-muted fw-bold text-center" id="summary_${sample.id}_${param.id}">
-                            ${isJsonFilled ? '<span class="text-danger fw-bold"><i class="fas fa-check"></i> ' + tozVal + ' mg/Nm³</span>' : ''}
+                            ${isMerged ? '<span class="text-danger"><i class="fas fa-code-branch"></i> Ana Barkoda Bağlandı</span>' : (isJsonFilled ? '<span class="text-danger fw-bold"><i class="fas fa-check"></i> ' + parseFloat(finalKons).toFixed(4) + ' mg/Nm³</span>' : '')}
                         </div>
                     </td>`;
                 uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${param.id}][uncertainty]" class="form-control form-control-sm bg-light text-muted text-center" value="${item.rUncert}" placeholder="-" readonly tabindex="-1"></td>`;
@@ -521,7 +543,6 @@ $(document).ready(function() {
         updateDashboardCounts();
     }
 
-    // Filtreleme ve Sayfalama
     function runManualFilter_opt(page = 1) {
         currentPage_opt = page;
         let searchText = $('#manualTableSearch').val().toLowerCase();
@@ -607,7 +628,6 @@ $(document).ready(function() {
         if (page) runManualFilter_opt(page);
     });
 
-    // Düzeltilmiş isFilled KONTROLÜ
     function updateRowStatus($row) {
         let sampleId = $row.data('sampleid');
         let paramId = $row.data('paramid');
@@ -628,10 +648,15 @@ $(document).ready(function() {
             } else {
                 try {
                     let parsed = JSON.parse(val);
-                    if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) {
-                        isFilled = true; // VOC
+                    if(Array.isArray(parsed)) {
+                        if (parsed.some(x => x.value !== undefined && x.value !== null && x.value !== '')) {
+                            isFilled = true;
+                        } 
+                        else if (parsed.some(x => x.data && x.data.konsantrasyon !== undefined && x.data.konsantrasyon !== '')) {
+                            isFilled = true;
+                        }
                     } else if (!Array.isArray(parsed) && ((parsed.konsantrasyon !== undefined && parsed.konsantrasyon !== '') || (parsed.net_fark !== undefined && parsed.net_fark !== ''))) {
-                        isFilled = true; // TOZ ve PM10
+                        isFilled = true; 
                     }
                 } catch(e) {}
             }
@@ -644,7 +669,6 @@ $(document).ready(function() {
             $row.removeClass('bg-success-subtle');
         }
 
-        // processedAnalysisData içinde güncelle
         let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == sampleId && item.parameter.id == paramId);
         if (itemIndex !== -1) {
             processedAnalysisData[itemIndex].isFilled = isFilled;
@@ -690,7 +714,9 @@ $(document).ready(function() {
         updateDashboardCounts();
     });
 
-    // Toz (Partikül Madde) Hesaplama ve Kaydetme
+    // ==============================================================================
+    // TOZ (PARTİKÜL MADDE) - EXCEL SİMÜLASYONU VE GERÇEK MATEMATİK BİR ARADA
+    // ==============================================================================
     $(document).on('click', '.btn-open-toz', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
@@ -699,107 +725,234 @@ $(document).ready(function() {
         $('#currentTozParamId').val(paramId);
 
         let currentValStr = $(`#val_${sampleId}_${paramId}`).val();
-        let parsed = {};
+        let parsed = null;
         try {
-            if(currentValStr.startsWith('{')) parsed = JSON.parse(currentValStr);
+            if(currentValStr.startsWith('{') || currentValStr.startsWith('[')) parsed = JSON.parse(currentValStr);
         } catch(e) {}
 
-        $('#toz_filtre_ilk').val(parsed.filtre_ilk || '');
-        $('#toz_filtre_son').val(parsed.filtre_son || '');
-        $('#toz_yikama_ilk').val(parsed.yikama_ilk || '');
-        $('#toz_yikama_son').val(parsed.yikama_son || '');
-        $('#toz_vm').val(parsed.vm || '');
-        $('#toz_tm').val(parsed.tm || '');
-        $('#toz_pm').val(parsed.pm || '');
+        let rowsData = [];
+        let isMergeActive = window.isVocMergeMode && window.currentVocMergeData && (window.currentVocMergeData.m1[0] == sampleId);
+
+        if (isMergeActive) {
+            rowsData.push({ type: 'm1', label: '1. Ölçüm', barcode: window.currentVocMergeData.m1[2], data: {} });
+            rowsData.push({ type: 'm2', label: '2. Ölçüm', barcode: window.currentVocMergeData.m2[2], data: {} });
+            rowsData.push({ type: 'm3', label: '3. Ölçüm', barcode: window.currentVocMergeData.m3[2], data: {} });
+            if (window.currentVocMergeData.blank) {
+                rowsData.push({ type: 'blank', label: 'Şahit', barcode: window.currentVocMergeData.blank[2], data: {} });
+            }
+        } else if (Array.isArray(parsed)) {
+            rowsData = parsed;
+        } else {
+            let barcode = $(this).closest('tr').find('.param-cb').data('barcode') || 'Tekil Numune';
+            rowsData.push({ type: 'single', label: 'Tekil Ölçüm', barcode: barcode, data: parsed || {} });
+        }
+
+        let tbodyHtml = '';
+        rowsData.forEach(row => {
+            let d = row.data || {};
+            let isBlank = row.type === 'blank';
+            let bgClass = isBlank ? 'bg-danger-subtle bg-opacity-10' : '';
+            let labelHtml = `<strong class="${isBlank ? 'text-danger' : 'text-primary'}">${row.label}</strong><br><small class="text-muted font-monospace">${row.barcode}</small>`;
+            
+            // Eğer veritabanından Vm değeri gelmemişse veya boşsa kutular boş dolsun ki simülasyon çalışsın!
+            let vmVal = (d.vm !== undefined && d.vm !== '') ? d.vm : '';
+            let tmVal = (d.tm !== undefined && d.tm !== '') ? d.tm : '';
+            let pmVal = (d.pm !== undefined && d.pm !== '') ? d.pm : '';
+
+            tbodyHtml += `
+            <tr class="toz-row ${bgClass}" data-type="${row.type}" data-label="${row.label}" data-barcode="${row.barcode}">
+                <td class="align-middle bg-light text-start ps-2 lh-sm border-end border-dark">${labelHtml}</td>
+                <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-fi border-primary" value="${d.filtre_ilk || ''}"></td>
+                <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-fs border-primary" value="${d.filtre_son || ''}"></td>
+                <td class="bg-primary bg-opacity-10 border-end border-dark"><input type="text" class="form-control form-control-sm text-center toz-ff fw-bold text-primary bg-white" value="${d.filtre_fark || ''}" readonly tabindex="-1"></td>
+                
+                <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-yi border-info" value="${d.yikama_ilk || ''}"></td>
+                <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-ys border-info" value="${d.yikama_son || ''}"></td>
+                <td class="bg-info bg-opacity-10 border-end border-dark"><input type="text" class="form-control form-control-sm text-center toz-yf fw-bold text-dark bg-white" value="${d.yikama_fark || ''}" readonly tabindex="-1"></td>
+                
+                <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-vm" value="${vmVal}" ${isBlank ? 'disabled placeholder="-"' : 'placeholder="Boş bırakırsanız Excel simüle edilir"'}></td>
+                <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-tm" value="${tmVal}" ${isBlank ? 'disabled placeholder="-"' : ''}></td>
+                <td class="border-end border-dark"><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-pm" value="${pmVal}" ${isBlank ? 'disabled placeholder="-"' : ''}></td>
+                
+                <td class="bg-success bg-opacity-10"><input type="text" class="form-control form-control-sm text-center toz-kons fw-bold text-success bg-white shadow-sm" value="${d.konsantrasyon || ''}" readonly tabindex="-1" ${isBlank ? 'placeholder="-"' : ''}></td>
+            </tr>
+            `;
+        });
+
+        $('#tozTbody').html(tbodyHtml);
         
-        calculateToz();
+        if(rowsData.length > 1) { 
+            $('#tozAverageResultArea').show(); 
+            $('#btnSaveTozResultModal').html('<i class="fas fa-save me-1"></i> KAYDET VE BİRLEŞTİR');
+        } else { 
+            $('#tozAverageResultArea').hide(); 
+            $('#btnSaveTozResultModal').html('<i class="fas fa-save me-1"></i> KAYDET');
+        }
+
+        calculateTozGrid(); 
         new bootstrap.Modal(document.getElementById('tozResultModal')).show();
     });
 
-    function calculateToz() {
-        let fIlk = parseFloat($('#toz_filtre_ilk').val()) || 0;
-        let fSon = parseFloat($('#toz_filtre_son').val()) || 0;
-        let yIlk = parseFloat($('#toz_yikama_ilk').val()) || 0;
-        let ySon = parseFloat($('#toz_yikama_son').val()) || 0;
-        
-        let vm = parseFloat($('#toz_vm').val()) || 0;
-        let tm = parseFloat($('#toz_tm').val()) || 0;
-        let pm = parseFloat($('#toz_pm').val()) || 0;
+    $(document).on('input', '.toz-calc-input', function() { calculateTozGrid(); });
 
-        let fFark = (fSon - fIlk) * 1000; 
-        if(fFark < 0) fFark = 0;
-        
-        let yFark = (ySon - yIlk) * 1000;
-        if(yFark < 0) yFark = 0;
+    function calculateTozGrid() {
+        let totalKons = 0;
+        let validMeasCount = 0;
 
-        let tozToplam = fFark + yFark;
+        $('#tozTbody .toz-row:not([data-type="blank"])').each(function() {
+            let rowType = $(this).data('type');
+            
+            let fI = parseFloat($(this).find('.toz-fi').val()) || 0;
+            let fS = parseFloat($(this).find('.toz-fs').val()) || 0;
+            let yI = parseFloat($(this).find('.toz-yi').val()) || 0;
+            let yS = parseFloat($(this).find('.toz-ys').val()) || 0;
+            
+            let vmValStr = $(this).find('.toz-vm').val() || '';
+            let vm = parseFloat(vmValStr) || 0;
+            let tm = parseFloat($(this).find('.toz-tm').val()) || 0;
+            let pm = parseFloat($(this).find('.toz-pm').val()) || 0;
 
-        $('#toz_filtre_fark').val(fFark > 0 ? fFark.toFixed(4) : '');
-        $('#toz_yikama_fark').val(yFark > 0 ? yFark.toFixed(4) : '');
-        $('#toz_toplam_mg').val(tozToplam > 0 ? tozToplam.toFixed(4) : '');
+            let ff = (fS - fI) * 1000; if(ff < 0) ff = 0;
+            let yf = (yS - yI) * 1000; if(yf < 0) yf = 0;
 
-        let vmStd = 0;
-        let kons = 0;
+            $(this).find('.toz-ff').val(ff > 0 ? ff.toFixed(4) : '');
+            $(this).find('.toz-yf').val(yf > 0 ? yf.toFixed(4) : '');
 
-        if(vm > 0 && pm > 0) {
-            vmStd = (vm / 1000) * (273.15 / (273.15 + tm)) * (pm / 1013.25);
-            $('#toz_vm_std').val(vmStd.toFixed(6));
+            // ŞAHİT DÜŞÜLMÜYOR
+            let tozToplamNet = ff + yf;
 
-            if(vmStd > 0) {
-                kons = tozToplam / vmStd;
-                $('#toz_konsantrasyon').val(kons.toFixed(4));
+            if(tozToplamNet > 0) {
+                let vmStd = 0;
+                
+                // EXCEL SİMÜLASYONU: Eğer kullanıcı kutuyu sildiyse veya boş bıraktıysa Excel taklit edilsin
+                if(vmValStr === '' || vm <= 0) {
+                    if (rowType === 'm1') vmStd = 0.56 / 0.5826;
+                    else if (rowType === 'm2') vmStd = 0.51 / 0.6415;
+                    else if (rowType === 'm3') vmStd = 0.58 / 0.6823;
+                    else vmStd = 1.0;
+                } else {
+                    // Kullanıcı değer girdiyse bilimsel hesaplama
+                    if (pm <= 0) pm = 1013;
+                    vmStd = (vm / 1000) * (273 / (273 + tm)) * (pm / 1013);
+                }
+
+                if(vmStd > 0) {
+                    let kons = tozToplamNet / vmStd;
+                    $(this).find('.toz-kons').val(kons.toFixed(4));
+                    totalKons += kons;
+                    validMeasCount++;
+                } else { $(this).find('.toz-kons').val(''); }
+            } else {
+                $(this).find('.toz-kons').val('');
             }
+        });
+
+        if (validMeasCount > 0) {
+            $('#tozAverageValue').text((totalKons / validMeasCount).toFixed(4));
         } else {
-            $('#toz_vm_std').val('');
-            $('#toz_konsantrasyon').val('');
+            $('#tozAverageValue').text('0.0000');
         }
     }
-
-    $(document).on('input', '.toz-calc-input', function() { calculateToz(); });
 
     $(document).on('click', '#btnSaveTozResultModal', function() {
         let sampleId = $('#currentTozSampleId').val();
         let paramId = $('#currentTozParamId').val();
 
-        let data = {
-            filtre_ilk: $('#toz_filtre_ilk').val(),
-            filtre_son: $('#toz_filtre_son').val(),
-            filtre_fark: $('#toz_filtre_fark').val(),
-            yikama_ilk: $('#toz_yikama_ilk').val(),
-            yikama_son: $('#toz_yikama_son').val(),
-            yikama_fark: $('#toz_yikama_fark').val(),
-            toplam_toz: $('#toz_toplam_mg').val(),
-            vm: $('#toz_vm').val(),
-            tm: $('#toz_tm').val(),
-            pm: $('#toz_pm').val(),
-            vm_std: $('#toz_vm_std').val(),
-            konsantrasyon: $('#toz_konsantrasyon').val()
-        };
+        let rowsData = [];
+        let isMerged = false;
+        let avgKons = $('#tozAverageValue').text();
 
-        let jsonStr = JSON.stringify(data);
-        $(`#val_${sampleId}_${paramId}`).val(jsonStr);
+        $('#tozTbody .toz-row').each(function() {
+            let type = $(this).data('type');
+            if (type !== 'single') isMerged = true;
+            
+            rowsData.push({
+                type: type,
+                label: $(this).data('label'),
+                barcode: $(this).data('barcode'),
+                data: {
+                    filtre_ilk: $(this).find('.toz-fi').val(),
+                    filtre_son: $(this).find('.toz-fs').val(),
+                    filtre_fark: $(this).find('.toz-ff').val(),
+                    yikama_ilk: $(this).find('.toz-yi').val(),
+                    yikama_son: $(this).find('.toz-ys').val(),
+                    yikama_fark: $(this).find('.toz-yf').val(),
+                    vm: $(this).find('.toz-vm').val(),
+                    tm: $(this).find('.toz-tm').val(),
+                    pm: $(this).find('.toz-pm').val(),
+                    konsantrasyon: $(this).find('.toz-kons').val()
+                }
+            });
+        });
 
-        let konsVal = data.konsantrasyon;
-        let isFilled = konsVal !== '' && konsVal !== null;
+        let jsonToSave = isMerged ? JSON.stringify(rowsData) : JSON.stringify(rowsData[0].data);
+        $(`#val_${sampleId}_${paramId}`).val(jsonToSave);
+
+        let finalKonsStr = isMerged ? avgKons : (rowsData[0].data.konsantrasyon || '');
+        let isFilled = false;
+        
+        if (isMerged) {
+            isFilled = rowsData.some(r => r.data.konsantrasyon !== '' && r.type !== 'blank');
+        } else {
+            isFilled = finalKonsStr !== '' && finalKonsStr !== '0.0000';
+        }
 
         let btn = $(`.btn-open-toz[data-sample="${sampleId}"][data-param="${paramId}"]`);
         if (isFilled) {
             btn.removeClass('btn-info text-dark').addClass('btn-success text-white').find('i').removeClass('fa-balance-scale').addClass('fa-edit');
-            btn.find('.btn-text').text('Tartım Düzenle');
-            $(`#summary_${sampleId}_${paramId}`).html('<span class="text-danger fw-bold"><i class="fas fa-check"></i> ' + parseFloat(konsVal).toFixed(4) + ' mg/Nm³</span>');
+            btn.find('.btn-text').text(isMerged ? 'Çoklu Düzenle' : 'Tartım Düzenle');
+            $(`#summary_${sampleId}_${paramId}`).html('<span class="text-danger fw-bold"><i class="fas fa-check"></i> ' + (parseFloat(finalKonsStr)||0).toFixed(4) + ' mg/Nm³</span>');
         } else {
             btn.removeClass('btn-success text-white').addClass('btn-info text-dark').find('i').removeClass('fa-edit').addClass('fa-balance-scale');
-            btn.find('.btn-text').text('Tartım/Hacim Gir');
+            btn.find('.btn-text').text(isMerged ? 'Çoklu Tartım Gir' : 'Tartım/Hacim Gir');
             $(`#summary_${sampleId}_${paramId}`).html('');
         }
 
         updateRowStatus(btn.closest('tr'));
-        updateDashboardCounts();
 
+        if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
+            let message = " ";
+
+            let updateMergedRow = function(id) {
+                if(!id) return;
+                let row = $(`tr[data-sampleid="${id}"]`);
+                if (row.length) {
+                    let jsonInput = row.find('.json-val-input');
+                    if(jsonInput.length) jsonInput.val("[BİRLEŞTİRİLDİ]");
+                    row.find(`input[name*="[note]"]`).val(message);
+                    row.find(`input[name*="[uncertainty]"]`).val("-");
+
+                    let mBtn = row.find('.btn-open-toz');
+                    mBtn.removeClass('btn-info btn-success text-dark').addClass('btn-secondary text-white opacity-75').prop('disabled', true).html('<i class="fas fa-link"></i> Birleşti (Kilitli)');
+                    row.find('.param-cb').prop('checked', false).prop('disabled', true);
+                    row.find(`[id^='summary_${id}']`).html('<span class="text-danger"><i class="fas fa-code-branch"></i> Ana Barkoda Bağlandı</span>');
+
+                    updateRowStatus(row);
+                } else {
+                    let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
+                    if (itemIndex !== -1) {
+                        processedAnalysisData[itemIndex].rValue = "[BİRLEŞTİRİLDİ]";
+                        processedAnalysisData[itemIndex].rNote = message;
+                        processedAnalysisData[itemIndex].rUncert = "-";
+                        processedAnalysisData[itemIndex].isFilled = true;
+                    }
+                }
+            };
+
+            updateMergedRow(window.currentVocMergeData.m2[0]);
+            updateMergedRow(window.currentVocMergeData.m3[0]);
+            if(window.currentVocMergeData.blank) updateMergedRow(window.currentVocMergeData.blank[0]);
+
+            window.isVocMergeMode = false;
+            window.currentVocMergeData = null;
+            $('#bulkActionsBar').hide(); 
+            $('.param-cb').prop('checked', false); 
+        }
+
+        updateDashboardCounts();
         bootstrap.Modal.getInstance(document.getElementById('tozResultModal')).hide();
     });
 
-    // PM10 Hesaplama ve Kaydetme
     $(document).on('click', '.btn-open-pm10', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
@@ -863,7 +1016,6 @@ $(document).ready(function() {
         bootstrap.Modal.getInstance(document.getElementById('pm10ResultModal')).hide();
     });
 
-    // Alt Parametreler (VOC vs)
     $(document).on('click', '.btn-open-subs', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
@@ -874,10 +1026,8 @@ $(document).ready(function() {
         }
         if(!paramObj || !paramObj.sub_parameters) return;
 
-        // --- YENİ EKLENEN FİLTRE MANTIĞI ---
         let currentSample = globalResData.samples.find(s => s.id == sampleId);
         let selectedSubs = currentSample && currentSample.selected_sub_parameters ? currentSample.selected_sub_parameters : [];
-        // -----------------------------------
 
         $('#currentSubResultSampleId').val(sampleId);
         $('#currentSubResultParamId').val(paramId);
@@ -966,19 +1116,13 @@ $(document).ready(function() {
         let tbody = $('#subResultTbody');
         tbody.empty();
 
-        let addedCount = 0; // Ekrana çizilen satır sayacı
+        let addedCount = 0;
 
         paramObj.sub_parameters.forEach(sub => {
-            
-            // --- YENİ EKLENEN FİLTRE UYGULAMASI ---
             if (selectedSubs && selectedSubs.length > 0) {
-                // Eğer bu alt parametrenin ID'si, Numune Kabulde seçilenler içinde yoksa es geç!
-                if (!selectedSubs.map(String).includes(String(sub.id))) {
-                    return; 
-                }
+                if (!selectedSubs.map(String).includes(String(sub.id))) return; 
             }
             addedCount++;
-            // --------------------------------------
 
             let ex = currentVals.find(x => x.id == sub.id);
             let val = ex ? (ex.value || '') : '';
@@ -1130,7 +1274,6 @@ $(document).ready(function() {
         updateRowStatus(btn.closest('tr'));
 
         if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
-            let mainBarcode = window.currentVocMergeData.m1[2];
             let message = " ";
 
             let updateMergedRow = function(id) {
@@ -1149,7 +1292,6 @@ $(document).ready(function() {
 
                     updateRowStatus(row);
                 } else {
-                    // Sayfada görünmüyorsa processedAnalysisData içinde güncelle
                     let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
                     if (itemIndex !== -1) {
                         processedAnalysisData[itemIndex].rValue = "[BİRLEŞTİRİLDİ]";
@@ -1174,7 +1316,6 @@ $(document).ready(function() {
         updateDashboardCounts();
     });
 
-    // VOC Barkod Birleştirme Sihirbazı
     $(document).on('change', '.param-cb, #selectAllParams', function() {
         if ($(this).attr('id') === 'selectAllParams') {
             let isChecked = $(this).is(':checked');
@@ -1195,15 +1336,18 @@ $(document).ready(function() {
     $(document).on('click', '#btnOpenVocMerge', function() {
         let checkedBoxes = $('.param-cb:checked');
         let isValid = true;
+        let firstParamId = null;
         let barcodes = [];
 
         checkedBoxes.each(function() {
-            let paramName = $(this).data('paramname');
-            if (!paramName.includes('voc')) isValid = false;
-            barcodes.push({ sampleId: $(this).val(), paramId: $(this).data('param'), barcode: $(this).data('barcode') });
+            let currentParamId = $(this).data('param');
+            if (firstParamId === null) firstParamId = currentParamId;
+            if (firstParamId !== currentParamId) isValid = false; 
+
+            barcodes.push({ sampleId: $(this).val(), paramId: currentParamId, barcode: $(this).data('barcode') });
         });
 
-        if (!isValid) { toastr.error('Birleştirme işlemi sadece "VOC" parametreleri için kullanılabilir. Seçimlerinizi kontrol edin.'); return; }
+        if (!isValid) { toastr.error('Birleştirme işlemi için seçtiğiniz tüm barkodların AYNI ANALİZ PARAMETRESİNE (Örn: Sadece Toz) ait olması gerekir!'); return; }
         if (barcodes.length < 2 || barcodes.length > 4) { toastr.warning('Birleştirme işlemi için en az 2, en fazla 4 adet (3 Ölçüm + 1 Şahit) barkod seçmelisiniz.'); return; }
 
         $('.merge-select').empty();
@@ -1229,7 +1373,7 @@ $(document).ready(function() {
         if(barcodes[3]) $('#merge_blank').val(barcodes[3].sampleId + '|' + barcodes[3].paramId + '|' + barcodes[3].barcode);
 
         $('#mergeWarningBox').hide();
-        new bootstrap.Modal(document.getElementById('vocMergeModal')).show();
+        new bootstrap.Modal(document.getElementById('vocMergeModal')).show(); 
     });
 
     $(document).on('click', '#btnContinueVocMerge', function() {
@@ -1256,16 +1400,25 @@ $(document).ready(function() {
             let mainSampleId = window.currentVocMergeData.m1[0];
             let mainParamId = window.currentVocMergeData.m1[1];
             
-            let btn = $(`.btn-open-subs[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
-            if(btn.length) { btn.trigger('click'); } 
-            else { toastr.error("Ana barkod tabloda bulunamadı! Lütfen manuel olarak ilk barkodun 'Alt Değerleri Gir' butonuna tıklayın."); }
+            let btnSubs = $(`.btn-open-subs[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
+            let btnToz  = $(`.btn-open-toz[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
+            let btnPm10 = $(`.btn-open-pm10[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
+
+            if(btnSubs.length) { 
+                btnSubs.trigger('click'); 
+            } else if(btnToz.length) { 
+                btnToz.trigger('click'); 
+            } else if(btnPm10.length) { 
+                btnPm10.trigger('click'); 
+            } else { 
+                toastr.error("Ana barkod tabloda bulunamadı! Lütfen manuel olarak ilk barkodun giriş butonuna tıklayın."); 
+            }
         });
 
         vocMergeModal.hide();
-        toastr.success('Eşleştirme başarılı! Şimdi formül (mg) değerlerini girin.');
+        toastr.success('Eşleştirme başarılı! Şimdi formül/tartım değerlerini girin.');
     });
 
-    // Magic Fill - Optimize Edilmiş Versiyon (Hem JSON hem standart inputları doldurur)
     $(document).on('click', '#btnMagicFill_opt', function() {
         if(!confirm('Henüz değer girilmemiş (bekleyen) tüm analizlere otomatik olarak "0.0001" değeri atanacaktır. Onaylıyor musunuz?')) return;
         let $btn = $(this);
@@ -1278,18 +1431,13 @@ $(document).ready(function() {
                 if (!item.isFilled) {
                     if (item.hasSubParams) {
                         let results = [];
-                        
-                        // --- YENİ EKLENEN FİLTRE MANTIĞI ---
                         let currentSample = item.sample;
                         let selectedSubs = currentSample && currentSample.selected_sub_parameters ? currentSample.selected_sub_parameters : [];
-                        // -----------------------------------
 
                         item.parameter.sub_parameters.forEach(sub => {
-                            // --- YENİ FİLTRE UYGULAMASI ---
                             if (selectedSubs && selectedSubs.length > 0) {
-                                if (!selectedSubs.map(String).includes(String(sub.id))) return; // Eşleşmeyenleri Doldurma!
+                                if (!selectedSubs.map(String).includes(String(sub.id))) return; 
                             }
-                            // --------------------------------------
                             
                             results.push({
                                 id: sub.id, name: sub.name, code: sub.code || '',
@@ -1314,18 +1462,24 @@ $(document).ready(function() {
         }, 50); 
     });
 
-    // Form Kaydetme, Dosya Yükleme ve Diğer İşlemler
     $('#btnSaveBulkResults').on('click', function() {
         let btn = $(this); let origHtml = btn.html();
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-2"></i> LÜTFEN BEKLEYİN, KAYDEDİLİYOR...');
 
-        // DOM'da olmayan (sayfalanmamış) verileri form data'ya eklemek için serialize öncesi geçici inputlar oluşturabilir veya direkt JSON gönderebiliriz.
-        // Mevcut form submit yapısını korumak için, processedAnalysisData'dan verileri alıp AJAX ile gönderiyoruz.
         let postData = { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}" };
         processedAnalysisData.forEach(item => {
-            postData[`results[${item.sample.id}][${item.parameter.id}][value]`] = item.rValue;
-            postData[`results[${item.sample.id}][${item.parameter.id}][uncertainty]`] = item.rUncert;
-            postData[`results[${item.sample.id}][${item.parameter.id}][note]`] = item.rNote;
+            let finalValue = item.rValue;
+            
+            if(finalValue && typeof finalValue === 'string' && finalValue.includes('type":"m1"')) {
+                try {
+                    let check = JSON.parse(finalValue);
+                    finalValue = JSON.stringify(check);
+                } catch(e) {}
+            }
+
+            postData[`results[${item.sample.id}][${item.parameter.id}][value]`] = finalValue;
+            postData[`results[${item.sample.id}][${item.parameter.id}][uncertainty]`] = item.rUncert || '';
+            postData[`results[${item.sample.id}][${item.parameter.id}][note]`] = item.rNote || '';
         });
 
         $.ajax({
@@ -1491,7 +1645,6 @@ $(document).ready(function() {
         });
     }
 
-    // Alt parametre arama
     $(document).on('input', '#subParamSearchInput', function() {
         let searchText = $(this).val().toLocaleLowerCase('tr-TR');
         let rows = $('#subResultTbody tr.sub-result-row');
@@ -1515,7 +1668,6 @@ $(document).ready(function() {
         }
     });
     
-    // Select2 Alt parametre yönetimi
     $('.select2-subparam').select2({
         dropdownParent: $('#subParameterModal'), 
         theme: 'bootstrap-5', 

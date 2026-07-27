@@ -32,11 +32,12 @@
             <i class="fas fa-comments me-2"></i>GÖRÜŞME VE AKTİVİTE YÖNETİMİ
         </h5>
         <div class="d-flex gap-2">
-            @if($perm && $perm->can_create)
+            
+            {{-- Yetki kısıtlaması kaldırıldı, tüm kullanıcılar butonu görebilir --}}
             <a href="{{ route('admin.activities.create') }}" class="btn btn-sm btn-primary px-4 fw-bold shadow-sm">
                 <i class="fas fa-plus me-1"></i> YENİ AKTİVİTE EKLE
             </a>
-            @endif
+            
             <button type="button" class="btn btn-sm btn-light border px-4 fw-bold shadow-sm" onclick="location.reload();">
                 <i class="fas fa-sync me-1"></i> YENİLE
             </button>

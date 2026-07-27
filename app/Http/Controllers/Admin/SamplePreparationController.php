@@ -160,6 +160,19 @@ class SamplePreparationController extends Controller
         if ($samples->isEmpty()) {
             return response()->json(['status' => 'empty', 'message' => 'Bu teklife ait işlem bekleyen numune bulunamadı.']);
         }
+
+        // YENİ EKLENEN KISIM: Alt parametre ID'lerini İsimlere çevirip numuneye ekliyoruz
+        foreach($samples as $sample) {
+            $sample->sub_parameter_names = '-';
+            if (!empty($sample->selected_sub_parameters)) {
+                // Seçili ID'leri veritabanından bul ve isimlerini aralarına virgül koyarak birleştir
+                $names = \App\Models\SubParameter::whereIn('id', $sample->selected_sub_parameters)->pluck('name')->toArray();
+                if(count($names) > 0) {
+                    $sample->sub_parameter_names = implode(', ', $names);
+                }
+            }
+        }
+
         return response()->json(['status' => 'success', 'data' => $samples]);
     }
 

@@ -284,7 +284,7 @@
                                             $customerName = $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmeyen Müşteri';
                                             $lastAccepted = $samples->max('accepted_at');
                                         @endphp
-                                    <tr>
+                                    <tr data-date="{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('Y-m-d') : '' }}">
                                         <td class="fw-bold text-primary fs-5 align-middle">{{ $offer->offer_no ?? '-' }}</td>
                                         <td class="fw-bold text-danger align-middle"><i class="fas fa-building me-1"></i> {{ $customerName }}</td>
                                         <td class="text-center align-middle"><span class="badge bg-dark fs-6">{{ $samples->count() }} Numune</span></td>
@@ -469,11 +469,43 @@ $(document).ready(function() {
         }
     });
 
-    let historyTable = $('#acceptedSamplesTable').DataTable({
-        "language": { "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
-        "order": false, "pageLength": 15
-    });
+    // Son 3 ayın tarihini hesapla
+let threeMonthsAgo = new Date();
+threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
 
+// DataTables için akıllı tarih ve arama filtresi
+$.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+    // Sadece geçmiş kabuller tablosunda çalışsın
+    if (settings.nTable.id !== 'acceptedSamplesTable') return true;
+
+    let searchInput = settings.oPreviousSearch.sSearch; // DataTables arama kutusu
+    let filterVal = $('#historyFilter').val();          // Teklif seçimi kutusu
+
+    // Eğer kullanıcı arama yapıyorsa veya filtre seçmişse TÜM kayıtları göster
+    if (searchInput || filterVal) {
+        return true; 
+    }
+
+    // Arama yoksa sadece son 3 aya ait kayıtları göster
+    let row = $(settings.aoData[dataIndex].nTr);
+    let rowDateStr = row.attr('data-date');
+    
+    if (rowDateStr) {
+        let rowDate = new Date(rowDateStr);
+        if (rowDate >= threeMonthsAgo) {
+            return true;
+        }
+        return false; // 3 aydan eski olanları listeden gizle
+    }
+    
+    return true;
+});
+
+// Tablo Tanımlaması (Mevcut Kodunuz)
+let historyTable = $('#acceptedSamplesTable').DataTable({
+    "language": { "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
+    "order": false, "pageLength": 15
+});
     $('#historyFilter').select2({ theme: 'bootstrap-5', dropdownParent: $('#historyPane') }).on('change', function() {
         let val = $(this).val();
         historyTable.column(0).search(val ? '^' + $.fn.dataTable.util.escapeRegex(val) + '$' : '', true, false).draw();
