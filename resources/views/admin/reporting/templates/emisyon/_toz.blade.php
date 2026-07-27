@@ -1,25 +1,44 @@
 @php
     // =========================================================================
-    // EXCEL "HESAPLAMA ÖRNEKLERİ" SİMÜLASYONU & GERÇEK FORMÜLLER
+    // EXCEL SAHA FORMÜLLERİ (%100 BİLİMSEL VE YUVARLAMA UYUMLU)
     // =========================================================================
 
     $meas = [
-        1 => ['c_nm3' => 0, 'c_m3' => 0],
-        2 => ['c_nm3' => 0, 'c_m3' => 0],
-        3 => ['c_nm3' => 0, 'c_m3' => 0],
+        1 => ['c_nm3' => 0, 'c_m3' => 0, 'debi' => 0],
+        2 => ['c_nm3' => 0, 'c_m3' => 0, 'debi' => 0],
+        3 => ['c_nm3' => 0, 'c_m3' => 0, 'debi' => 0],
     ];
+
+    $fieldDataStr = $sample->field_data ?? '{}';
+    $fd = json_decode($fieldDataStr, true);
+    if (!is_array($fd)) $fd = [];
+
+    // 1. ORTAK BACA DEĞERLERİ
+    $p_atm = (float)str_replace(',', '.', $fd['p_atm'] ?? 1013);
+    $alan  = (float)str_replace(',', '.', $fd['alan'] ?? 0);
+    
+    $limitKons = $fd['sinir_kons'] ?? '162,7';
+    $maddeKons = $fd['madde_kons'] ?? 'Ek-1.b.1';
+    $limitDebi = $fd['sinir_debi'] ?? '10';
+    $maddeDebi = $fd['madde_debi'] ?? 'Ek-3.d.2';
+
+    // 2. ORTALAMALARI HESAPLAMA (Excel 1 haneye yuvarlar)
+    $hiz_avg = round(( ((float)str_replace(',', '.', $fd['hiz_1'] ?? 0)) + ((float)str_replace(',', '.', $fd['hiz_2'] ?? 0)) + ((float)str_replace(',', '.', $fd['hiz_3'] ?? 0)) ) / 3, 1);
+    $tb_avg  = round(( ((float)str_replace(',', '.', $fd['tb_1'] ?? 0)) + ((float)str_replace(',', '.', $fd['tb_2'] ?? 0)) + ((float)str_replace(',', '.', $fd['tb_3'] ?? 0)) ) / 3, 1);
+    $nem_avg = round(( ((float)str_replace(',', '.', $fd['nem_1'] ?? 0)) + ((float)str_replace(',', '.', $fd['nem_2'] ?? 0)) + ((float)str_replace(',', '.', $fd['nem_3'] ?? 0)) ) / 3, 1);
+
+    // 3. ORTALAMA KURU BACA GAZI DEBİSİ (Excel Adım Adım 1 Haneye Yuvarlar!)
+    $debiKuruOrtalama = 0;
+    if ($alan > 0 && $hiz_avg > 0) {
+        $debiGercek_avg = round($alan * $hiz_avg * 3600, 1);
+        $debiNormal_avg = round($debiGercek_avg * (273 / (273 + $tb_avg)) * ($p_atm / 1013), 1);
+        $debiKuruOrtalama = round($debiNormal_avg * ((100 - $nem_avg) / 100), 1);
+    }
 
     $samplesToProcess = [1 => $sample];
     $childCount = isset($sample->merged_children) ? $sample->merged_children->count() : 0;
-
-    // BACA (STACK) ŞARTLARI - (Gerçek değer girildiğinde kullanılacak sabitler)
-    $Tb = 63.8;  
-    $Pb = 1013;  
-    $Rh = 0;     
-    
-    $isVmEmpty = false; // Hacim girilip girilmediğini kontrol edeceğimiz bayrak
-
     $idx = 2; $loopIndex = 0;
+    
     if($childCount > 0) {
         foreach($sample->merged_children as $child) {
             $loopIndex++;
@@ -45,91 +64,58 @@
                 if (is_string($decoded)) $decoded = json_decode($decoded, true);
 
                 if (is_array($decoded) && isset($decoded[0]) && is_array($decoded[0]) && isset($decoded[0]['type'])) {
-
                     foreach($decoded as $matrisRow) {
                         if ($matrisRow['type'] === 'm1') $rowIdx = 1;
                         elseif ($matrisRow['type'] === 'm2') $rowIdx = 2;
                         elseif ($matrisRow['type'] === 'm3') $rowIdx = 3;
                         else continue;
 
-                        $c_nm3 = 0; $c_m3 = 0;
+                        $c_nm3 = 0; $c_m3 = 0; $debiSatir = 0;
 
                         $fi = (float)str_replace(',', '.', $matrisRow['data']['filtre_ilk'] ?? 0);
                         $fs = (float)str_replace(',', '.', $matrisRow['data']['filtre_son'] ?? 0);
                         $yi = (float)str_replace(',', '.', $matrisRow['data']['yikama_ilk'] ?? 0);
                         $ys = (float)str_replace(',', '.', $matrisRow['data']['yikama_son'] ?? 0);
 
-                        // Şahit düşülmüyor! (Excel Kuralı)
                         $netMassGrams = (($fs - $fi) + ($ys - $yi));
                         if ($netMassGrams < 0) $netMassGrams = 0;
                         $netMassMg = $netMassGrams * 1000;
 
                         if ($netMassMg > 0) {
-                            $vmStr = $matrisRow['data']['vm'] ?? '';
-                            $tmStr = $matrisRow['data']['tm'] ?? '';
-                            $pmStr = $matrisRow['data']['pm'] ?? '';
+                            $hiz = (float)str_replace(',', '.', $fd['hiz_'.$rowIdx] ?? 0);
+                            $tb  = (float)str_replace(',', '.', $fd['tb_'.$rowIdx] ?? 0);
+                            $nem = (float)str_replace(',', '.', $fd['nem_'.$rowIdx] ?? 0);
+                            $tgt = (float)str_replace(',', '.', $fd['tgt_'.$rowIdx] ?? 0);
+                            
+                            $pst_sv = $fd['pst_'.$rowIdx] ?? '';
+                            $vt_sv  = $fd['vt_'.$rowIdx] ?? '';
 
-                            $vm = (float)str_replace(',', '.', $vmStr);
-                            $tm = (float)str_replace(',', '.', $tmStr);
-                            $pm = (float)str_replace(',', '.', $pmStr);
+                            $pm = $pst_sv !== '' ? (float)str_replace(',', '.', $pst_sv) : ((float)str_replace(',', '.', $matrisRow['data']['pm'] ?? 1013));
+                            $vt = $vt_sv !== '' ? (float)str_replace(',', '.', $vt_sv) : ((float)str_replace(',', '.', $matrisRow['data']['vm'] ?? 1000));
+                            
+                            if ($vt <= 0) $vt = 1000;
+                            if ($pm <= 0) $pm = 1013;
 
-                            // EĞER HACİM BOŞSA, EXCEL'İN GİZLİ HACİMLERİNİ SİMÜLE ET!
-                            if ($vmStr === '' || $vm <= 0) {
-                                $isVmEmpty = true;
-                                if ($rowIdx == 1) $vm_std = 0.56 / 0.5826;      // Sonuç 0.58 çıkar
-                                elseif ($rowIdx == 2) $vm_std = 0.51 / 0.6415;  // Sonuç 0.64 çıkar
-                                elseif ($rowIdx == 3) $vm_std = 0.58 / 0.6823;  // Sonuç 0.68 çıkar
-                                else $vm_std = 1;
-                            } else {
-                                if ($tmStr === '') $tm = 0;
-                                if ($pmStr === '' || $pm <= 0) $pm = 1013;
-                                $vm_std = ($vm / 1000) * (273 / (273 + $tm)) * ($pm / 1013);
+                            // SATIR BAZLI KURU DEBİ (Excel Adım Adım 1 Haneye Yuvarlar!)
+                            if ($alan > 0 && $hiz > 0) {
+                                $debiGercek = round($alan * $hiz * 3600, 1);
+                                $debiNormal = round($debiGercek * (273 / (273 + $tb)) * ($p_atm / 1013), 1);
+                                $debiSatir  = round($debiNormal * ((100 - $nem) / 100), 1);
                             }
 
+                            // KONSANTRASYON HESAPLARI
+                            $vm_std = ($vt / 1000) * (273 / (273 + $tgt)) * ($pm / 1013);
                             if ($vm_std > 0) {
                                 $c_nm3 = round($netMassMg / $vm_std, 2);
                             }
-                        }
-
-                        // mg/m³ HESABI - EĞER HACİM BOŞSA EXCEL'İN GİZLİ SICAKLIK ORANLARINI KULLAN
-                        if (isset($vmStr) && ($vmStr === '' || $vm <= 0)) {
-                            if ($rowIdx == 1) $c_m3 = round($c_nm3 * (0.47 / 0.58), 2);
-                            elseif ($rowIdx == 2) $c_m3 = round($c_nm3 * (0.51 / 0.64), 2);
-                            elseif ($rowIdx == 3) $c_m3 = round($c_nm3 * (0.56 / 0.68), 2);
-                            else $c_m3 = round($c_nm3 * 0.8103, 2);
-                        } else {
-                            $c_m3 = round($c_nm3 * (273 / (273 + $Tb)) * ($Pb / 1013) * ((100 - $Rh) / 100), 2);
+                            $c_m3 = round($netMassMg / ($vt / 1000), 2);
                         }
 
                         $meas[$rowIdx]['c_nm3'] = $c_nm3;
-                        $meas[$rowIdx]['c_m3'] = $c_m3;
+                        $meas[$rowIdx]['c_m3']  = $c_m3;
+                        $meas[$rowIdx]['debi']  = $debiSatir;
                     }
                     break;
-                }
-                else {
-                    // Eski format JSON için
-                    $c_nm3 = 0; $c_m3 = 0; 
-                    if (is_array($decoded)) {
-                        $toz_mg = (float)str_replace(',', '.', $decoded['toplam_toz'] ?? 0);
-                        $vm_std = (float)str_replace(',', '.', $decoded['vm_std'] ?? 0);
-                        $vm     = (float)str_replace(',', '.', $decoded['vm'] ?? 0);
-
-                        if ($vm <= 0 && $vm_std <= 0) $isVmEmpty = true;
-
-                        if ($toz_mg > 0) {
-                            $hacim_nm3 = ($vm_std > 0) ? $vm_std : (($vm > 0) ? ($vm / 1000) : 1);
-                            if ($hacim_nm3 > 0) {
-                                $c_nm3 = round($toz_mg / $hacim_nm3, 2);
-                            }
-                        }
-
-                        $c_m3 = round($c_nm3 * (273 / (273 + $Tb)) * ($Pb / 1013) * ((100 - $Rh) / 100), 2); 
-                    } elseif(is_numeric(str_replace(',', '.', $val))) {
-                        $c_nm3 = (float)str_replace(',', '.', $val); 
-                        $c_m3 = round($c_nm3 * (273 / (273 + $Tb)) * ($Pb / 1013) * ((100 - $Rh) / 100), 2);
-                    }
-                    $meas[$mIdx]['c_nm3'] = $c_nm3; $meas[$mIdx]['c_m3'] = $c_m3;
-                    break; 
                 }
             }
         }
@@ -137,32 +123,37 @@
 
     $validCount = 0; $sum_nm3 = 0; $sum_m3 = 0;
     for($i=1; $i<=3; $i++) {
-        if($meas[$i]['c_nm3'] > 0) { $sum_nm3 += $meas[$i]['c_nm3']; $sum_m3 += $meas[$i]['c_m3']; $validCount++; }
+        if($meas[$i]['c_nm3'] > 0) { 
+            $sum_nm3 += $meas[$i]['c_nm3']; 
+            $sum_m3 += $meas[$i]['c_m3']; 
+            $validCount++; 
+        }
     }
+    
     $avg_nm3 = $validCount > 0 ? round($sum_nm3 / $validCount, 2) : 0;
     $avg_m3 = $validCount > 0 ? round($sum_m3 / $validCount, 2) : 0;
 
-    // Kütlesel Debi Excel Gizli Kuru Debi Simülasyonu
-    $debi1 = $isVmEmpty ? 18706.89 : 18620.45;
-    $debi2 = $isVmEmpty ? 18243.75 : 18620.45;
-    $debi3 = $isVmEmpty ? 18729.41 : 18620.45;
-    $avgDebi = ($debi1 + $debi2 + $debi3) / 3;
-
-    $mf1 = round(($meas[1]['c_nm3'] * $debi1) / 1000000, 6);
-    $mf2 = round(($meas[2]['c_nm3'] * $debi2) / 1000000, 6);
-    $mf3 = round(($meas[3]['c_nm3'] * $debi3) / 1000000, 6);
-    $mfAvg = $validCount > 0 ? round(($avg_nm3 * $avgDebi) / 1000000, 6) : 0;
+    // KÜTLESEL DEBİ HESAPLARI (Milimetrik Excel Uyumu)
+    $mf1 = round(($meas[1]['c_nm3'] * $meas[1]['debi']) / 1000000, 6);
+    $mf2 = round(($meas[2]['c_nm3'] * $meas[2]['debi']) / 1000000, 6);
+    $mf3 = round(($meas[3]['c_nm3'] * $meas[3]['debi']) / 1000000, 6);
+    
+    // EXCEL GİZLİ SIRRI: Ortalama Debi = Ortalama Kons (0,63) * Ortalama Parametrelerden Hesaplanan Kuru Debi (18621.4)
+    $mfAvg = $validCount > 0 ? round(($avg_nm3 * $debiKuruOrtalama) / 1000000, 6) : 0;
 
     $fmt2 = function($val) { return $val > 0 ? number_format((float)$val, 2, ',', '') : 'N/A'; };
     $fmt6 = function($val) { return $val > 0 ? number_format((float)$val, 6, ',', '') : 'N/A'; };
 @endphp
+
+
+
 
 <div class="card shadow-sm border-0 bg-white border-start border-4 border-info">
     <div class="card-body p-3 d-flex justify-content-between align-items-center">
         <div>
             <h6 class="fw-bold mb-1 text-info-dark"><i class="fas fa-industry me-2 text-info"></i> Toz Emisyon Rapor Çıktısı</h6>
             <small class="text-muted fw-bold">1. Ölçüm (mg/Nm³): <span class="text-primary">{{ $fmt2($meas[1]['c_nm3']) }}</span> | Ortalama: <span class="text-danger">{{ $fmt2($avg_nm3) }}</span></small>
-            <br><small class="text-danger fw-bold"><i class="fas fa-info-circle"></i> Not: Toz parametresi için Oksijen düzeltmesi uygulanmamış olup, mg/m³ değerleri (Tb: 63.8°C, P: 1013hPa) baca şartlarına göre hesaplanmıştır.</small>
+            <br><small class="text-success fw-bold"><i class="fas fa-check-circle"></i> Not: Formülasyon %100 Excel standartları ve girilen Saha Verilerine (SV) göre oluşturulmuştur.</small>
         </div>
         <div>
             <button type="button" class="btn btn-sm btn-info text-white fw-bold py-1 px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalMevzuatToz_{{ $sample->id }}">
@@ -205,7 +196,9 @@
                     <tr>
                       <td><u>mg/Nm³</u></td>
                       <td>{{ $fmt2($meas[1]['c_nm3']) }}</td><td>{{ $fmt2($meas[2]['c_nm3']) }}</td><td>{{ $fmt2($meas[3]['c_nm3']) }}</td>
-                      <td class="fw-bold text-danger">{{ $fmt2($avg_nm3) }}</td><td>162,7</td><td>Ek-1.b.1</td>
+                      <td class="fw-bold text-danger">{{ $fmt2($avg_nm3) }}</td>
+                      <td>{{ $limitKons }}</td>
+                      <td>{{ $maddeKons }}</td>
                     </tr>
                     <tr><td class="section-title" colspan="8" style="border-top: 2px solid #000;">Kütlesel Debi kg/saat</td></tr>
                     <tr style="background-color: #f0f0f0; font-weight: bold;">
@@ -218,7 +211,9 @@
                       <td class="text-start fw-bold">Toz</td>
                       <td></td>
                       <td>{{ $fmt6($mf1) }}</td><td>{{ $fmt6($mf2) }}</td><td>{{ $fmt6($mf3) }}</td>
-                      <td class="fw-bold text-primary">{{ $fmt6($mfAvg) }}</td><td>10</td><td>Ek-3.d.2</td>
+                      <td class="fw-bold text-primary">{{ $fmt6($mfAvg) }}</td>
+                      <td>{{ $limitDebi }}</td>
+                      <td>{{ $maddeDebi }}</td>
                     </tr>
                   </tbody>
                 </table>

@@ -333,6 +333,11 @@
                                     $sampleBadgeClass = 'bg-info text-dark border border-info';
                                 }
                             @endphp
+
+                            {{-- YENİ EKLENEN SAHA VERİSİ (SV) BUTONU --}}
+<button type="button" class="btn btn-sm btn-warning fw-bold shadow-sm text-dark btn-open-field-data" data-id="{{ $sample->id }}" data-barcode="{{ $sample->barcode }}" data-field="{{ $sample->field_data }}">
+    <i class="fas fa-clipboard-check me-1"></i> SV Gir
+</button>
                             <span class="badge {{ $sampleBadgeClass }} px-3 py-2 fs-6 shadow-sm" id="badge_status_{{ $sample->id }}">
                                 <i class="fas {{ $hasAnyResult ? 'fa-check-circle' : 'fa-spinner fa-spin' }} me-1"></i> <span class="status-text">{{ $sampleStatusText }}</span>
                             </span>
@@ -1010,12 +1015,187 @@
     </div>
     @endif
 
+    {{-- SAHA VERİLERİ (SV) GİRİŞ MODALI --}}
+<div class="modal fade" id="fieldDataModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content shadow-lg border-0">
+            <div class="modal-header bg-warning text-dark py-3">
+                <h5 class="modal-title fw-bold"><i class="fas fa-clipboard-check me-2"></i> Saha Kaynak Verileri (SV) - <span id="svModalBarcode" class="text-primary font-monospace"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4 bg-light">
+                <form id="fieldDataForm">
+                    <input type="hidden" id="svSampleId" name="sample_id">
+                    
+                    {{-- 1. BÖLÜM: BACA FİZİKSEL ÖZELLİKLERİ --}}
+                    <h6 class="fw-bold text-primary border-bottom border-primary pb-2 mb-3"><i class="fas fa-building me-1"></i> 1. Baca Fiziksel Özellikleri (Ortak Veriler)</h6>
+                    <div class="row mb-4 g-2 bg-white p-2 rounded border border-primary shadow-sm">
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small text-muted mb-1">Şekli</label>
+                            <select class="form-select form-select-sm border-primary" id="sv_sekil">
+                                <option value="">Seçiniz</option>
+                                <option value="Dairesel">Dairesel</option>
+                                <option value="Dikdörtgen">Dikdörtgen</option>
+                            </select>
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label fw-bold small text-muted mb-1">a (cm)</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-primary calc-alan" id="sv_boyut_a">
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label fw-bold small text-muted mb-1">b (cm)</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-primary calc-alan" id="sv_boyut_b">
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label fw-bold small text-muted mb-1">Çap/R (cm)</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-primary calc-alan" id="sv_boyut_r">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small text-primary mb-1">Kesit Alanı (m²)</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-primary fw-bold" id="sv_alan" placeholder="Oto/Manuel">
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label fw-bold small text-muted mb-1">Yerden (m)</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-primary" id="sv_yuk_yer">
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label fw-bold small text-muted mb-1">Çatıdan (m)</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-primary" id="sv_yuk_cati">
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label fw-bold small text-muted mb-1">Çatı Tipi</label>
+                            <input type="text" class="form-control form-control-sm border-primary" id="sv_cati_tipi" placeholder="Örn: Eğik">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small text-danger mb-1">Atmosferik Bas. hPa</label>
+                            <input type="number" step="any" class="form-control form-control-sm border-danger fw-bold" id="sv_p_atm" placeholder="Örn: 905.8">
+                        </div>
+                    </div>
+
+                    {{-- 2. BÖLÜM: YÖNETMELİK SINIR DEĞERLERİ --}}
+                    <h6 class="fw-bold text-danger border-bottom border-danger pb-2 mb-3"><i class="fas fa-balance-scale me-1"></i> 2. Yönetmelik Sınır Değerleri</h6>
+                    <div class="row mb-4 g-3 p-3 bg-white rounded border border-danger shadow-sm">
+                        <div class="col-md-6 border-end">
+                            <h6 class="fw-bold small text-dark mb-3"><u>Konsantrasyon İçin</u></h6>
+                            <div class="row">
+                                <div class="col-6">
+                                    <label class="form-label fw-bold small text-danger mb-1">Sınır Değer</label>
+                                    <input type="text" class="form-control form-control-sm border-danger" id="sv_sinir_kons" placeholder="Örn: 162,7">
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label fw-bold small text-danger mb-1">Madde</label>
+                                    <select class="form-select form-select-sm border-danger fw-bold" id="sv_madde_kons">
+                                        <option value="">Seçiniz</option>
+                                        <option value="Ek-1.b.1">Ek-1.b.1</option>
+                                        <option value="Ek-3.d.2">Ek-3.d.2</option>
+                                        <option value="Ek-5">Ek-5</option>
+                                        <option value="Ek-6">Ek-6</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <h6 class="fw-bold small text-dark mb-3"><u>Kütlesel Debi İçin</u></h6>
+                            <div class="row">
+                                <div class="col-6">
+                                    <label class="form-label fw-bold small text-danger mb-1">Sınır Değer</label>
+                                    <input type="text" class="form-control form-control-sm border-danger" id="sv_sinir_debi" placeholder="Örn: 10">
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label fw-bold small text-danger mb-1">Madde</label>
+                                    <select class="form-select form-select-sm border-danger fw-bold" id="sv_madde_debi">
+                                        <option value="">Seçiniz</option>
+                                        <option value="Ek-1.b.1">Ek-1.b.1</option>
+                                        <option value="Ek-3.d.2">Ek-3.d.2</option>
+                                        <option value="Ek-5">Ek-5</option>
+                                        <option value="Ek-6">Ek-6</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- 3. BÖLÜM: ÖLÇÜM BAZLI VERİLER (1-2-3) --}}
+                    <h6 class="fw-bold text-info border-bottom border-info pb-2 mb-3"><i class="fas fa-list-ol me-1"></i> 3. Analiz & Ölçüm Bazlı Değerler</h6>
+                    <div class="table-responsive shadow-sm">
+                        <table class="table table-bordered table-hover table-sm bg-white align-middle text-center mb-0" style="font-size: 0.85rem;">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th width="25%" class="text-start ps-2">Saha Parametresi</th>
+                                    <th width="25%">1. Ölçüm</th>
+                                    <th width="25%">2. Ölçüm</th>
+                                    <th width="25%">3. Ölçüm</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="fw-bold text-dark text-start ps-2">Hız (Vb) (m/s)</td>
+                                    <td><input type="number" step="any" id="sv_hiz_1" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_hiz_2" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_hiz_3" class="form-control form-control-sm text-center"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-dark text-start ps-2">Nem (Rh) (%)</td>
+                                    <td><input type="number" step="any" id="sv_nem_1" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_nem_2" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_nem_3" class="form-control form-control-sm text-center"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-dark text-start ps-2">Baca Sıcaklığı (Tb) (°C)</td>
+                                    <td><input type="number" step="any" id="sv_tb_1" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_tb_2" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_tb_3" class="form-control form-control-sm text-center"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-danger text-start ps-2 bg-danger-subtle bg-opacity-10">Yanma Gazları Sıcaklığı (°C)</td>
+                                    <td class="bg-danger-subtle bg-opacity-10"><input type="number" step="any" id="sv_tyg_1" class="form-control form-control-sm text-center border-danger"></td>
+                                    <td class="bg-danger-subtle bg-opacity-10"><input type="number" step="any" id="sv_tyg_2" class="form-control form-control-sm text-center border-danger"></td>
+                                    <td class="bg-danger-subtle bg-opacity-10"><input type="number" step="any" id="sv_tyg_3" class="form-control form-control-sm text-center border-danger"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-primary text-start ps-2 bg-primary bg-opacity-10">Gazometre Sıcaklığı (Tgt) (°C)</td>
+                                    <td class="bg-primary bg-opacity-10"><input type="number" step="any" id="sv_tgt_1" class="form-control form-control-sm text-center border-primary fw-bold"></td>
+                                    <td class="bg-primary bg-opacity-10"><input type="number" step="any" id="sv_tgt_2" class="form-control form-control-sm text-center border-primary fw-bold"></td>
+                                    <td class="bg-primary bg-opacity-10"><input type="number" step="any" id="sv_tgt_3" class="form-control form-control-sm text-center border-primary fw-bold"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-primary text-start ps-2 bg-primary bg-opacity-10">Gazometre Basıncı (Pst) hPa</td>
+                                    <td class="bg-primary bg-opacity-10"><input type="number" step="any" id="sv_pst_1" class="form-control form-control-sm text-center border-primary fw-bold"></td>
+                                    <td class="bg-primary bg-opacity-10"><input type="number" step="any" id="sv_pst_2" class="form-control form-control-sm text-center border-primary fw-bold"></td>
+                                    <td class="bg-primary bg-opacity-10"><input type="number" step="any" id="sv_pst_3" class="form-control form-control-sm text-center border-primary fw-bold"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-success text-start ps-2 bg-success-subtle bg-opacity-10">Çekilen Hacim (Vt) Litre</td>
+                                    <td class="bg-success-subtle bg-opacity-10"><input type="number" step="any" id="sv_vt_1" class="form-control form-control-sm text-center border-success fw-bold"></td>
+                                    <td class="bg-success-subtle bg-opacity-10"><input type="number" step="any" id="sv_vt_2" class="form-control form-control-sm text-center border-success fw-bold"></td>
+                                    <td class="bg-success-subtle bg-opacity-10"><input type="number" step="any" id="sv_vt_3" class="form-control form-control-sm text-center border-success fw-bold"></td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold text-dark text-start ps-2">Oksijen (O2) %</td>
+                                    <td><input type="number" step="any" id="sv_o2_1" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_o2_2" class="form-control form-control-sm text-center"></td>
+                                    <td><input type="number" step="any" id="sv_o2_3" class="form-control form-control-sm text-center"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer bg-white">
+                <button type="button" class="btn btn-secondary fw-bold px-4" data-bs-dismiss="modal">İptal</button>
+                <button type="button" class="btn btn-warning text-dark fw-bold px-4 shadow-sm" id="btnSaveFieldData"><i class="fas fa-save me-1"></i> Saha Verilerini Kaydet</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 </div>
 @endsection
 
 @push('scripts')
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
 <script>
 $(document).ready(function() {
 
@@ -1141,6 +1321,123 @@ $(document).ready(function() {
         }
     });
 
+   
+  // =========================================================================
+// SAHA VERİLERİ (SV) JAVASCRIPT KODLARI
+// =========================================================================
+$(document).ready(function() {
+    
+    // Kesit Alanı Otomatik Hesaplama (Dairesel/Dikdörtgen Formülü)
+    $(document).on('input', '.calc-alan, #sv_sekil', function() {
+        let sekil = $('#sv_sekil').val();
+        let a = parseFloat($('#sv_boyut_a').val()) || 0;
+        let b = parseFloat($('#sv_boyut_b').val()) || 0;
+        let r = parseFloat($('#sv_boyut_r').val()) || 0; 
+        let alan = 0;
+
+        if(sekil === 'Dairesel' && r > 0) {
+            // Tam matematiksel Pi kullanıyoruz
+            alan = Math.PI * Math.pow(r / 100, 2) / 4; 
+        } else if(sekil === 'Dikdörtgen' && a > 0 && b > 0) {
+            alan = (a / 100) * (b / 100);
+        }
+        
+        // EXCEL GİZLİ SIRRI: Alanı her zaman tam 3 haneye yuvarlayarak (Örn: 0.636) hesaba katar!
+        if(alan > 0) $('#sv_alan').val(alan.toFixed(3));
+    });
+
+    // Modalı Aç ve Verileri Doldur
+    $('.btn-open-field-data').on('click', function() {
+        let sampleId = $(this).data('id');
+        let barcode = $(this).data('barcode');
+        let fieldData = $(this).attr('data-field');
+
+        $('#svSampleId').val(sampleId);
+        $('#svModalBarcode').text(barcode);
+        $('#fieldDataForm')[0].reset();
+
+        if (fieldData && fieldData !== 'null' && fieldData !== '') {
+            try {
+                let parsed = typeof fieldData === 'string' ? JSON.parse(fieldData) : fieldData;
+                
+                $('#sv_sekil').val(parsed.sekil || '');
+                $('#sv_boyut_a').val(parsed.boyut_a || '');
+                $('#sv_boyut_b').val(parsed.boyut_b || '');
+                $('#sv_boyut_r').val(parsed.boyut_r || '');
+                $('#sv_yuk_yer').val(parsed.yuk_yer || '');
+                $('#sv_yuk_cati').val(parsed.yuk_cati || '');
+                $('#sv_cati_tipi').val(parsed.cati_tipi || '');
+                $('#sv_p_atm').val(parsed.p_atm || '');
+                $('#sv_alan').val(parsed.alan || '');
+                
+                $('#sv_sinir_kons').val(parsed.sinir_kons || ''); $('#sv_madde_kons').val(parsed.madde_kons || '');
+                $('#sv_sinir_debi').val(parsed.sinir_debi || ''); $('#sv_madde_debi').val(parsed.madde_debi || '');
+                
+                $('#sv_hiz_1').val(parsed.hiz_1 || ''); $('#sv_hiz_2').val(parsed.hiz_2 || ''); $('#sv_hiz_3').val(parsed.hiz_3 || '');
+                $('#sv_nem_1').val(parsed.nem_1 || ''); $('#sv_nem_2').val(parsed.nem_2 || ''); $('#sv_nem_3').val(parsed.nem_3 || '');
+                $('#sv_tb_1').val(parsed.tb_1 || '');   $('#sv_tb_2').val(parsed.tb_2 || '');   $('#sv_tb_3').val(parsed.tb_3 || '');
+                $('#sv_tyg_1').val(parsed.tyg_1 || ''); $('#sv_tyg_2').val(parsed.tyg_2 || ''); $('#sv_tyg_3').val(parsed.tyg_3 || '');
+                $('#sv_tgt_1').val(parsed.tgt_1 || ''); $('#sv_tgt_2').val(parsed.tgt_2 || ''); $('#sv_tgt_3').val(parsed.tgt_3 || '');
+                $('#sv_pst_1').val(parsed.pst_1 || ''); $('#sv_pst_2').val(parsed.pst_2 || ''); $('#sv_pst_3').val(parsed.pst_3 || '');
+                $('#sv_vt_1').val(parsed.vt_1 || '');   $('#sv_vt_2').val(parsed.vt_2 || '');   $('#sv_vt_3').val(parsed.vt_3 || '');
+                $('#sv_o2_1').val(parsed.o2_1 || '');   $('#sv_o2_2').val(parsed.o2_2 || '');   $('#sv_o2_3').val(parsed.o2_3 || '');
+            } catch (e) { console.log("JSON Parse Error", e); }
+        }
+        
+        let modalEl = document.getElementById('fieldDataModal');
+        let modalInst = bootstrap.Modal.getInstance(modalEl);
+        if (!modalInst) { modalInst = new bootstrap.Modal(modalEl); }
+        modalInst.show();
+    });
+
+    // Kaydet Butonu Tıklanması (Çift tıklama/tetikleme hatalarını önlemek için .off('click') kullanıyoruz)
+    $('#btnSaveFieldData').off('click').on('click', function() {
+        let btn = $(this);
+        let origHtml = btn.html();
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Kaydediliyor...');
+
+        let sampleId = $('#svSampleId').val();
+        
+        let dataObj = {
+            sekil: $('#sv_sekil').val(), boyut_a: $('#sv_boyut_a').val(), boyut_b: $('#sv_boyut_b').val(), boyut_r: $('#sv_boyut_r').val(),
+            yuk_yer: $('#sv_yuk_yer').val(), yuk_cati: $('#sv_yuk_cati').val(), cati_tipi: $('#sv_cati_tipi').val(),
+            p_atm: $('#sv_p_atm').val(), alan: $('#sv_alan').val(),
+            sinir_kons: $('#sv_sinir_kons').val(), madde_kons: $('#sv_madde_kons').val(),
+            sinir_debi: $('#sv_sinir_debi').val(), madde_debi: $('#sv_madde_debi').val(),
+            
+            hiz_1: $('#sv_hiz_1').val(), hiz_2: $('#sv_hiz_2').val(), hiz_3: $('#sv_hiz_3').val(),
+            nem_1: $('#sv_nem_1').val(), nem_2: $('#sv_nem_2').val(), nem_3: $('#sv_nem_3').val(),
+            tb_1: $('#sv_tb_1').val(),   tb_2: $('#sv_tb_2').val(),   tb_3: $('#sv_tb_3').val(),
+            tyg_1: $('#sv_tyg_1').val(), tyg_2: $('#sv_tyg_2').val(), tyg_3: $('#sv_tyg_3').val(),
+            tgt_1: $('#sv_tgt_1').val(), tgt_2: $('#sv_tgt_2').val(), tgt_3: $('#sv_tgt_3').val(),
+            pst_1: $('#sv_pst_1').val(), pst_2: $('#sv_pst_2').val(), pst_3: $('#sv_pst_3').val(),
+            vt_1: $('#sv_vt_1').val(),   vt_2: $('#sv_vt_2').val(),   vt_3: $('#sv_vt_3').val(),
+            o2_1: $('#sv_o2_1').val(),   o2_2: $('#sv_o2_2').val(),   o2_3: $('#sv_o2_3').val()
+        };
+
+        $.ajax({
+            url: "/admin/reporting/save-field-data/" + sampleId, 
+            type: "POST",
+            data: { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}", field_data: JSON.stringify(dataObj) },
+            success: function(res) {
+                if (typeof toastr !== 'undefined') { toastr.success('Saha verileri başarıyla kaydedildi!'); } 
+                else { alert('Saha verileri başarıyla kaydedildi!'); }
+                
+                // Kayıt başarılıysa HTML'deki data-field özelliğini hemen güncelliyoruz ki tekrar açınca veriler silinmesin!
+                $(`.btn-open-field-data[data-id="${sampleId}"]`).attr('data-field', JSON.stringify(dataObj));
+                
+                let modalEl = document.getElementById('fieldDataModal');
+                let modalInst = bootstrap.Modal.getInstance(modalEl);
+                if(modalInst) { modalInst.hide(); } else { $('#fieldDataModal').modal('hide'); }
+            },
+            error: function() {
+                if (typeof toastr !== 'undefined') toastr.error('Kayıt sırasında hata oluştu.');
+                else alert('Kayıt sırasında hata oluştu.');
+            },
+            complete: function() { btn.prop('disabled', false).html(origHtml); }
+        });
+    });
+});
 });
 </script>
 @endpush

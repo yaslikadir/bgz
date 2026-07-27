@@ -229,4 +229,29 @@ if ($scopeName === 'Emisyon' && str_contains(strtolower($paramName), 'voc')) {
             ]);
         }
     }
+
+    /**
+     * Saha Verilerini (SV) JSON olarak kaydeder
+     */
+    public function saveFieldData(Request $request, $sampleId)
+    {
+        try {
+            $sample = Sample::findOrFail($sampleId);
+            
+            // DÜZELTME: Laravel $fillable (Mass Assignment) korumasına takılmamak için 
+            // update() yerine doğrudan özelliği atayıp save() komutunu kullanıyoruz.
+            $sample->field_data = $request->input('field_data');
+            $sample->save();
+
+            return response()->json([
+                'status' => 'success', 
+                'message' => 'Saha verileri başarıyla veritabanına işlendi.'
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'status' => 'error', 
+                'message' => 'Hata: ' . $e->getMessage()
+            ]);
+        }
+    }
 }

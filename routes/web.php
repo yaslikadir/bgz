@@ -598,7 +598,7 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
             Route::get('/get-offer-details/{id}', 'getOfferDetails')->name('get-offer-details'); 
         });
 
-        // --- RAPORLAMA ---
+       // --- RAPORLAMA ---
 Route::controller(ReportController::class)->prefix('reporting')->name('reporting.')->group(function() {
     Route::get('/', 'index')->name('index');
     
@@ -616,6 +616,11 @@ Route::controller(ReportController::class)->prefix('reporting')->name('reporting
     
     // YENİ: VOC Tablosu Veritabanı Kayıt/Sıfırlama Rotası
     Route::post('/save-voc-data/{sampleId}', 'saveVocData')->name('save-voc');
+
+    // =========================================================================
+    // YENİ EKLENEN: Saha Verileri (SV) Veritabanı Kayıt Rotası
+    // =========================================================================
+    Route::post('/save-field-data/{sampleId}', 'saveFieldData')->name('save-field-data');
     
     // MEVCUT ROTALAR (Wildcard içerenler en altta kalmalı)
     Route::get('/{id}', 'show')->name('show');
@@ -785,4 +790,9 @@ Route::prefix('users')->name('users.')->group(function() {
     });
 });
 
+
+
+
+
 require __DIR__.'/auth.php';
+
