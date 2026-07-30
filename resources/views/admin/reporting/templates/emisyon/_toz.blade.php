@@ -54,7 +54,11 @@
         foreach($s->workOrders as $wo) {
             $pName = strtolower(trim($wo->parameter->name ?? ''));
             $cleanParamName = str_replace([' ', '-'], '', $pName);
-            $isToz = str_contains($cleanParamName, 'toz') || str_contains($cleanParamName, '9096') || str_contains($cleanParamName, 'partikül');
+            $isToz = str_contains($cleanParamName, 'toz') || 
+                     str_contains($cleanParamName, '9096') || 
+                     str_contains($cleanParamName, 'partikül') || 
+                     str_contains($cleanParamName, 'epa17') || 
+                     str_contains($cleanParamName, 'epa5');
 
             if($isToz) {
                 $val = $wo->result->result_value ?? '';
@@ -82,10 +86,10 @@
                         $netMassMg = $netMassGrams * 1000;
 
                         if ($netMassMg > 0) {
-                            $hiz = (float)str_replace(',', '.', $fd['hiz_'.$rowIdx] ?? 0);
-                            $tb  = (float)str_replace(',', '.', $fd['tb_'.$rowIdx] ?? 0);
-                            $nem = (float)str_replace(',', '.', $fd['nem_'.$rowIdx] ?? 0);
-                            $tgt = (float)str_replace(',', '.', $fd['tgt_'.$rowIdx] ?? 0);
+                            $hiz = round((float)str_replace(',', '.', $fd['hiz_'.$rowIdx] ?? 0), 1);
+                            $tb  = round((float)str_replace(',', '.', $fd['tb_'.$rowIdx] ?? 0), 1);
+                            $nem = round((float)str_replace(',', '.', $fd['nem_'.$rowIdx] ?? 0), 1);
+                            $tgt = round((float)str_replace(',', '.', $fd['tgt_'.$rowIdx] ?? 0), 1);
                             
                             $pst_sv = $fd['pst_'.$rowIdx] ?? '';
                             $vt_sv  = $fd['vt_'.$rowIdx] ?? '';

@@ -237,7 +237,7 @@
                 <div class="card-body">
                     <table class="table table-borderless table-sm mb-0">
                         <tr>
-                            <td class="text-muted fw-bold" width="120">Müşteri:</td>
+                            <td class="text-muted fw-bold" width="125">Müşteri:</td>
                             <td class="fw-bold">{{ $offer->customer->name ?? '-' }}</td>
                         </tr>
                         <tr>
@@ -248,6 +248,41 @@
                             <td class="text-muted fw-bold">Toplam Numune:</td>
                             <td><span class="badge bg-dark">{{ $offer->samples->count() }} Adet</span></td>
                         </tr>
+                        
+                        {{-- DİNAMİK NUMUNE KABUL BİLGİLERİ (ÇOKLU TARİH/PERSONEL DESTEKLİ) --}}
+                        @php
+                            // 1. Tüm numunelerin kabul tarihlerini topla ve benzersiz olanları al
+                            $uniqueDates = $offer->samples->map(function($s) {
+                                return !empty($s->accepted_at) ? \Carbon\Carbon::parse($s->accepted_at)->format('d.m.Y') : null;
+                            })->filter()->unique()->values()->toArray();
+
+                            // 2. Tüm numunelerin kabul eden personellerini topla ve benzersiz olanları al
+                            $uniqueUsers = $offer->samples->map(function($s) {
+                                return $s->acceptingUser->name ?? ($s->accepted_by ?? null); 
+                            })->filter()->unique()->values()->toArray();
+                            
+                            // Eğer numunelerde hiç veri yoksa (eski teklifse) teklif tablosundaki genel bilgiye bak (Fallback)
+                            if(empty($uniqueDates) && !empty($offer->sample_acceptance_date)) {
+                                $uniqueDates[] = \Carbon\Carbon::parse($offer->sample_acceptance_date)->format('d.m.Y');
+                            }
+                            if(empty($uniqueUsers) && !empty($offer->acceptingUser->name)) {
+                                $uniqueUsers[] = $offer->acceptingUser->name;
+                            }
+                        @endphp
+                        <tr>
+                            <td colspan="2"><hr class="my-1 border-secondary opacity-25"></td>
+                        </tr>
+                        <tr>
+                            <td class="text-muted fw-bold align-middle"><i class="fas fa-calendar-check me-1"></i> Kabul Tarihi:</td>
+                            <td class="fw-bold text-dark">
+                                @if(count($uniqueDates) > 0)
+                                    {!! implode('<br>', $uniqueDates) !!}
+                                @else
+                                    <span class="text-muted fst-italic small">Belirtilmemiş</span>
+                                @endif
+                            </td>
+                        </tr>
+                        
                     </table>
                 </div>
             </div>

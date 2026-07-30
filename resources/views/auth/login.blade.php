@@ -599,7 +599,7 @@
         <div class="login-container">
             <div class="login-card">
                 <div class="logo-section">
-                    <img src="https://www.bogazicimuayene.com/images/logo.png" alt="Akademi Cevre Logo">
+                    <img src="https://bogazici.kyslab.com.tr./set/logo_1779345872.png" alt="Boğaziçi Laboratuvarı">
                     <div class="system-title">Laboratuvar Yonetim Sistemi</div>
                 </div>
 
