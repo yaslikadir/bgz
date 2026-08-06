@@ -161,7 +161,7 @@ $(document).ready(function() {
 
                 let isToz = scopeNameLower.includes('emisyon') && (
                     cleanParam.includes('toz') || cleanParam.includes('partikül') || 
-                    cleanParam.includes('epa17') || cleanParam.includes('epa5') || 
+                    cleanParam.includes('epa17') || cleanParam.includes('epa5') || cleanParam.includes('epa29') || 
                     cleanParam.includes('9096') || cleanParam.includes('13284')
                 );
                 
@@ -1136,7 +1136,7 @@ $(document).ready(function() {
         let theadHtml = `
         <tr>
             <th class="align-middle">Parametre (Element)</th>
-            ${isHeavyMetal ? '<th width="110" class="text-center bg-warning-subtle text-dark align-middle">Cihaz Değeri</th><th width="100" class="text-center bg-warning-subtle text-dark align-middle">Hacim</th>' : ''}
+            ${isHeavyMetal ? '<th width="160" class="text-center bg-warning-subtle text-dark align-middle">Cihaz Değeri</th><th width="100" class="text-center bg-warning-subtle text-dark align-middle">Hacim</th>' : ''}
             ${isEmisyonVoc ? `
                 <th width="160" class="text-center bg-success-subtle text-dark border-start">
                     1. Ölçüm 
@@ -1209,7 +1209,12 @@ $(document).ready(function() {
                 <td class="fw-bold align-middle">${sub.name} <small class="text-danger">(${formatChem(sub.code) || '-'})</small></td>
                 
                 ${isHeavyMetal ? `
-                    <td><input type="number" step="any" class="form-control form-control-sm sub-device-val text-center border-warning" value="${devVal}" placeholder="Cihaz"></td>
+                    <td>
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="form-control form-control-sm sub-device-val text-center border-warning" value="${devVal}" placeholder="Cihaz">
+                            <button class="btn btn-outline-secondary btn-loq px-2 border-warning" type="button" tabindex="-1" title="LOQ Ekle"><span class="fw-bold" style="font-size:0.7rem;">&lt;loq</span></button>
+                        </div>
+                    </td>
                     <td><input type="number" step="any" class="form-control form-control-sm sub-volume-val text-center border-warning" value="${volVal}" placeholder="Hacim"></td>
                 ` : ''}
                 
@@ -1236,7 +1241,7 @@ $(document).ready(function() {
                     <td class="align-middle">
                         <div class="input-group input-group-sm">
                             <input type="text" class="form-control sub-val ${isHeavyMetal ? 'bg-light fw-bold text-primary' : ''}" value="${val}" placeholder="Sonuç" ${isHeavyMetal ? 'readonly tabindex="-1"' : ''}>
-                            <span class="input-group-text bg-light text-muted">${sub.unit || ''}</span>
+                            <span class="input-group-text bg-light fw-bold text-muted">${isHeavyMetal ? 'mg' : (sub.unit || '')}</span>
                         </div>
                     </td>
                 `}
@@ -1880,4 +1885,36 @@ $(document).ready(function() {
     });
 
 }); 
+// ==============================================================================
+// ALT PARAMETRE (AĞIR METAL VB.) OTOMATİK HESAPLAMA MOTORU (Cihaz x Hacim & LOQ)
+// ==============================================================================
+$(document).on('click', '.btn-loq', function() {
+    let input = $(this).siblings('.sub-device-val');
+    input.val('<loq').trigger('input'); 
+});
+
+$(document).on('input', '.sub-device-val, .sub-volume-val', function() {
+    let row = $(this).closest('tr'); 
+    
+    let cihazStr = String(row.find('.sub-device-val').val() || '').trim();
+    let hacimStr = String(row.find('.sub-volume-val').val() || '').trim();
+    
+    // Eğer <loq yazıldıysa hesabı kes ve direkt sonuca yaz!
+    if (cihazStr.toLowerCase() === '<loq' || cihazStr.toLowerCase() === 'loq') {
+        row.find('.sub-val').val('<loq');
+        return;
+    }
+    
+    let cihaz = parseFloat(cihazStr.replace(',', '.')) || 0;
+    let hacim = parseFloat(hacimStr.replace(',', '.')) || 0;
+    
+    if (cihazStr !== '' && hacimStr !== '' && !isNaN(cihaz) && !isNaN(hacim)) {
+        // Yuvarlama yok! Sadece JS'nin trilyonda birlik sapmalarını engellemek için 10 hane ile sınırlandırıp
+        // parseFloat ile sondaki tüm gereksiz sıfırları çöpe atıyoruz. (0.03125 ise tam olarak 0.03125 yazar)
+        let sonuc = parseFloat((cihaz * hacim).toFixed(10));
+        row.find('.sub-val').val(sonuc);
+    } else {
+        row.find('.sub-val').val('');
+    }
+});
 </script>

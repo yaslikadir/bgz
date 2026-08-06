@@ -540,6 +540,18 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
     // YENİ EKLENEN ROTALAR (Grup prefix'i ve isimlendirmesine uyumlu hale getirildi)
     Route::get('/get-pending-receipt', [SamplePreparationController::class, 'getPendingReceiptSamples'])->name('get-pending-receipt');
     Route::post('/receive-samples', [SamplePreparationController::class, 'receiveSamples'])->name('receive-samples');
+
+    // SAHA EKİPMAN HAZIRLIK (İLK TARTIM) ROTALARI
+Route::get('saha-ekipman-hazirlik', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentIndex'])->name('field-equipment');
+Route::get('saha-ekipman-hazirlik/detay/{offer_id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentDetails'])->name('field-equipment.details');
+Route::post('saha-ekipman-hazirlik/kaydet', [App\Http\Controllers\Admin\SamplePreparationController::class, 'saveFieldEquipment'])->name('field-equipment.save');
+
+// FİLTRE STOK DEPOSU
+Route::get('filtre-stok', [App\Http\Controllers\Admin\SamplePreparationController::class, 'filterStockIndex'])->name('filter-stock');
+Route::post('filtre-stok/kaydet', [App\Http\Controllers\Admin\SamplePreparationController::class, 'saveFilterStock'])->name('filter-stock.save');
+Route::get('filtre-stok/get-available', [App\Http\Controllers\Admin\SamplePreparationController::class, 'getAvailableFilters'])->name('filter-stock.get-available'); // 2. aşamada kullanacağız
+Route::get('filtre-stok/detay/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'getFilterStock'])->name('filter-stock.get');
+Route::post('filtre-stok/guncelle/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'updateFilterStock'])->name('filter-stock.update');
 });
 
         // --- TEST VE ANALİZ YÖNETİMİ ---

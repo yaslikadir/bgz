@@ -459,4 +459,211 @@ class SamplePreparationController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
         }
     }
+
+    // =========================================================================
+    // SAHA EKİPMAN HAZIRLIK (İLK TARTIM) MOTORLARI
+    // =========================================================================
+
+    public function fieldEquipmentIndex()
+    {
+        $offers = \App\Models\Offer::whereHas('samples', function($q) {
+            // 'Analiz Tamamlandı' statüsünü de ekledik ki geçmişi görebilelim
+            $q->whereIn('global_status', ['Numune Kabul Edildi', 'Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])
+              ->whereHas('workOrders.parameter', function($q2) {
+                  $q2->where('name', 'LIKE', '%toz%')
+                     ->orWhere('name', 'LIKE', '%partikül%')
+                     ->orWhere('name', 'LIKE', '%epa%')
+                     ->orWhere('name', 'LIKE', '%pm10%')
+                     ->orWhere('name', 'LIKE', '%9096%')
+                     ->orWhere('name', 'LIKE', '%13284%');
+              });
+        })->with(['customer', 'samples.workOrders.parameter', 'samples.workOrders.result'])->orderBy('id', 'desc')->get();
+
+        // Her teklif için "Tamamlandı" kontrolü yapıyoruz
+        foreach($offers as $offer) {
+            $isCompleted = true;
+            foreach($offer->samples as $sample) {
+                foreach($sample->workOrders as $wo) {
+                    if(!$wo->parameter) continue;
+                    $pName = strtolower(str_replace([' ', '-'], '', $wo->parameter->name));
+                    $isToz = str_contains($pName, 'toz') || str_contains($pName, 'partikül') || str_contains($pName, 'epa') || str_contains($pName, '9096') || str_contains($pName, '13284') || str_contains($pName, 'pm10');
+                    
+                    if($isToz) {
+                        $val = $wo->result->result_value ?? '';
+                        $parsed = json_decode($val, true);
+                        // Eğer JSON boşsa veya filtre_son girilmemişse işlem devam ediyordur
+                        if(!$parsed || empty($parsed['filtre_son'])) {
+                            $isCompleted = false;
+                            break;
+                        }
+                    }
+                }
+                if(!$isCompleted) break;
+            }
+            $offer->weighing_status = $isCompleted ? 'Tamamlanan' : 'Devam Eden';
+        }
+
+        return view('admin.sample_preparations.field_equipment.index', compact('offers'));
+    }
+
+    public function fieldEquipmentDetails($offer_id)
+    {
+        // Teklife ait sadece Toz/Partikül parametreli iş emirlerini JSON olarak döndür
+        $offer = \App\Models\Offer::with(['samples.workOrders.parameter.scopeType', 'samples.workOrders.result'])->find($offer_id);
+        
+        if(!$offer) {
+            return response()->json(['status' => 'error', 'message' => 'Teklif bulunamadı!']);
+        }
+
+        $targetSamples = [];
+        foreach($offer->samples as $sample) {
+            $tozWorkOrders = [];
+            foreach($sample->workOrders as $wo) {
+                if(!$wo->parameter) continue;
+                $pName = str_replace([' ', '-'], '', strtolower($wo->parameter->name));
+                $isToz = str_contains($pName, 'toz') || str_contains($pName, 'partikül') || str_contains($pName, 'epa') || str_contains($pName, '9096') || str_contains($pName, '13284') || str_contains($pName, 'pm10');
+                
+                if($isToz) {
+                    $tozWorkOrders[] = [
+                        'wo_id' => $wo->id,
+                        'param_id' => $wo->parameter->id,
+                        'param_name' => $wo->parameter->name,
+                        'result_value' => $wo->result->result_value ?? ''
+                    ];
+                }
+            }
+            
+            if(count($tozWorkOrders) > 0) {
+                $targetSamples[] = [
+                    'sample_id' => $sample->id,
+                    'barcode' => $sample->barcode,
+                    'description' => $sample->description,
+                    'work_orders' => $tozWorkOrders
+                ];
+            }
+        }
+
+        return response()->json(['status' => 'success', 'offer_no' => $offer->offer_no, 'samples' => $targetSamples]);
+    }
+
+    public function saveFieldEquipment(Request $request)
+    {
+        try {
+            $results = $request->input('results');
+            if(!$results) return response()->json(['status' => 'error', 'message' => 'Kaydedilecek veri bulunamadı.']);
+
+            foreach($results as $sampleId => $params) {
+                
+                // 1. ZIRH: Tablo ve Model ismini tahmin etmiyoruz, Laravel'in kendi ilişkilerini kullanıyoruz!
+                $sample = \App\Models\Sample::with('workOrders.result')->find($sampleId);
+                if (!$sample) continue;
+
+                foreach($params as $paramId => $jsonVal) {
+                    
+                    $wo = null;
+                    // İş emirleri arasında dönüp eşleşen parametreyi buluyoruz (Manuel SQL sorgusu YOK!)
+                    foreach($sample->workOrders as $workOrder) {
+                        $pId = $workOrder->parameter_id ?? $workOrder->scope_parameter_id ?? null;
+                        if ($pId == $paramId) {
+                            $wo = $workOrder;
+                            break;
+                        }
+                    }
+
+                    if($wo) {
+                        // 2. ZIRH: Result (Sonuç) tablosunun adını bilmeden, ilişki üzerinden kaydediyoruz
+                        $res = $wo->result;
+                        
+                        if (!$res) {
+                            // Eğer daha önce sonuç girilmemişse, ilişki üzerinden yeni bir boş taslak oluştur (Yabancı anahtarları kendi bağlar)
+                            $res = $wo->result()->make();
+                            
+                            $tableName = $res->getTable();
+                            if (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'sample_id')) {
+                                $res->sample_id = $sampleId;
+                            }
+                            if (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'parameter_id')) {
+                                $res->parameter_id = $paramId;
+                            } elseif (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'scope_parameter_id')) {
+                                $res->scope_parameter_id = $paramId;
+                            }
+                        }
+                        
+                        $res->result_value = $jsonVal;
+                        $res->save();
+
+                        // 3. ZIRH: DİZİ (ARRAY) KORUMASI VE STOKTAN DÜŞME
+                        $parsed = json_decode($jsonVal, true);
+                        $stokKontrol = $parsed;
+                        
+                        if (is_array($parsed) && isset($parsed[0]['data'])) {
+                            $stokKontrol = $parsed[0]['data'];
+                        }
+
+                        if (is_array($stokKontrol) && !empty($stokKontrol['filtre_no'])) {
+                            \App\Models\FilterStock::where('filter_no', $stokKontrol['filtre_no'])
+                                ->where('is_used', false)
+                                ->update(['is_used' => true]);
+                        }
+                    }
+                }
+            }
+
+            return response()->json(['status' => 'success', 'message' => 'Tartım verileri başarıyla kaydedildi ve stoktan düşüldü!']);
+
+        } catch (\Throwable $e) {
+            return response()->json([
+                'status' => 'error', 
+                'message' => 'Sunucu Hatası: ' . $e->getMessage() . ' (Satır: ' . $e->getLine() . ')'
+            ]);
+        }
+    }
+    
+    // =========================================================================
+    // FİLTRE STOK DEPOSU MOTORLARI
+    // =========================================================================
+    public function filterStockIndex()
+    {
+        $stocks = \App\Models\FilterStock::orderBy('id', 'desc')->get();
+        return view('admin.sample_preparations.filter_stock.index', compact('stocks'));
+    }
+
+    public function saveFilterStock(Request $request)
+    {
+        // BAK BURADA SADECE filter_no VAR
+        $request->validate(['filter_no' => 'required|unique:filter_stocks,filter_no']);
+        
+        \App\Models\FilterStock::create($request->all());
+        
+        return response()->json(['status' => 'success', 'message' => 'Filtre başarıyla stoka eklendi!']);
+    }
+
+    public function getAvailableFilters(Request $request)
+    {
+        $query = $request->get('q');
+        
+        $filters = \App\Models\FilterStock::where('is_used', false)
+                    ->where('filter_no', 'LIKE', "%{$query}%")
+                    ->limit(20)->get();
+
+        return response()->json($filters);
+    }
+
+    public function getFilterStock($id)
+    {
+        $stock = \App\Models\FilterStock::findOrFail($id);
+        return response()->json(['status' => 'success', 'data' => $stock]);
+    }
+
+    public function updateFilterStock(Request $request, $id)
+    {
+        $stock = \App\Models\FilterStock::findOrFail($id);
+        
+        // BURADA DA SADECE filter_no VAR
+        $request->validate(['filter_no' => 'required|unique:filter_stocks,filter_no,'.$id]);
+        
+        $stock->update($request->all());
+        
+        return response()->json(['status' => 'success', 'message' => 'Filtre stok bilgisi başarıyla güncellendi!']);
+    }
 }

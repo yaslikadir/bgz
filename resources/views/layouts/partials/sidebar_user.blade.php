@@ -527,6 +527,13 @@ body.sb-sidenav-toggled .sb-topnav {
                 <div class="collapse {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? 'show' : '' }}" id="collapseAnaliz" data-bs-parent="#accordionUserSidenav">
                     <nav class="sidenav-menu-nested nav">
                         @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
+    <a class="nav-link d-flex align-items-center {{ request()->is('admin/sample-preparations/saha-ekipman-hazirlik') ? 'active' : '' }}" href="{{ url('admin/sample-preparations/saha-ekipman-hazirlik') }}">
+        <span class="dot-icon" style="background: #f59e0b;"></span>
+        Saha Ekipman Hazırlık
+    </a>
+@endif
+
+                        @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
                         <a class="nav-link d-flex align-items-center {{ request()->is('admin/sample-preparations*') ? 'active' : '' }}" href="{{ route('admin.sample-preparations.index') }}">
                             <span class="dot-icon" style="background: #4ade80;"></span>
                             Ön İşlem & Hazırlık

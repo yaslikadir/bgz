@@ -79,7 +79,7 @@
         <div class="header">
             <div class="logo-section">
                 <!-- Belirtilen Statik Logo -->
-                <img src="http://193.111.78.218/set/logo_1775125150.png" alt="Akademi Çevre Logo">
+                <img src="https://bogazici.kyslab.com.tr./set/logo_1779345872.png" alt="Boğaziçi Lab">
             </div>
             <div class="title-section">
                 <h1>KİMYASAL MALZEME STOK FORMU</h1>
