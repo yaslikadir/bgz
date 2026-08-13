@@ -27,18 +27,14 @@ class SampleManagementController extends Controller
      * Ana Sayfa - Numune Kabul Ekranı
      * Sadece ölçüm planı "Tamamlandı" olan teklifleri listeler
      */
-    /**
-     * Ana Sayfa - Numune Kabul Ekranı
-     * Sadece ölçüm planı "Tamamlandı" olan teklifleri listeler
-     */
     public function index()
     {
         $samples = Sample::orderBy('created_at', 'desc')->paginate(10);
         
-        // Son 3 ayda kabul edilen numuneler (Geçmiş Kabuller sekmesi için varsayılan liste)
-$recentSamples = Sample::with(['offer.customer', 'storageLocation'])
+        // HIZ OPTİMİZASYONU: Zaman filtresi
+        $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
             ->whereNotNull('accepted_at')
-           // ->where('accepted_at', '>=', now()->subMonths(3)) // <--- 3 AYLIK ZAMAN FİLTRESİ
+            ->where('accepted_at', '>=', now()->subMonths(3)) 
             ->orderBy('accepted_at', 'desc')
             ->get();
         
@@ -68,7 +64,7 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
 
         // 3. ADIM (DÜZELTİLEN MANTIK): Planı yapılmış ama "Planlandı" statüsünde bekleyenleri de kapsayan TÜM teklifler
         $allPendingOffers = Offer::with('customer')
-            ->whereIn('id', $allPlannedOfferIds) // SADECE PLANI OLANLAR GELECEK
+            ->whereIn('id', $allPlannedOfferIds) 
             ->whereHas('samples', function($query) {
                 $query->where('status', '!=', 'Kabul Edildi')
                       ->orWhereNull('status');
@@ -79,10 +75,9 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         // Personel listesi
         $personnels = User::all(); 
 
-        // YENİ EKLENEN: Alt Parametre Modalı için tüm Ana Parametreleri (ScopeParameters) gönderiyoruz
+        // Alt Parametre Modalı için tüm Ana Parametreleri gönderiyoruz
         $allScopeParameters = \App\Models\ScopeParameter::orderBy('name', 'asc')->get();
 
-        // allScopeParameters'i compact içine ekledik
         return view('admin.sample_management.index', compact('samples', 'recentSamples', 'locations', 'activeOffers', 'allPendingOffers', 'personnels', 'allScopeParameters'));
     }
 
@@ -92,7 +87,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
      */
     public function create($id)
     {
-        // Numune verisini ilişkili tablolarla (müşteri, analiz sonuçları vb.) çekiyoruz
         $sample = Sample::with([
             'offer.customer', 
             'workOrders.result', 
@@ -118,39 +112,33 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         // --- 1. VALIDASYON ---
         $request->validate([
             'attachments'   => 'required|array',
-            'attachments.*' => 'mimes:pdf,jpg,jpeg,png|max:10240', // Max 10MB dosya
+            'attachments.*' => 'mimes:pdf,jpg,jpeg,png|max:10240', 
             'qr_page'       => 'nullable|integer|min:1',
             'qr_x'          => 'nullable|numeric',
             'qr_y'          => 'nullable|numeric',
         ]);
 
         // --- 2. KLASÖR TANIMLARI ---
-        // Geçici dosyalar için (işlem bitince silinecek)
         $tempDir = storage_path('app/temp_processing');
-        // Raporların saklanacağı kalıcı klasör
         $reportsDir = storage_path('app/public/reports');
         
-        // Klasörler yoksa oluştur (0755 izinleriyle)
         if (!File::exists($tempDir)) File::makeDirectory($tempDir, 0755, true);
         if (!File::exists($reportsDir)) File::makeDirectory($reportsDir, 0755, true);
 
         try {
             // --- 3. KULLANICI AYARLARINI AL ---
-            // Formdan gelen QR kod konumu ve sayfa numarası (Varsayılan: Sayfa 1, Sol Alt Köşe)
             $targetPage = (int) $request->input('qr_page', 1);
-            $qrX = (float) $request->input('qr_x', 10);  // X ekseni (mm)
-            $qrY = (float) $request->input('qr_y', 260); // Y ekseni (mm)
+            $qrX = (float) $request->input('qr_x', 10);  
+            $qrY = (float) $request->input('qr_y', 260); 
 
             // --- 4. QR KODU HAZIRLA (SVG) ---
-            // Public doğrulama URL'si oluştur
             $qrUrl = route('public.report.show', $sample->barcode);
             $qrFilename = 'qr_' . uniqid() . '.svg';
             $qrPath = $tempDir . '/' . $qrFilename;
             
-            // SVG formatında oluştur (Imagick gerekmez, hafiftir ve kalitelidir)
             QrCode::format('svg')
-                    ->size(300)     // Piksel boyutu (SVG olduğu için ölçeklenebilir)
-                    ->margin(1)     // Kenar boşluğu
+                    ->size(300)     
+                    ->margin(1)     
                     ->generate($qrUrl, $qrPath);
 
             // --- 5. YÜKLENEN DOSYALARI GEÇİCİ KLASÖRE TAŞI ---
@@ -158,7 +146,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
 
             if ($request->hasFile('attachments')) {
                 foreach ($request->file('attachments') as $file) {
-                    // Benzersiz bir isimle taşı
                     $name = uniqid() . '_' . $file->getClientOriginalName();
                     $file->move($tempDir, $name);
                     $filesToMerge[] = $tempDir . '/' . $name;
@@ -167,55 +154,34 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
 
             // --- 6. PDF BİRLEŞTİRME VE QR BASMA (FPDI/TCPDF) ---
             $pdf = new Fpdi();
-            
-            // TCPDF ayarları: Header ve Footer çizgilerini kapat
             $pdf->setPrintHeader(false);
             $pdf->setPrintFooter(false);
 
-            $globalPageCounter = 0; // Toplam sayfa sayacı
+            $globalPageCounter = 0; 
 
             foreach ($filesToMerge as $filePath) {
                 $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
 
-                // --- A) PDF DOSYASI İŞLEME ---
                 if ($extension === 'pdf') {
                     try {
-                        // PDF sayfa sayısını al
                         $pageCount = $pdf->setSourceFile($filePath);
-                        
                         for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
                             $globalPageCounter++;
-
-                            // Sayfayı şablon olarak içe aktar
                             $templateId = $pdf->importPage($pageNo);
-                            
-                            // Mevcut sayfanın boyutunu ve yönünü al (A4, A3, Yatay, Dikey vb.)
                             $size = $pdf->getTemplateSize($templateId);
-                            
-                            // Orijinal boyutta yeni sayfa ekle
                             $pdf->AddPage($size['orientation'], [$size['width'], $size['height']]);
                             $pdf->useTemplate($templateId);
-
-                            // QR Kod Basma Kontrolü
                             $this->addQrToPage($pdf, $globalPageCounter, $targetPage, $qrPath, $qrX, $qrY);
                         }
                     } catch (\Exception $e) {
-                        // Bozuk PDF gelirse işlemi durdurma, logla ve devam et
                         Log::error("PDF Merge Hatası (Dosya: $filePath): " . $e->getMessage());
                         continue; 
                     }
                 } 
-                // --- B) RESİM DOSYASI İŞLEME (JPG, PNG) ---
                 elseif (in_array($extension, ['jpg', 'jpeg', 'png'])) {
                     $globalPageCounter++;
-
-                    // Standart A4 Dikey sayfa ekle
                     $pdf->AddPage('P', 'A4');
-                    
-                    // Resmi sayfaya yerleştir (X:10, Y:10, Genişlik:190mm)
                     $pdf->Image($filePath, 10, 10, 190, 0, '', '', 'T', false, 300, 'C');
-
-                    // QR Kod Basma Kontrolü
                     $this->addQrToPage($pdf, $globalPageCounter, $targetPage, $qrPath, $qrX, $qrY);
                 }
             }
@@ -223,15 +189,11 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
             // --- 7. KAYDETME VE BİTİRME ---
             $finalFileName = 'Rapor_' . $sample->barcode . '_' . time() . '.pdf';
             $finalPath = $reportsDir . '/' . $finalFileName;
-            
-            // Windows sunucular için yol düzeltmesi
             $finalPath = str_replace('\\', '/', $finalPath);
 
-            // PDF'i diske kaydet ('F' parametresi File System'e kaydeder)
             $pdf->Output($finalPath, 'F'); 
 
-            // --- 8. TEMİZLİK (GEÇİCİ DOSYALARI SİL) ---
-            // Yüklenen dosyaları ve QR kodunu sil
+            // --- 8. TEMİZLİK ---
             foreach ($filesToMerge as $file) {
                 File::delete($file);
             }
@@ -248,7 +210,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
                              ->with('success', 'Rapor başarıyla oluşturuldu. QR Kod ' . $targetPage . '. sayfaya eklendi.');
 
         } catch (\Exception $e) {
-            // Hata durumunda da temizlik yapmaya çalışabiliriz
             if(isset($filesToMerge)) {
                 foreach ($filesToMerge as $file) File::delete($file);
             }
@@ -262,10 +223,7 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
     private function addQrToPage($pdf, $currentPage, $targetPage, $qrPath, $qrX, $qrY)
     {
         if ($currentPage == $targetPage) {
-            // ImageSVG: Vektörel basım (W:25mm, H:25mm)
             $pdf->ImageSVG($qrPath, $qrX, $qrY, 25, 25);
-            
-            // Altına yazı ekle
             $pdf->SetFont('Helvetica', '', 8);
             $pdf->SetXY($qrX, $qrY + 26);
             $pdf->Write(0, 'Doğrulama Kodu');
@@ -278,11 +236,8 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
     public function findByBarcode(Request $request)
     {
         $barcode = trim($request->barcode);
-        
-        // Numuneyi müşteri ilişkisiyle birlikte bul
         $sample = Sample::with('offer.customer')->where('barcode', $barcode)->first();
 
-        // Eğer barkod yoksa
         if (!$sample) {
             return response()->json([
                 'status' => 'error', 
@@ -290,7 +245,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
             ]);
         }
 
-        // Eğer numune zaten kabul edilmişse uyar
         if ($sample->status === 'Kabul Edildi') {
             return response()->json([
                 'status' => 'error', 
@@ -298,10 +252,7 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
             ]);
         }
 
-        // Aktif depo lokasyonlarını çek (Selectbox'ı doldurmak için)
         $locations = StorageLocation::where('is_active', 1)->select('id', 'name', 'code')->get();
-
-        // Ekrana basılacak HTML tasarımı
         $customerName = $sample->offer->customer->name ?? 'Bilinmeyen Müşteri';
         $html = '
             <div class="alert alert-success border shadow-sm">
@@ -343,8 +294,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
 
         try {
             $sample = Sample::findOrFail($request->sample_id);
-            
-            // Numuneyi güncelle
             $sample->update([
                 'status' => 'Kabul Edildi',
                 'storage_location_id' => $request->storage_location_id,
@@ -393,9 +342,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         }
     }
 
-   /**
-     * AJAX: Seçilen teklife ait henüz kabul ETMEDİĞİMİZ numuneleri getirir.
-     */
     public function getSamplesByOffer(Request $request)
     {
         try {
@@ -408,11 +354,10 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
                 ]);
             }
 
-            // 'samples.status' diyerek tablolar arası karışıklığı (Ambiguous Column) önlüyoruz
             $samples = \App\Models\Sample::with([
                 'offer',                      
                 'offer.items',                
-                'offer.items.parameter.subParameters' // YENİ: Alt parametreleri de getiriyoruz       
+                'offer.items.parameter.subParameters'      
             ])
             ->where('samples.offer_id', $offerId)
             ->where(function($query) {
@@ -434,7 +379,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
             ]);
 
         } catch (\Exception $e) {
-            // İŞTE DEDEKTİF BURADA! 500 Hatası vermek yerine sebebi sana söyleyecek.
             return response()->json([
                 'status' => 'error', 
                 'message' => 'Sistem Hatası: ' . $e->getMessage() . ' (Satır: ' . $e->getLine() . ')'
@@ -442,9 +386,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         }
     }
 
-    /**
-     * AJAX: Çoklu Numune Kabulü (Yazılabilir alanlarla birlikte)
-     */
     public function acceptMultiple(Request $request)
     {
         $request->validate([
@@ -458,7 +399,7 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
 
             $locationId = $request->storage_location_id;
             $userId = auth()->id();
-            $adv = $request->advanced_options ?? []; // Master panelden gelen ekstra veriler
+            $adv = $request->advanced_options ?? []; 
 
             foreach ($request->samples as $sampleData) {
                 $acceptedAt = !empty($sampleData['accepted_at']) ? Carbon::parse($sampleData['accepted_at']) : now();
@@ -471,10 +412,9 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
                     'arrival_type' => !empty($sampleData['arrival_type']) ? $sampleData['arrival_type'] : null,
                     'sampler_id' => !empty($sampleData['sampler_id']) ? $sampleData['sampler_id'] : null,
                     'description' => $sampleData['content_note'] ?? null, 
-                    'packaging_type' => $sampleData['packaging_type'] ?? null, // TABLODAN (DROPDOWN) GELECEK
+                    'packaging_type' => $sampleData['packaging_type'] ?? null, 
                     'selected_sub_parameters' => $sampleData['selected_sub_parameters'] ?? null,
                     
-                    // GELİŞMİŞ SEÇENEKLER (Ambalaj Tipi buradan çıkarıldı)
                     'sampling_location' => $adv['sampling_location'] ?? null,
                     'coordinate_x' => $adv['coordinate_x'] ?? null,
                     'coordinate_y' => $adv['coordinate_y'] ?? null,
@@ -506,10 +446,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         }
     }
 
-    /**
-     * AJAX: Barkoddan Teklif ID'sini bulur (Akıllı barkod okuma için)
-     * Sadece planı tamamlanmış tekliflerin numunelerini kabul eder
-     */
     public function findOfferByBarcode(Request $request)
     {
         $barcode = trim($request->barcode);
@@ -519,12 +455,10 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
             return response()->json(['status' => 'error', 'message' => 'Sistemde böyle bir barkod bulunamadı.']);
         }
 
-        // Numune zaten kabul edilmiş mi?
         if ($sample->status === 'Kabul Edildi') {
             return response()->json(['status' => 'error', 'message' => "Bu numune zaten kabul edilmiş. (Kabul Tarihi: {$sample->accepted_at})"]);
         }
 
-        // Bu numunenin teklifine ait geçerli bir plan var mı? (Planlandı veya Tamamlandı)
         $validPlan = MeasurementPlan::where('offer_id', $sample->offer_id)
                                         ->whereIn('status', ['Tamamlandı', 'Planlandı'])
                                         ->first();
@@ -542,20 +476,15 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         ]);
     }
     
-    /**
-     * AJAX: Geçmiş Kabuller sekmesindeki Modal için detayları getirir
-     */
     public function getSampleDetails($id)
     {
         try {
-            // İlişkileriyle birlikte numuneyi bul
             $sample = Sample::with(['offer.customer', 'storageLocation'])->find($id);
 
             if(!$sample) {
                 return response()->json(['status' => 'error', 'message' => 'Numune bulunamadı.']);
             }
 
-            // HTML datetime-local inputu için tarihi özel olarak formatlayalım
             if ($sample->accepted_at) {
                 $sample->accepted_at_formatted = \Carbon\Carbon::parse($sample->accepted_at)->format('Y-m-d\TH:i');
             }
@@ -564,7 +493,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
 
         } catch (\Exception $e) {
             Log::error("Modal Detay Hatası: " . $e->getMessage());
-            
             return response()->json([
                 'status' => 'error', 
                 'message' => 'Sistem Hatası: ' . $e->getMessage()
@@ -572,12 +500,8 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         }
     }
 
-    /**
-     * Kabul edilmiş numuneler için dinamik Numune İletim Formu (FR-10-02) basar
-     */
     public function printDeliveryForm($offer_no)
     {
-        // İlgili teklifin SADECE kabul edilmiş numunelerini ilişkileriyle çekiyoruz
         $samples = \App\Models\Sample::with(['offer.customer', 'offer.items.parameter'])
             ->whereHas('offer', function($q) use ($offer_no) {
                 $q->where('offer_no', $offer_no);
@@ -591,8 +515,6 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
         }
 
         $offer = $samples->first()->offer;
-
-        // Numunelerden genel/ortak bilgileri çıkartıyoruz
         $commonTemps = $samples->pluck('environment_temp')->filter()->unique()->implode(', ');
         $commonSeals = $samples->pluck('seal_number')->filter()->unique()->implode(', ');
         $commonDates = $samples->pluck('sampling_start_date')->filter()->map(function($d) {
@@ -609,13 +531,13 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
     {
         try {
             $sample = Sample::findOrFail($id);
+            
+            $forceEdit = $request->has('force_edit') && $request->force_edit == '1';
 
-            // Sadece kabul edilmiş numuneler düzenlenebilir
-            if ($sample->status !== 'Kabul Edildi') {
-                return response()->json(['status' => 'error', 'message' => 'Sadece kabul edilmiş numuneler düzenlenebilir.']);
+            if (!$forceEdit && $sample->status !== 'Kabul Edildi') {
+                return response()->json(['status' => 'error', 'message' => "Sadece kabul edilmiş numuneler düzenlenebilir. Düzeltme yapmak için 'Statü Kontrolünü Yoksay' anahtarını açın."]);
             }
 
-            // Gelen verilerle güncelleme yap
             $sample->update([
                 'storage_location_id' => $request->storage_location_id,
                 'sampling_location'   => $request->sampling_location,
@@ -625,30 +547,38 @@ $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
                 'transport_method'    => $request->transport_method,
                 'is_protected'        => $request->is_protected,
                 'report_number'       => $request->report_number,
+                'description'         => $request->description, 
+                'accepted_at'         => $request->accepted_at, 
             ]);
 
-            return response()->json(['status' => 'success', 'message' => 'Numune detayları başarıyla güncellendi.']);
+            // DİNAMİK SATIR GÜNCELLEMESİ İÇİN GEREKLİ VERİYİ GERİ DÖNDÜRÜYORUZ
+            $sample->load('storageLocation'); 
+
+            return response()->json([
+                'status' => 'success', 
+                'message' => 'Numune detayları başarıyla güncellendi.',
+                'data' => [
+                    'description' => \Illuminate\Support\Str::limit($sample->description, 60) ?: '-',
+                    'storage_code' => $sample->storageLocation->code ?? '',
+                    'storage_name' => $sample->storageLocation->name ?? '-',
+                    'accepted_at' => $sample->accepted_at ? \Carbon\Carbon::parse($sample->accepted_at)->format('d.m.Y H:i') : '-',
+                ]
+            ]);
         } catch (\Exception $e) {
             return response()->json(['status' => 'error', 'message' => 'Güncelleme hatası: ' . $e->getMessage()], 500);
         }
     }
 
-    /**
-     * AJAX: Numune kabulünü iptal eder ve "Pending" durumuna geri çeker
-     */
     public function revertAcceptance($id)
     {
         try {
             $sample = Sample::findOrFail($id);
 
-            // Kabul edilmiş durumu geri alınıyor
             $sample->update([
-                'status'              => 'Pending', // Bekliyor konumuna al
-                'storage_location_id' => null,      // Depodan çıkar
-                'accepted_at'         => null,      // Kabul tarihini sil
-                'acceptor_id'         => null,      // Kabul eden kişiyi sil
-                // İsterseniz gelişmiş seçenekleri (sıcaklık vs.) burada silebilirsiniz, 
-                // ancak yanlışlıkla geri alınanlarda verinin kaybolmaması için tutmak daha mantıklıdır.
+                'status'              => 'Pending',
+                'storage_location_id' => null,     
+                'accepted_at'         => null,      
+                'acceptor_id'         => null,      
             ]);
 
             return response()->json(['status' => 'success', 'message' => 'Kabul işlemi geri alındı. Numune tekrar bekleyenler listesine taşındı.']);

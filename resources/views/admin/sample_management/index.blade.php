@@ -22,6 +22,9 @@
         
         /* Select2 Tablo içi taşıma engeli */
         .select2-container--bootstrap-5 .select2-selection--multiple .select2-selection__rendered { max-height: 60px; overflow-y: auto; }
+        
+        /* Satır güncellendiğinde yanıp sönme efekti için */
+        .table-success { transition: background-color 1s ease-out; }
     </style>
 @endpush
 
@@ -290,7 +293,8 @@
                                         <td class="text-center align-middle"><span class="badge bg-dark fs-6">{{ $samples->count() }} Numune</span></td>
                                         <td class="text-center text-muted align-middle">{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('d.m.Y H:i') : '-' }}</td>
                                         <td class="text-center align-middle">
-                                            <button type="button" class="btn btn-sm btn-dark w-100 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#offerHistoryModal{{ $offerId }}">
+                                            {{-- HIZLANDIRILMIŞ DİNAMİK MODAL ÇAĞRISI --}}
+                                            <button type="button" class="btn btn-sm btn-dark w-100 fw-bold shadow-sm btn-show-history" data-offer-id="{{ $offerId }}" data-offer-no="{{ $offer->offer_no ?? '-' }}">
                                                 <i class="fas fa-list me-1"></i> DETAY GÖR
                                             </button>
                                         </td>
@@ -306,13 +310,12 @@
     </div>
 </div>
 
-{{-- GEÇMİŞ KABULLER: TEKLİF BAZLI NUMUNELER MODALLARI --}}
-@foreach($groupedRecent as $offerId => $samples)
-<div class="modal fade" id="offerHistoryModal{{ $offerId }}" tabindex="-1" aria-hidden="true">
+{{-- TEKİL DİNAMİK GEÇMİŞ KABUL MODALI (HIZLANDIRILMIŞ VE DOM ŞİŞMESİ ÖNLENMİŞ) --}}
+<div class="modal fade" id="dynamicHistoryModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
             <div class="modal-header bg-dark text-white py-3">
-                <h5 class="modal-title fw-bold"><i class="fas fa-history me-2"></i> Kabul Detayları - Teklif: <span class="text-warning">{{ $samples->first()->offer->offer_no ?? '-' }}</span></h5>
+                <h5 class="modal-title fw-bold"><i class="fas fa-history me-2"></i> Kabul Detayları - Teklif: <span id="dynamicHistoryModalTitle" class="text-warning"></span></h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body bg-light p-4">
@@ -320,11 +323,11 @@
                     <h6 class="m-0 fw-bold text-muted"><i class="fas fa-vials me-1"></i> Numune Listesi</h6>
                     <div class="input-group input-group-sm shadow-sm" style="width: 250px;">
                         <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
-                        <input type="text" class="form-control border-start-0 modal-barcode-search shadow-none" data-target="historyTable{{ $offerId }}" placeholder="Barkod Ara...">
+                        <input type="text" class="form-control border-start-0 shadow-none" id="dynamicModalBarcodeSearch" placeholder="Barkod Ara...">
                     </div>
                 </div>
                 <div class="table-responsive border rounded bg-white">
-                    <table class="table table-hover table-sm align-middle mb-0" id="historyTable{{ $offerId }}">
+                    <table class="table table-hover table-sm align-middle mb-0">
                         <thead class="table-light">
                             <tr>
                                 <th width="150">Barkod</th>
@@ -335,28 +338,8 @@
                                 <th width="100" class="text-center">İşlem</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            @foreach($samples as $s)
-                                <tr>
-                                    <td class="font-monospace fw-bold text-primary">{{ $s->barcode }}</td>
-                                    <td>
-                                        <div class="fw-bold text-dark">{{ \Illuminate\Support\Str::limit($s->analysis_summary ?: 'Parametre Yok', 40) }}</div>
-                                    </td>
-                                    <td class="text-muted">{{ Str::limit($s->description, 60) ?: '-' }}</td>
-                                    <td>
-                                        <span class="badge bg-secondary px-2 py-1">{{ $s->storageLocation->code ?? '' }}</span>
-                                        <div class="small ms-1 text-muted">{{ $s->storageLocation->name ?? '-' }}</div>
-                                    </td>
-                                    <td class="text-muted small">{{ $s->accepted_at ? \Carbon\Carbon::parse($s->accepted_at)->format('d.m.Y H:i') : '-' }}</td>
-                                    <td class="text-center">
-                                        <div class="btn-group btn-group-sm shadow-sm">
-                                            <button type="button" class="btn btn-info text-white btn-view-details" data-id="{{ $s->id }}" title="Görüntüle"><i class="fas fa-eye"></i></button>
-                                            <button type="button" class="btn btn-warning btn-edit-details" data-id="{{ $s->id }}" title="Detayları Düzenle"><i class="fas fa-edit"></i></button>
-                                            <button type="button" class="btn btn-danger btn-revert-acceptance" data-id="{{ $s->id }}" title="Kabulü Geri Al (İptal)"><i class="fas fa-undo-alt"></i></button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            @endforeach
+                        <tbody id="dynamicHistoryTbody">
+                            <!-- JS ile Doldurulacak -->
                         </tbody>
                     </table>
                 </div>
@@ -367,7 +350,6 @@
         </div>
     </div>
 </div>
-@endforeach
 
 {{-- GEÇMİŞ KABULLER DETAY MODALI (GÖZ İKONU) --}}
 <div class="modal fade" id="sampleDetailsModal" tabindex="-1" aria-hidden="true">
@@ -397,6 +379,19 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body bg-light">
+                    {{-- YENİ EKLENEN ANAHTAR ALANI BAŞLANGICI --}}
+                    <div class="row mb-3 pb-3 border-bottom">
+                        <div class="col-12">
+                            <div class="form-check form-switch d-flex align-items-center">
+                                <input class="form-check-input bg-danger border-danger mt-0 me-2" type="checkbox" id="forceEditSwitch" name="force_edit" value="1" style="cursor: pointer; width: 40px; height: 20px;">
+                                <label class="form-check-label fw-bold text-danger mb-0" for="forceEditSwitch" style="cursor: pointer;">
+                                    <i class="fas fa-exclamation-triangle me-1"></i> Statü Kontrolünü Yoksay (Kabul Edilmemiş Numuneyi Zorla Düzenle)
+                                </label>
+                            </div>
+                            <small class="text-muted d-block mt-1 ms-5">Normalde sadece 'Kabul Edildi' statüsündeki numuneler düzenlenebilir. Eksik/yanlış girilen verileri düzeltmek için bu kilidi açabilirsiniz.</small>
+                        </div>
+                    </div>
+                    {{-- YENİ EKLENEN ANAHTAR ALANI BİTİŞİ --}}
                     <div class="row g-3">
                         <div class="col-md-6"><label class="form-label small fw-bold">Depolama Alanı</label>
                             <select class="form-select form-select-sm" name="storage_location_id" id="edit_storage_location_id">
@@ -443,11 +438,19 @@
     const personnels = @json($personnels);
     const completedOffers = @json($activeOffers->map(function($o) { return ['id' => $o->id, 'text' => $o->offer_no . ' - ' . ($o->customer->name ?? $o->customer->company_name ?? 'Bilinmeyen Müşteri')]; }));
     const allOffers = @json($allPendingOffers->map(function($o) { return ['id' => $o->id, 'text' => $o->offer_no . ' - ' . ($o->customer->name ?? $o->customer->company_name ?? 'Bilinmeyen Müşteri')]; }));
+    
+    // HIZLANDIRMA: Sayfadaki tüm geçmiş verileri JavaScript belleğinde tutuyoruz (DOM Şişmesini önler)
+    const groupedRecentData = @json($groupedRecent);
 </script>
 
 <script>
 $(document).ready(function() {
     toastr.options = { "closeButton": true, "progressBar": true, "positionClass": "toast-top-right" };
+
+    // PERFORMANS İYİLEŞTİRMESİ: Modalları sadece bir kez tanımlıyoruz
+    const detailsModal = new bootstrap.Modal(document.getElementById('sampleDetailsModal'));
+    const editModal = new bootstrap.Modal(document.getElementById('sampleEditModal'));
+    const dynamicHistoryModal = new bootstrap.Modal(document.getElementById('dynamicHistoryModal'));
 
     $('#offerSelect').select2({ theme: 'bootstrap-5', placeholder: "Teklif Ara veya Seçin..." });
 
@@ -469,43 +472,38 @@ $(document).ready(function() {
         }
     });
 
-    // Son 3 ayın tarihini hesapla
-let threeMonthsAgo = new Date();
-threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+    let threeMonthsAgo = new Date();
+    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
 
-// DataTables için akıllı tarih ve arama filtresi
-$.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
-    // Sadece geçmiş kabuller tablosunda çalışsın
-    if (settings.nTable.id !== 'acceptedSamplesTable') return true;
+    $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+        if (settings.nTable.id !== 'acceptedSamplesTable') return true;
 
-    let searchInput = settings.oPreviousSearch.sSearch; // DataTables arama kutusu
-    let filterVal = $('#historyFilter').val();          // Teklif seçimi kutusu
+        let searchInput = settings.oPreviousSearch.sSearch; 
+        let filterVal = $('#historyFilter').val();          
 
-    // Eğer kullanıcı arama yapıyorsa veya filtre seçmişse TÜM kayıtları göster
-    if (searchInput || filterVal) {
-        return true; 
-    }
-
-    // Arama yoksa sadece son 3 aya ait kayıtları göster
-    let row = $(settings.aoData[dataIndex].nTr);
-    let rowDateStr = row.attr('data-date');
-    
-    if (rowDateStr) {
-        let rowDate = new Date(rowDateStr);
-        if (rowDate >= threeMonthsAgo) {
-            return true;
+        if (searchInput || filterVal) {
+            return true; 
         }
-        return false; // 3 aydan eski olanları listeden gizle
-    }
-    
-    return true;
-});
 
-// Tablo Tanımlaması (Mevcut Kodunuz)
-let historyTable = $('#acceptedSamplesTable').DataTable({
-    "language": { "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
-    "order": false, "pageLength": 15
-});
+        let row = $(settings.aoData[dataIndex].nTr);
+        let rowDateStr = row.attr('data-date');
+        
+        if (rowDateStr) {
+            let rowDate = new Date(rowDateStr);
+            if (rowDate >= threeMonthsAgo) {
+                return true;
+            }
+            return false; 
+        }
+        
+        return true;
+    });
+
+    let historyTable = $('#acceptedSamplesTable').DataTable({
+        "language": { "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
+        "order": false, "pageLength": 15
+    });
+
     $('#historyFilter').select2({ theme: 'bootstrap-5', dropdownParent: $('#historyPane') }).on('change', function() {
         let val = $(this).val();
         historyTable.column(0).search(val ? '^' + $.fn.dataTable.util.escapeRegex(val) + '$' : '', true, false).draw();
@@ -533,9 +531,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         if(val) { $('.accepted-date-input').val(val); toastr.info('Kabul tarihi tüm satırlara uygulandı.'); }
     });
 
-    // ==============================================================================
-    // DİNAMİK SÜTUN (ÖZEL ALAN) YÖNETİMİ
-    // ==============================================================================
     const advancedFieldsConfig = {
         'sampling_location': { type: 'text', placeholder: 'Örn: Çıkış Suyu' },
         'environment_temp': { type: 'text', placeholder: 'Örn: 24' },
@@ -562,7 +557,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
 
         activeDynamicColumns.push(fieldName);
         
-        // Başlığa Sütun Ekle (Çift Tıklama / Altındakilere Uygula özelliği ile)
         $('#tableThead tr').append(`
             <th class="dynamic-col dynamic-${fieldName}" style="min-width:140px;">
                 <div class="d-flex justify-content-between align-items-center">
@@ -575,7 +569,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
             </th>
         `);
 
-        // Mevcut Satırlara Hücre Ekle
         $('#multiSampleTbody tr.sample-row').each(function() {
             $(this).append(`<td class="align-middle dynamic-col dynamic-${fieldName}">${generateDynamicInputHtml(fieldName)}</td>`);
         });
@@ -583,14 +576,12 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         $('#dynamicColumnSelect').val('');
     });
 
-    // Sütunu Kaldır
     $(document).on('click', '.remove-col', function() {
         let field = $(this).data('field');
         activeDynamicColumns = activeDynamicColumns.filter(f => f !== field);
         $(`.dynamic-${field}`).remove();
     });
 
-    // Altındakilere Uygula (Kopyala)
     $(document).on('click', '.apply-down', function() {
         let field = $(this).data('field');
         let firstInput = $(`#multiSampleTbody tr.sample-row:first`).find(`.adv-input[data-field="${field}"]`);
@@ -616,7 +607,7 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
     }
 
     let pendingBarcodeToCheck = null;
-    window.loadedOfferParams = []; // YENİ: Parametreleri tutacağımız küresel sepet
+    window.loadedOfferParams = []; 
 
     $('#btnFetchOfferSamples').on('click', function() {
         let offerId = $('#offerSelect').val();
@@ -636,7 +627,7 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
                     let defaultDateTime = getCurrentDateTimeLocal();
                     let indexCounter = 1;
                     
-                    window.loadedOfferParams = []; // Yeni teklif gelince sepeti temizle
+                    window.loadedOfferParams = []; 
                     
                     let packagingOptions = `
                         <option value="">Seçiniz</option><option value="1 Lt PP">1 Lt PP</option><option value="2 Lt PP">2 Lt PP</option>
@@ -655,7 +646,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
                         if(item.offer && item.offer.items) {
                             item.offer.items.forEach(function(oItem) {
                                 if(oItem.parameter) {
-                                    // Parametreyi sepete at (Eğer daha önce eklenmediyse)
                                     if(!window.loadedOfferParams.some(p => p.id === oItem.parameter.id)) {
                                         window.loadedOfferParams.push({id: oItem.parameter.id, name: oItem.parameter.name});
                                     }
@@ -698,7 +688,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
                     tbody.html(html);
                     $('#massActionArea').slideDown(); $('#masterControlsArea').slideDown();
                     
-                    // Tablodaki Select2'leri aktifleştiriyoruz
                     setTimeout(() => {
                         $('.sub-param-select').select2({
                             theme: 'bootstrap-5',
@@ -718,9 +707,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         });
     });
 
-    // ==============================================================================
-    // YENİ: MODAL AÇILDIĞINDA PARAMETRELERİ DOLDUR (GİZLİ İKEN DEĞİŞTİRME HATASINI ÖNLER)
-    // ==============================================================================
     $('#subParameterModal').on('show.bs.modal', function () {
         let paramSelect = $('#scope_parameter_id');
         if (paramSelect.length > 0) {
@@ -780,13 +766,9 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         }
     });
 
-    // ==============================================================================
-    // HİBRİT KAYDETME SİSTEMİ (Master ve Dinamik Satır Birleşimi)
-    // ==============================================================================
     $('#btnAcceptMultiple').on('click', function(e) {
         e.preventDefault();
 
-        // 1. MASTER PANEL (Genel Şablon) Verilerini Topla
         let masterAdvData = {
             sampling_location: $('#adv_location').val(),
             coordinate_x: $('#adv_coord_x').val(),
@@ -805,20 +787,16 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         $('.sample-checkbox:checked').each(function() {
             let row = $(this).closest('tr');
             
-            // 2. SATIR BAZLI DİNAMİK DEĞERLER (Master'ı ezer)
-            let rowAdvData = Object.assign({}, masterAdvData); // Önce master veriyi kopyala
+            let rowAdvData = Object.assign({}, masterAdvData); 
             row.find('.adv-input').each(function() {
                 let field = $(this).data('field');
                 let val = $(this).val();
-                if(val !== "") { // Sadece içi dolu olanlar master'ı ezer
+                if(val !== "") { 
                     rowAdvData[field] = val;
                 }
             });
 
-            // Sabit tablodaki ambalaj tipi önceliği
             let rowPackaging = row.find('.packaging-select').val();
-            
-            // YENİ: Seçilen Alt Parametreleri Dizi Olarak Al
             let selectedSubs = row.find('.sub-param-select').val() || [];
 
             samplesToProcess.push({
@@ -829,7 +807,7 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
                 sampler_id: row.find('.sampler-select').val(),
                 accepted_at: row.find('.accepted-date-input').val(),
                 advanced_options: rowAdvData,
-                selected_sub_parameters: selectedSubs // YENİ EKLENDİ
+                selected_sub_parameters: selectedSubs 
             });
         });
 
@@ -852,12 +830,67 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         });
     });
 
-    // Modallar 
+    // ==============================================================================
+    // HIZLANDIRILMIŞ GEÇMİŞ KABULLER MODALI AÇMA İŞLEMİ (JS İLE DİNAMİK)
+    // ==============================================================================
+    $(document).on('click', '.btn-show-history', function() {
+        let offerId = $(this).data('offer-id');
+        let offerNo = $(this).data('offer-no');
+        let samples = groupedRecentData[offerId] || [];
+
+        $('#dynamicHistoryModalTitle').text(offerNo);
+
+        let html = '';
+        samples.forEach(s => {
+            let summary = s.analysis_summary ? s.analysis_summary.substring(0,40) : 'Parametre Yok';
+            let desc = s.description ? s.description.substring(0,60) : '-';
+            let locCode = s.storage_location ? (s.storage_location.code || '') : '';
+            let locName = s.storage_location ? (s.storage_location.name || '-') : '-';
+            
+            // Tarihi TR formatına çevirme
+            let dateStr = '-';
+            if(s.accepted_at) {
+                let d = new Date(s.accepted_at);
+                dateStr = d.toLocaleDateString('tr-TR', {day:'2-digit', month:'2-digit', year:'numeric'}) + ' ' + d.toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit'});
+            }
+
+            html += `
+                <tr>
+                    <td class="font-monospace fw-bold text-primary">${s.barcode}</td>
+                    <td><div class="fw-bold text-dark">${summary}</div></td>
+                    <td class="text-muted">${desc}</td>
+                    <td>
+                        <span class="badge bg-secondary px-2 py-1">${locCode}</span>
+                        <div class="small ms-1 text-muted">${locName}</div>
+                    </td>
+                    <td class="text-muted small">${dateStr}</td>
+                    <td class="text-center">
+                        <div class="btn-group btn-group-sm shadow-sm">
+                            <button type="button" class="btn btn-info text-white btn-view-details" data-id="${s.id}" title="Görüntüle"><i class="fas fa-eye"></i></button>
+                            <button type="button" class="btn btn-warning btn-edit-details" data-id="${s.id}" title="Detayları Düzenle"><i class="fas fa-edit"></i></button>
+                            <button type="button" class="btn btn-danger btn-revert-acceptance" data-id="${s.id}" title="Kabulü Geri Al (İptal)"><i class="fas fa-undo-alt"></i></button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+        
+        $('#dynamicHistoryTbody').html(html);
+        dynamicHistoryModal.show();
+    });
+
+    // Dinamik Modaliçi arama (Anında Filtreleme)
+    $('#dynamicModalBarcodeSearch').on('keyup', function() {
+        let val = $(this).val().toLowerCase();
+        $('#dynamicHistoryTbody tr').filter(function() {
+            $(this).toggle($(this).find('td:first').text().toLowerCase().indexOf(val) > -1)
+        });
+    });
+
     $(document).on('click', '.btn-view-details', function() {
         let id = $(this).data('id');
-        let modal = new bootstrap.Modal(document.getElementById('sampleDetailsModal'));
         $('#modalBodyContent').html('<div class="text-center py-4"><i class="fas fa-spinner fa-spin fa-2x text-primary"></i><br>Detaylar Çekiliyor...</div>');
-        modal.show();
+        detailsModal.show();
 
         $.ajax({
             url: "/admin/sample-management/get-details/" + id, type: "GET",
@@ -880,8 +913,14 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         });
     });
 
+    let currentEditRow = null;
+
     $(document).on('click', '.btn-edit-details', function() {
         let id = $(this).data('id');
+        
+        currentEditRow = $(this).closest('tr');
+        $('#forceEditSwitch').prop('checked', false); 
+
         $.ajax({
             url: "/admin/sample-management/get-details/" + id, type: "GET",
             success: function(res) {
@@ -892,7 +931,8 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
                     $('#edit_environment_temp').val(d.environment_temp); $('#edit_transport_method').val(d.transport_method || 'Uygun');
                     $('#edit_is_protected').val(d.is_protected); $('#edit_report_number').val(d.report_number);
                     $('#edit_description').val(d.description); $('#edit_accepted_at').val(d.accepted_at_formatted);
-                    new bootstrap.Modal(document.getElementById('sampleEditModal')).show();
+                    
+                    editModal.show(); 
                 } else { toastr.error(res.message); }
             }
         });
@@ -901,10 +941,25 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
     $('#editSampleForm').on('submit', function(e) {
         e.preventDefault(); let btn = $(this).find('button[type="submit"]'); let origText = btn.html();
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+        
         $.ajax({
-            url: "/admin/sample-management/update-accepted-details/" + $('#edit_sample_id').val(), type: "POST", data: $(this).serialize(),
+            url: "/admin/sample-management/update-accepted-details/" + $('#edit_sample_id').val(), 
+            type: "POST", 
+            data: $(this).serialize(),
             success: function(res) {
-                if(res.status === 'success') { toastr.success(res.message); $('#sampleEditModal').modal('hide'); setTimeout(() => location.reload(), 1000); }
+                if(res.status === 'success') { 
+                    toastr.success(res.message); 
+                    editModal.hide(); 
+                    
+                    if(currentEditRow && res.data) {
+                        currentEditRow.find('td:eq(2)').text(res.data.description);
+                        currentEditRow.find('td:eq(3)').html(`<span class="badge bg-secondary px-2 py-1">${res.data.storage_code}</span><div class="small ms-1 text-muted">${res.data.storage_name}</div>`);
+                        currentEditRow.find('td:eq(4)').text(res.data.accepted_at);
+
+                        currentEditRow.addClass('table-success');
+                        setTimeout(() => currentEditRow.removeClass('table-success'), 2000);
+                    }
+                }
                 else { toastr.error(res.message); }
             },
             complete: function() { btn.prop('disabled', false).html(origText); }
@@ -925,10 +980,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         }
     });
 
-    // ==============================================================================
-    // ALT PARAMETRE YÖNETİM MODALI İŞLEMLERİ (ANALİZ SAYFASI İLE BİREBİR AYNI)
-    // ==============================================================================
-
     function formatChem(text) {
         if (!text) return '';
         return text.replace(/_([0-9₀-₉]+|[a-zA-Z]+)/g, function(match, p1) {
@@ -937,7 +988,6 @@ let historyTable = $('#acceptedSamplesTable').DataTable({
         });
     }
 
-    // Select2 Alt parametre yönetimi (AJAX ARAMALI ORİJİNAL KOD)
     $('.select2-subparam').select2({
         dropdownParent: $('#subParameterModal'), 
         theme: 'bootstrap-5', 

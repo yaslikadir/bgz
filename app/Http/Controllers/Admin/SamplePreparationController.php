@@ -625,7 +625,11 @@ class SamplePreparationController extends Controller
     public function filterStockIndex()
     {
         $stocks = \App\Models\FilterStock::orderBy('id', 'desc')->get();
-        return view('admin.sample_preparations.filter_stock.index', compact('stocks'));
+        
+        // YENİ: Sadece onaylanmış, yayındaki metotları çekiyoruz
+        $methods = \App\Models\AnalysisMethod::where('status', 'Published')->orderBy('code')->get();
+        
+        return view('admin.sample_preparations.filter_stock.index', compact('stocks', 'methods'));
     }
 
     public function saveFilterStock(Request $request)

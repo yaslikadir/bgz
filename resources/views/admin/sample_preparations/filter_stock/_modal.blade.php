@@ -22,6 +22,16 @@
                             <label class="fw-bold text-dark small">Tartımı Yapan</label>
                             <input type="text" name="tartimi_yapan" class="form-control" value="{{ auth()->user()->name }} {{ auth()->user()->surname ?? '' }}" readonly>
                         </div>
+                        
+                        <div class="col-md-12">
+                            <label class="fw-bold text-dark small">Uygulanan Metot <span class="text-danger">*</span></label>
+                            <select name="method_id" class="form-select border-primary fw-bold method-select" style="width: 100%;" required>
+                                <option value="">Metot Seçiniz...</option>
+                                @foreach($methods as $method)
+                                    <option value="{{ $method->id }}">{{ $method->code }} - {{ $method->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                     </div>
 
                     <h6 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="fas fa-balance-scale text-primary me-2"></i> Tartım Değerleri</h6>
@@ -43,18 +53,18 @@
                                     <td class="fw-bold text-start bg-light ps-2">İlk Tartım</td>
                                     <td><input type="text" name="nem_ilk" class="form-control form-control-sm"></td>
                                     <td><input type="text" name="sicaklik_ilk" class="form-control form-control-sm"></td>
-                                    <td><input type="number" step="any" name="t1_ilk" class="form-control form-control-sm t-ilk"></td>
-                                    <td><input type="number" step="any" name="t2_ilk" class="form-control form-control-sm t-ilk"></td>
-                                    <td><input type="number" step="any" name="t3_ilk" class="form-control form-control-sm t-ilk"></td>
+                                    <td><input type="text" inputmode="decimal" name="t1_ilk" class="form-control form-control-sm t-ilk"></td>
+                                    <td><input type="text" inputmode="decimal" name="t2_ilk" class="form-control form-control-sm t-ilk"></td>
+                                    <td><input type="text" inputmode="decimal" name="t3_ilk" class="form-control form-control-sm t-ilk"></td>
                                     <td><input type="text" name="ortalama_ilk" id="avg_ilk" class="form-control form-control-sm bg-primary bg-opacity-10 text-primary fw-bold" readonly></td>
                                 </tr>
                                 <tr>
                                     <td class="fw-bold text-start bg-light ps-2">Kapsül İlk Tartım</td>
                                     <td><input type="text" name="nem_kapsul" class="form-control form-control-sm"></td>
                                     <td><input type="text" name="sicaklik_kapsul" class="form-control form-control-sm"></td>
-                                    <td><input type="number" step="any" name="t1_kapsul" class="form-control form-control-sm t-kapsul"></td>
-                                    <td><input type="number" step="any" name="t2_kapsul" class="form-control form-control-sm t-kapsul"></td>
-                                    <td><input type="number" step="any" name="t3_kapsul" class="form-control form-control-sm t-kapsul"></td>
+                                    <td><input type="text" inputmode="decimal" name="t1_kapsul" class="form-control form-control-sm t-kapsul"></td>
+                                    <td><input type="text" inputmode="decimal" name="t2_kapsul" class="form-control form-control-sm t-kapsul"></td>
+                                    <td><input type="text" inputmode="decimal" name="t3_kapsul" class="form-control form-control-sm t-kapsul"></td>
                                     <td><input type="text" name="ortalama_kapsul" id="avg_kapsul" class="form-control form-control-sm bg-info bg-opacity-10 text-info fw-bold" readonly></td>
                                 </tr>
                             </tbody>
@@ -95,6 +105,16 @@
                             <label class="fw-bold text-dark small">Tartımı Yapan</label>
                             <input type="text" name="tartimi_yapan" id="edit_tartimi_yapan" class="form-control" readonly>
                         </div>
+                        
+                        <div class="col-md-12">
+                            <label class="fw-bold text-dark small">Uygulanan Metot <span class="text-danger">*</span></label>
+                            <select name="method_id" id="edit_method_id" class="form-select border-warning fw-bold method-select" style="width: 100%;" required>
+                                <option value="">Metot Seçiniz...</option>
+                                @foreach($methods as $method)
+                                    <option value="{{ $method->id }}">{{ $method->code }} - {{ $method->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                     </div>
 
                     <div class="table-responsive bg-white p-2 shadow-sm rounded">
@@ -109,18 +129,18 @@
                                     <td class="fw-bold text-start bg-light ps-2">İlk Tartım</td>
                                     <td><input type="text" name="nem_ilk" id="edit_nem_ilk" class="form-control form-control-sm"></td>
                                     <td><input type="text" name="sicaklik_ilk" id="edit_sicaklik_ilk" class="form-control form-control-sm"></td>
-                                    <td><input type="number" step="any" name="t1_ilk" id="edit_t1_ilk" class="form-control form-control-sm t-ilk"></td>
-                                    <td><input type="number" step="any" name="t2_ilk" id="edit_t2_ilk" class="form-control form-control-sm t-ilk"></td>
-                                    <td><input type="number" step="any" name="t3_ilk" id="edit_t3_ilk" class="form-control form-control-sm t-ilk"></td>
+                                    <td><input type="text" inputmode="decimal" name="t1_ilk" id="edit_t1_ilk" class="form-control form-control-sm t-ilk"></td>
+                                    <td><input type="text" inputmode="decimal" name="t2_ilk" id="edit_t2_ilk" class="form-control form-control-sm t-ilk"></td>
+                                    <td><input type="text" inputmode="decimal" name="t3_ilk" id="edit_t3_ilk" class="form-control form-control-sm t-ilk"></td>
                                     <td><input type="text" name="ortalama_ilk" id="edit_avg_ilk" class="form-control form-control-sm bg-warning bg-opacity-10 text-dark fw-bold" readonly></td>
                                 </tr>
                                 <tr>
                                     <td class="fw-bold text-start bg-light ps-2">Kapsül İlk Tartım</td>
                                     <td><input type="text" name="nem_kapsul" id="edit_nem_kapsul" class="form-control form-control-sm"></td>
                                     <td><input type="text" name="sicaklik_kapsul" id="edit_sicaklik_kapsul" class="form-control form-control-sm"></td>
-                                    <td><input type="number" step="any" name="t1_kapsul" id="edit_t1_kapsul" class="form-control form-control-sm t-kapsul"></td>
-                                    <td><input type="number" step="any" name="t2_kapsul" id="edit_t2_kapsul" class="form-control form-control-sm t-kapsul"></td>
-                                    <td><input type="number" step="any" name="t3_kapsul" id="edit_t3_kapsul" class="form-control form-control-sm t-kapsul"></td>
+                                    <td><input type="text" inputmode="decimal" name="t1_kapsul" id="edit_t1_kapsul" class="form-control form-control-sm t-kapsul"></td>
+                                    <td><input type="text" inputmode="decimal" name="t2_kapsul" id="edit_t2_kapsul" class="form-control form-control-sm t-kapsul"></td>
+                                    <td><input type="text" inputmode="decimal" name="t3_kapsul" id="edit_t3_kapsul" class="form-control form-control-sm t-kapsul"></td>
                                     <td><input type="text" name="ortalama_kapsul" id="edit_avg_kapsul" class="form-control form-control-sm bg-warning bg-opacity-10 text-dark fw-bold" readonly></td>
                                 </tr>
                             </tbody>

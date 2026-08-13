@@ -1,17 +1,36 @@
 @push('scripts')
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script> <!-- HATA BURADAYDI, DÜZELTİLDİ! -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script> 
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
 
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
 <script>
 $(document).ready(function() {
+    
+    $('#stockModal .method-select').select2({
+        theme: 'bootstrap-5',
+        dropdownParent: $('#stockModal'),
+        placeholder: "Listeden Metot Arayın veya Seçiniz...",
+        allowClear: true
+    });
+
+    $('#editStockModal .method-select').select2({
+        theme: 'bootstrap-5',
+        dropdownParent: $('#editStockModal'),
+        placeholder: "Listeden Metot Arayın veya Seçiniz...",
+        allowClear: true
+    });
+
     $('#stockTable').DataTable({
         "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
         "order": [[ 3, "desc" ], [0, "desc"]]
     });
 
-    // Otomatik Ortalama Hesaplama (İki Satır İçin Ayrı Ayrı)
+    // Otomatik Ortalama Hesaplama
     function parseSafeFloat(val) {
         if (!val) return 0;
         let str = String(val).replace(',', '.'); 
@@ -20,6 +39,10 @@ $(document).ready(function() {
     }
 
     $(document).on('input', '.t-ilk', function() {
+        // Zeka 1: NumLock'tan basılan virgülü anında noktaya çevir ki math bozulmasın
+        let val = $(this).val();
+        if(val.includes(',')) { $(this).val(val.replace(',', '.')); }
+
         let form = $(this).closest('form');
         let t1 = parseSafeFloat(form.find('input[name="t1_ilk"]').val());
         let t2 = parseSafeFloat(form.find('input[name="t2_ilk"]').val());
@@ -31,10 +54,15 @@ $(document).ready(function() {
         if(form.find('input[name="t3_ilk"]').val() !== '') { sum += t3; count++; }
 
         let avg = count > 0 ? (sum / count) : 0;
-        form.find('input[name="ortalama_ilk"]').val(avg > 0 ? parseFloat(avg.toFixed(10)) : '');
+        // Zeka 2: Ortalamayı tam 5 haneye (0.00000) sabitle
+        form.find('input[name="ortalama_ilk"]').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
     });
 
     $(document).on('input', '.t-kapsul', function() {
+        // NumLock Virgül Koruması
+        let val = $(this).val();
+        if(val.includes(',')) { $(this).val(val.replace(',', '.')); }
+
         let form = $(this).closest('form');
         let t1 = parseSafeFloat(form.find('input[name="t1_kapsul"]').val());
         let t2 = parseSafeFloat(form.find('input[name="t2_kapsul"]').val());
@@ -46,7 +74,8 @@ $(document).ready(function() {
         if(form.find('input[name="t3_kapsul"]').val() !== '') { sum += t3; count++; }
 
         let avg = count > 0 ? (sum / count) : 0;
-        form.find('input[name="ortalama_kapsul"]').val(avg > 0 ? parseFloat(avg.toFixed(10)) : '');
+        // 5 Hane Sabitlemesi
+        form.find('input[name="ortalama_kapsul"]').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
     });
 
     // AJAX - YENİ KAYIT
@@ -69,7 +98,7 @@ $(document).ready(function() {
             error: function(err) {
                 let errors = err.responseJSON?.errors;
                 if(errors && errors.filter_no) { toastr.error('Bu Filtre No zaten stokta mevcut!'); } 
-                else { toastr.error('Tüm alanları doğru doldurduğunuzdan emin olun!'); }
+                else { toastr.error('Tüm zorunlu alanları (Metot dahil) doldurduğunuzdan emin olun!'); }
                 btn.prop('disabled', false).html(origHtml);
             }
         });
@@ -85,6 +114,8 @@ $(document).ready(function() {
                 $('#edit_filter_no').val(d.filter_no);
                 $('#edit_tartim_tarihi').val(d.tartim_tarihi);
                 $('#edit_tartimi_yapan').val(d.tartimi_yapan);
+                
+                $('#edit_method_id').val(d.method_id).trigger('change');
 
                 $('#edit_nem_ilk').val(d.nem_ilk);
                 $('#edit_sicaklik_ilk').val(d.sicaklik_ilk);
@@ -126,7 +157,7 @@ $(document).ready(function() {
             error: function(err) {
                 let errors = err.responseJSON?.errors;
                 if(errors && errors.filter_no) { toastr.error('Bu Filtre No başka bir kayıtta kullanılıyor!'); } 
-                else { toastr.error('Güncelleme sırasında bir hata oluştu!'); }
+                else { toastr.error('Tüm zorunlu alanları (Metot dahil) doldurduğunuzdan emin olun!'); }
                 btn.prop('disabled', false).html(origHtml);
             }
         });
