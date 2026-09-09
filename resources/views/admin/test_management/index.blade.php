@@ -6,6 +6,8 @@
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" />
+    {{-- YENİ: Intro.js CSS --}}
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/introjs.min.css">
     
     <style>
         .result-input { border: 1px solid #ced4da; font-weight: bold; color: #495057; transition: all 0.3s ease; }
@@ -17,7 +19,6 @@
         .select2-container .select2-selection--single { min-height: 38px !important; }
         .select2-container--bootstrap-5 .select2-selection--single .select2-selection__arrow { top: 50%; transform: translateY(-50%); }
         
-        /* DASHBOARD VE TABLO TASARIMLARI */
         .modal-table-sm { table-layout: fixed !important; width: 100% !important; }
         .modal-table-sm th, .modal-table-sm td { padding: 0.5rem; font-size: 0.85rem; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
         .summary-card { cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; opacity: 0.8; }
@@ -28,59 +29,27 @@
         .dt-search-large input:focus { box-shadow: 0 0 5px rgba(13,110,253,0.5); }
         .progress-thin { height: 6px; border-radius: 3px; }
 
-        /* MANUEL ARAMA ALANI STİLİ */
-        .manual-search-container {
-            background: #f8f9fa;
-            padding: 15px;
-            border-bottom: 1px solid #dee2e6;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
+        .manual-search-container { background: #f8f9fa; padding: 15px; border-bottom: 1px solid #dee2e6; display: flex; justify-content: space-between; align-items: center; }
     </style>
 @endpush
 
 @php
-    // ANA SAYFA İÇİN İSTATİSTİK HESAPLAMALARI
-    $statNotStarted = 0;
-    $statInProgress = 0;
-    $statCompleted = 0;
-
+    $statNotStarted = 0; $statInProgress = 0; $statCompleted = 0;
     foreach($offersForAnalysis as $offer) {
-        $totalParams = 0;
-        $enteredParams = 0;
-        $validSamplesCount = 0; 
-
+        $totalParams = 0; $enteredParams = 0; $validSamplesCount = 0; 
         foreach($offer->samples as $sample) {
-            if (!in_array($sample->global_status, ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])) {
-                continue;
-            }
-            
-            $validSamplesCount++; 
-            $totalParams++; 
-            
+            if (!in_array($sample->global_status, ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])) continue;
+            $validSamplesCount++; $totalParams++; 
             foreach($sample->workOrders as $wo) {
-                if ($wo->result && !empty($wo->result->result_value)) {
-                    $enteredParams++;
-                    break;
-                }
+                if ($wo->result && !empty($wo->result->result_value)) { $enteredParams++; break; }
             }
         }
-
         $offer->valid_samples_count = $validSamplesCount; 
         $offer->total_params = $totalParams;
         $offer->progress_percent = $totalParams > 0 ? round(($enteredParams / $totalParams) * 100) : 0;
-
-        if ($totalParams == 0 || $enteredParams == 0) {
-            $offer->calc_status = 'Başlamadı';
-            $statNotStarted++;
-        } elseif ($enteredParams < $totalParams) {
-            $offer->calc_status = 'Devam Ediyor';
-            $statInProgress++;
-        } else {
-            $offer->calc_status = 'Tamamlandı';
-            $statCompleted++;
-        }
+        if ($totalParams == 0 || $enteredParams == 0) { $offer->calc_status = 'Başlamadı'; $statNotStarted++; } 
+        elseif ($enteredParams < $totalParams) { $offer->calc_status = 'Devam Ediyor'; $statInProgress++; } 
+        else { $offer->calc_status = 'Tamamlandı'; $statCompleted++; }
     }
 @endphp
 
@@ -88,13 +57,19 @@
 <div class="container-fluid px-4 mt-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h3 mb-0 text-gray-800"><i class="fas fa-microscope me-2 text-primary"></i>Analiz Sonuç Girişi</h1>
-        <button class="btn btn-warning shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#subParameterModal">
-            <i class="fas fa-sitemap me-1"></i> Alt Parametre Yönetimi
-        </button>
+        <div>
+            {{-- YENİ: SAYFA REHBERİ BUTONU --}}
+            <button class="btn btn-info text-white shadow-sm fw-bold me-2" id="btn-tour">
+                <i class="fas fa-info-circle me-1"></i> Sayfa Rehberi
+            </button>
+            <button class="btn btn-warning shadow-sm fw-bold" id="btn-sub-param" data-bs-toggle="modal" data-bs-target="#subParameterModal">
+                <i class="fas fa-sitemap me-1"></i> Alt Parametre Yönetimi
+            </button>
+        </div>
     </div>
 
     {{-- DASHBOARD KARTLARI --}}
-    <div class="row mb-4">
+    <div class="row mb-4" id="dashboard-cards">
         <div class="col-md-3">
             <div class="card shadow-sm border-0 border-start border-4 border-primary summary-card active-filter main-filter-card" data-status="all">
                 <div class="card-body p-3 d-flex justify-content-between align-items-center">
@@ -153,10 +128,7 @@
                             <th class="text-center">Numune Sayısı</th>
                             <th>Analiz İlerlemesi</th>
                             <th style="display:none;">Durum</th> 
-                            <th class="text-center pe-3" width="160">
-    Aksiyon 
-    <i class="fas fa-info-circle text-info ms-1" style="cursor: help;" data-bs-toggle="tooltip" data-bs-html="true" data-bs-sanitize="false" title="<div class='text-start'><b><i class='fas fa-play text-primary me-1'></i> Sonuç Girmeye Başla:</b><br>Henüz veri girilmemiş teklifleri açar.<hr class='my-1'><b><i class='fas fa-spinner text-warning me-1'></i> Devam Et:</b><br>Bir kısmı girilmiş analizlere kaldığınız yerden devam etmenizi sağlar.<hr class='my-1'><b><i class='fas fa-check-double text-success me-1'></i> İncele & Bitir:</b><br>Tüm verileri girilmiş teklifleri son kez kontrol edip raporlamaya göndermeniz içindir.</div>"></i>
-</th>
+                            <th class="text-center pe-3" width="160">Aksiyon</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -164,9 +136,7 @@
                         <tr>
                             <td class="fw-bold text-primary fs-5 ps-3">{{ $offer->offer_no }}</td>
                             <td class="fw-bold text-danger"><i class="fas fa-user-secret me-1"></i> Müşteri Gizlidir</td>
-                            <td class="text-center">
-    <span class="badge bg-dark fs-6">{{ $offer->valid_samples_count }} Numune</span>
-</td>
+                            <td class="text-center"><span class="badge bg-dark fs-6">{{ $offer->valid_samples_count }} Numune</span></td>
                             <td>
                                 @php
                                     $pColor = 'secondary';
@@ -206,24 +176,15 @@
     </div>
 </div>
 
-
-
-
-
-
-
-{{-- MODALLAR HARİCİ DOSYALARDAN ÇAĞRILIYOR (CLEAN CODE) --}}
-    @include('admin.test_management.modals._analysis')
-    @include('admin.test_management.modals._sub_results')
-    @include('admin.test_management.modals._sub_parameters')
-    @include('admin.test_management.modals._voc_merge')
-    @include('admin.test_management.modals._toz_modal')
-    @include('admin.test_management.modals._pm10_modal')
-
+@include('admin.test_management.modals._analysis')
+@include('admin.test_management.modals._sub_results')
+@include('admin.test_management.modals._sub_parameters')
+@include('admin.test_management.modals._voc_merge')
+@include('admin.test_management.modals._toz_modal')
+@include('admin.test_management.modals._pm10_modal')
 
 @endsection
 
 @push('scripts')
-    {{-- TÜM MOTORLAR BURADAN ÇAĞRILIYOR --}}
     @include('admin.test_management.scripts._index_scripts')
 @endpush

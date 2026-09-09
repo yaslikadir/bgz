@@ -37,20 +37,17 @@ class SamplePreparationController extends Controller
             ->get()
             ->groupBy('offer_id');
 
-        // Sadece lokasyonu "Laboratuvar" (ID: 53) olan aktif cihazları getir
         $devices = Device::where('is_active', true)
             ->where('device_location_id', 53)
             ->get();
         $users = User::where('is_active', true)->get(); 
 
-        // 1. Ön işlem bekleyen teklifler
         $offersForPrep = Offer::with(['customer'])
             ->whereHas('samples', function($q) {
                 $q->whereIn('global_status', ['Laboratuvara Alındı', 'Ön İşlem Bekliyor', 'Ön İşlemde']);
             })->orderBy('created_at', 'desc')->get();
 
-        // 2. YENİ: Tamamlanan işlemleri olan teklifler (Güvenli ilişki ile)
-        $completedOfferIds = SamplePreparation::where('sample_preparations.status', 'Tamamlandı') // BURAYA DİKKAT: Tablo adı eklendi
+        $completedOfferIds = SamplePreparation::where('sample_preparations.status', 'Tamamlandı') 
             ->join('samples', 'sample_preparations.sample_id', '=', 'samples.id')
             ->select('samples.offer_id')
             ->distinct()
@@ -61,7 +58,6 @@ class SamplePreparationController extends Controller
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // 3. Kimyasallar (Stoktan düşmek için)
         $chemicals = Material::whereHas('category', function($q) {
                 $q->whereIn('slug', ['kimyasal', 'referans-malzeme']);
             })
@@ -70,7 +66,6 @@ class SamplePreparationController extends Controller
             })
             ->orderBy('name', 'asc')->get();
 
-        // 4. Dinamik Metotları Çek
         $methods = AnalysisMethod::whereIn('status', ['Published', 'Pending'])->orderBy('code')->get();
 
         return view('admin.sample_preparations.index', compact(
@@ -161,11 +156,9 @@ class SamplePreparationController extends Controller
             return response()->json(['status' => 'empty', 'message' => 'Bu teklife ait işlem bekleyen numune bulunamadı.']);
         }
 
-        // YENİ EKLENEN KISIM: Alt parametre ID'lerini İsimlere çevirip numuneye ekliyoruz
         foreach($samples as $sample) {
             $sample->sub_parameter_names = '-';
             if (!empty($sample->selected_sub_parameters)) {
-                // Seçili ID'leri veritabanından bul ve isimlerini aralarına virgül koyarak birleştir
                 $names = \App\Models\SubParameter::whereIn('id', $sample->selected_sub_parameters)->pluck('name')->toArray();
                 if(count($names) > 0) {
                     $sample->sub_parameter_names = implode(', ', $names);
@@ -196,7 +189,6 @@ class SamplePreparationController extends Controller
             $usageUnitsArr = $request->input('material_usage_units', []);
 
             foreach ($request->sample_ids as $sampleId) {
-                // Numuneyi teklif ilişkisi ile birlikte çekiyoruz ki teklif no'yu bilelim
                 $sample = Sample::with('offer')->find($sampleId);
                 if (!$sample) continue;
 
@@ -251,12 +243,10 @@ class SamplePreparationController extends Controller
                                     $finalQtyToDeduct = $inputQty / 1000;
                                 }
 
-                                // YENİ: LOG İÇERİĞİNE TEKLİF NUMARASI EKLENDİ VE İPTAL İÇİN STANDARTLAŞTIRILDI
                                 $offerNo = $sample->offer ? $sample->offer->offer_no : 'Belirtilmemiş';
                                 $logDescPrefix = "Teklif: {$offerNo} | Barkod: {$sample->barcode} numunesi {$prep->process_name} işlemi için";
                                 $logDesc = "{$logDescPrefix} kullanıldı. (Girdi: {$inputQty} {$usageUnit})";
 
-                                // Hareket Kaydı (Log)
                                 StockMovement::create([
                                     'material_id' => $material->id,
                                     'type' => 'out',
@@ -265,11 +255,10 @@ class SamplePreparationController extends Controller
                                     'description' => $logDesc
                                 ]);
 
-                                // YENİ: FİZİKSEL ENVANTERDEN (LOTLARDAN) FIFO YÖNTEMİYLE DÜŞ
                                 $remainingToDeduct = $finalQtyToDeduct;
                                 $inventories = Inventory::where('material_id', $material->id)
                                     ->where('quantity', '>', 0)
-                                    ->orderBy('expiration_date', 'asc') // SKT'si en yakın olandan başla
+                                    ->orderBy('expiration_date', 'asc') 
                                     ->get();
 
                                 foreach ($inventories as $inv) {
@@ -285,7 +274,6 @@ class SamplePreparationController extends Controller
                                     }
                                 }
 
-                                // Stokta yetersizlik varsa bile işlem engellenmesin diye eksi lot açılır
                                 if ($remainingToDeduct > 0) {
                                     Inventory::create([
                                         'material_id' => $material->id,
@@ -310,9 +298,6 @@ class SamplePreparationController extends Controller
         }
     }
 
-    /**
-     * YENİ: Tamamlanan işlemleri Modal'a çekmek için
-     */
     public function getCompletedOfferPreps($offerId)
     {
         $preps = SamplePreparation::with(['sample', 'technician'])
@@ -329,9 +314,6 @@ class SamplePreparationController extends Controller
         return response()->json(['status' => 'success', 'data' => $preps]);
     }
 
-    /**
-     * YENİ: Tamamlanan Ön İşlemi İptal Et ve Stokları İade Et (TEKİL)
-     */
     public function revertPreparation($id)
     {
         try {
@@ -342,14 +324,12 @@ class SamplePreparationController extends Controller
             $processName = $prep->process_name;
             $offerNo = $sample->offer ? $sample->offer->offer_no : 'Belirtilmemiş';
 
-            // Teklif no ve barkod içerikli standart log prefixini bul
             $logDescPrefix = "Teklif: {$offerNo} | Barkod: {$sample->barcode} numunesi {$processName} işlemi için";
             $movements = StockMovement::where('description', 'like', $logDescPrefix . '%')->get();
 
             foreach ($movements as $movement) {
                 $qtyToRestore = abs($movement->quantity);
                 
-                // İade edilen miktarı en son oluşturulan LOT'a ekle veya iade LOT'u aç
                 $inv = Inventory::where('material_id', $movement->material_id)->orderBy('id', 'desc')->first();
                 if ($inv) {
                     $inv->quantity += $qtyToRestore;
@@ -363,7 +343,7 @@ class SamplePreparationController extends Controller
                     ]);
                 }
                 
-                $movement->delete(); // Logu sistemden sil
+                $movement->delete(); 
             }
 
             $prep->delete();
@@ -391,9 +371,6 @@ class SamplePreparationController extends Controller
         }
     }
 
-    /**
-     * YENİ: Teklife Ait TÜM Tamamlanan Ön İşlemleri Geri Al (TOPLU)
-     */
     public function revertAllPreparations($offerId)
     {
         try {
@@ -460,197 +437,637 @@ class SamplePreparationController extends Controller
         }
     }
 
-    // =========================================================================
-    // SAHA EKİPMAN HAZIRLIK (İLK TARTIM) MOTORLARI
-    // =========================================================================
-
     public function fieldEquipmentIndex()
     {
-        $offers = \App\Models\Offer::whereHas('samples', function($q) {
-            // 'Analiz Tamamlandı' statüsünü de ekledik ki geçmişi görebilelim
-            $q->whereIn('global_status', ['Numune Kabul Edildi', 'Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])
-              ->whereHas('workOrders.parameter', function($q2) {
-                  $q2->where('name', 'LIKE', '%toz%')
-                     ->orWhere('name', 'LIKE', '%partikül%')
-                     ->orWhere('name', 'LIKE', '%epa%')
-                     ->orWhere('name', 'LIKE', '%pm10%')
-                     ->orWhere('name', 'LIKE', '%9096%')
-                     ->orWhere('name', 'LIKE', '%13284%');
-              });
-        })->with(['customer', 'samples.workOrders.parameter', 'samples.workOrders.result'])->orderBy('id', 'desc')->get();
+        $allOffers = \App\Models\Offer::with([
+            'items.parameter', 
+            'samples.workOrders.result'
+        ])->orderBy('id', 'desc')->get();
 
-        // Her teklif için "Tamamlandı" kontrolü yapıyoruz
-        foreach($offers as $offer) {
-            $isCompleted = true;
-            foreach($offer->samples as $sample) {
-                foreach($sample->workOrders as $wo) {
-                    if(!$wo->parameter) continue;
-                    $pName = strtolower(str_replace([' ', '-'], '', $wo->parameter->name));
-                    $isToz = str_contains($pName, 'toz') || str_contains($pName, 'partikül') || str_contains($pName, 'epa') || str_contains($pName, '9096') || str_contains($pName, '13284') || str_contains($pName, 'pm10');
-                    
-                    if($isToz) {
-                        $val = $wo->result->result_value ?? '';
-                        $parsed = json_decode($val, true);
-                        // Eğer JSON boşsa veya filtre_son girilmemişse işlem devam ediyordur
-                        if(!$parsed || empty($parsed['filtre_son'])) {
-                            $isCompleted = false;
-                            break;
+        $filteredOffers = collect();
+
+        foreach ($allOffers as $offer) {
+            $totalWeighingParams = 0;
+            $filledWeighingParams = 0;
+            $hasTargetParam = false;
+            
+            $usedFilterNumbers = [];
+
+            if ($offer->items && $offer->items->count() > 0) {
+                foreach ($offer->items as $item) {
+                    $pName = $item->parameter->name ?? '';
+                    if (preg_match('/toz|partikül|epa|ağır metal/ui', $pName)) {
+                        $hasTargetParam = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!$hasTargetParam && $offer->samples && $offer->samples->count() > 0) {
+                foreach ($offer->samples as $sample) {
+                    $workOrders = $sample->workOrders ?? []; 
+                    foreach ($workOrders as $wo) {
+                        $pName = $wo->param_name ?? ($wo->parameter->name ?? '');
+                        if (preg_match('/toz|partikül|epa|ağır metal/ui', $pName)) {
+                            $hasTargetParam = true;
+                            break 2; 
                         }
                     }
                 }
-                if(!$isCompleted) break;
             }
-            $offer->weighing_status = $isCompleted ? 'Tamamlanan' : 'Devam Eden';
+
+            if ($hasTargetParam) {
+                if ($offer->samples && $offer->samples->count() > 0) {
+                    foreach ($offer->samples as $sample) {
+                        $fieldData = is_string($sample->field_data) ? json_decode($sample->field_data, true) : $sample->field_data;
+                        if (is_array($fieldData) && isset($fieldData['field_equipment'])) {
+                            foreach ($fieldData['field_equipment'] as $paramId => $jsonVal) {
+                                $parsed = is_string($jsonVal) ? json_decode($jsonVal, true) : $jsonVal;
+                                $stockData = isset($parsed[0]['data']) ? $parsed[0]['data'] : $parsed;
+                                if (is_array($stockData) && !empty($stockData['filtre_no'])) {
+                                    $usedFilterNumbers[] = $stockData['filtre_no'];
+                                }
+                            }
+                        }
+
+                        $workOrders = $sample->workOrders ?? []; 
+                        foreach ($workOrders as $wo) {
+                            $pName = $wo->param_name ?? ($wo->parameter->name ?? '');
+                            if (preg_match('/toz|partikül|epa|ağır metal/ui', $pName)) {
+                                $totalWeighingParams++;
+
+                                $resVal = $wo->result->result_value ?? $wo->result_value ?? null;
+                                if (!empty($resVal) && $resVal !== '[]' && $resVal !== '{}') {
+                                    $filledWeighingParams++;
+                                    
+                                    $parsedRes = is_string($resVal) ? json_decode($resVal, true) : $resVal;
+                                    $stockDataRes = isset($parsedRes[0]['data']) ? $parsedRes[0]['data'] : $parsedRes;
+                                    if (is_array($stockDataRes) && !empty($stockDataRes['filtre_no'])) {
+                                        $usedFilterNumbers[] = $stockDataRes['filtre_no'];
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if ($totalWeighingParams > 0 && $totalWeighingParams === $filledWeighingParams) {
+                        $offer->weighing_status = 'Tamamlanan';
+                    } else {
+                        $offer->weighing_status = 'Devam Eden';
+                    }
+                } else {
+                    $offer->weighing_status = 'Numune Yok';
+                }
+
+                $offer->searchable_filters = implode(' ', array_unique($usedFilterNumbers));
+                $filteredOffers->push($offer);
+            }
         }
+
+        $offers = $filteredOffers;
 
         return view('admin.sample_preparations.field_equipment.index', compact('offers'));
     }
 
+    public function filterSearchPopup(Request $request)
+    {
+        return view('admin.sample_preparations.filter_stock.search_popup', [
+            'methodId' => $request->query('method_id'),
+            'methodName' => $request->query('method_name'),
+        ]);
+    }
+
     public function fieldEquipmentDetails($offer_id)
     {
-        // Teklife ait sadece Toz/Partikül parametreli iş emirlerini JSON olarak döndür
-        $offer = \App\Models\Offer::with(['samples.workOrders.parameter.scopeType', 'samples.workOrders.result'])->find($offer_id);
-        
-        if(!$offer) {
-            return response()->json(['status' => 'error', 'message' => 'Teklif bulunamadı!']);
+        $offer = \App\Models\Offer::with([
+            'samples.workOrders.parameter',
+            'samples.workOrders.method',
+            'samples.workOrders.result'
+        ])->find($offer_id);
+
+        if (!$offer) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Teklif bulunamadı!'
+            ], 404);
         }
 
         $targetSamples = [];
-        foreach($offer->samples as $sample) {
-            $tozWorkOrders = [];
-            foreach($sample->workOrders as $wo) {
-                if(!$wo->parameter) continue;
-                $pName = str_replace([' ', '-'], '', strtolower($wo->parameter->name));
-                $isToz = str_contains($pName, 'toz') || str_contains($pName, 'partikül') || str_contains($pName, 'epa') || str_contains($pName, '9096') || str_contains($pName, '13284') || str_contains($pName, 'pm10');
-                
-                if($isToz) {
-                    $tozWorkOrders[] = [
-                        'wo_id' => $wo->id,
-                        'param_id' => $wo->parameter->id,
-                        'param_name' => $wo->parameter->name,
-                        'result_value' => $wo->result->result_value ?? ''
-                    ];
-                }
+
+        foreach ($offer->samples ?? [] as $sample) {
+            $targetWorkOrders = [];
+
+            foreach ($sample->workOrders ?? [] as $wo) {
+                $parameter = $wo->parameter;
+                $method = $wo->method;
+                $result = $wo->result;
+
+                $paramName = $wo->param_name
+                    ?? $wo->parameter_name
+                    ?? optional($parameter)->name
+                    ?? $wo->name
+                    ?? '';
+
+                $paramId = $wo->param_id
+                    ?? $wo->parameter_id
+                    ?? $wo->scope_parameter_id
+                    ?? optional($parameter)->id
+                    ?? '';
+
+                $methodId = $wo->method_id
+                    ?? $wo->analysis_method_id
+                    ?? $wo->method_used
+                    ?? optional($method)->id
+                    ?? '';
+
+                $methodName = $wo->method_name
+                    ?? (optional($method)->code . ' - ' . optional($method)->name);
+
+                $targetWorkOrders[] = [
+                    'wo_id' => $wo->id,
+                    'param_id' => $paramId,
+                    'param_name' => trim($paramName),
+                    'method_id' => $methodId,
+                    'method_name' => trim($methodName, ' -'),
+                    'result_value' => optional($result)->result_value
+                        ?? $wo->result_value
+                        ?? '{}',
+                ];
             }
-            
-            if(count($tozWorkOrders) > 0) {
+
+            $analysisSummary = $sample->analysis_summary
+                ?? $sample->analysis_name
+                ?? $sample->description
+                ?? '';
+
+            if (count($targetWorkOrders) > 0 || !empty($analysisSummary)) {
                 $targetSamples[] = [
                     'sample_id' => $sample->id,
                     'barcode' => $sample->barcode,
-                    'description' => $sample->description,
-                    'work_orders' => $tozWorkOrders
+                    'description' => $sample->description ?? '',
+                    'analysis_summary' => $analysisSummary,
+                    'work_orders' => $targetWorkOrders,
                 ];
             }
         }
 
-        return response()->json(['status' => 'success', 'offer_no' => $offer->offer_no, 'samples' => $targetSamples]);
+        return response()->json([
+            'status' => 'success',
+            'offer_no' => $offer->offer_no,
+            'samples' => $targetSamples,
+        ]);
+    }
+
+    public function fieldEquipmentBarcode(Request $request, $offer_id)
+    {
+        $barcode = trim((string) $request->input('barcode', ''));
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+        $parameterId = trim((string) $request->input('parameter_id', ''));
+        $columnBarcode = trim((string) $request->input('column_barcode', ''));
+        $columnParameter = trim((string) $request->input('column_parameter', ''));
+        $status = trim((string) $request->input('status', 'all'));
+        $sortBy = (string) $request->input('sort_by', 'barcode');
+        $sortDir = strtolower((string) $request->input('sort_dir', 'asc')) === 'desc' ? 'desc' : 'asc';
+        $page = max((int) $request->input('page', 1), 1);
+
+        $offerForItems = \App\Models\Offer::with(['items.parameter'])->find($offer_id);
+        $items = collect(optional($offerForItems)->items ?? []);
+        
+        $filteredItems = $items->filter(function ($item) {
+            $pName = optional($item->parameter)->name ?? '';
+            return preg_match('/toz|partikül|epa|ağır metal/ui', $pName);
+        });
+
+        $samplesQuery = \App\Models\Sample::query()
+            ->select(['id', 'offer_id', 'barcode', 'description', 'analysis_summary', 'field_data'])
+            ->where('offer_id', $offer_id)
+            ->where('barcode', 'like', '%' . $barcode . '%')
+            ->when($columnBarcode !== '', function ($query) use ($columnBarcode) {
+                $query->where('barcode', 'like', '%' . $columnBarcode . '%');
+            });
+
+        if ($status === 'filled') {
+            $samplesQuery->whereNotNull('field_data')->where('field_data', '!=', '');
+        } elseif ($status === 'waiting') {
+            $samplesQuery->where(function ($query) {
+                $query->whereNull('field_data')
+                    ->orWhere('field_data', '')
+                    ->orWhere('field_data', '{}');
+            });
+        }
+
+        $allSamples = $samplesQuery->with(['offer.items.parameter', 'workOrders'])->get();
+
+        $offer = $allSamples->first()->offer ?? $offerForItems;
+
+        $extractedMethods = [];
+        foreach ($filteredItems as $item) {
+            $pName = (string) optional($item->parameter)->name;
+            $methodsStr = (string) optional($item->parameter)->analysis_methods;
+            $combined = $pName . ' ' . $methodsStr;
+
+            preg_match_all('/(EPA\s*(?:Metot\s*)?\d+[A-Za-z]*|TS\s*ISO\s*\d+|TS\s*EN\s*[\d\-]+|Metot\s*\d+|SM\s*\d+[A-Z]*|CEN\/TS\s*\d+)/ui', $combined, $matches);
+
+            if (!empty($matches[0])) {
+                foreach ($matches[0] as $match) {
+                    $cleanMatch = preg_replace('/\s+/', ' ', trim($match)); 
+                    $cleanMatch = mb_strtoupper($cleanMatch, 'UTF-8');
+                    $extractedMethods[$cleanMatch] = $cleanMatch;
+                }
+            } else {
+                $cleanName = trim(preg_replace('/—.*/', '', $pName));
+                $cleanName = trim(preg_replace('/-.*/', '', $cleanName));
+                if(!empty($cleanName)) {
+                    $extractedMethods[$cleanName] = $cleanName;
+                }
+            }
+        }
+        
+        ksort($extractedMethods); 
+        $parameters = collect($extractedMethods)->values()->map(function($val) {
+            return ['id' => $val, 'name' => $val];
+        })->toArray();
+
+        $normalizeMethodToken = static function (string $value): string {
+            return mb_strtoupper(trim(preg_replace('/\s+/', ' ', $value)), 'UTF-8');
+        };
+        $matchesSelectedMethod = static function (string $value, string $selected) use ($normalizeMethodToken): bool {
+            $selected = $normalizeMethodToken($selected);
+            if ($selected === '') return true;
+
+            preg_match_all('/(EPA\s*(?:Metot\s*)?\d+[A-Za-z]*|TS\s*ISO\s*\d+|TS\s*EN\s*[\d\-]+|Metot\s*\d+|SM\s*\d+[A-Z]*|CEN\/TS\s*\d+)/ui', $value, $matches);
+            foreach ($matches[0] ?? [] as $match) {
+                if ($normalizeMethodToken($match) === $selected) return true;
+            }
+
+            return empty($matches[0]) && $normalizeMethodToken($value) === $selected;
+        };
+
+        $payloadSamples = [];
+
+        foreach ($allSamples as $sample) {
+            $summary = trim((string) ($sample->analysis_summary ?? $sample->description ?? ''));
+            
+            $matchedItems = $filteredItems->filter(function ($item) use ($summary, $parameterId, $matchesSelectedMethod, $normalizeMethodToken) {
+                $methods = (string) optional($item->parameter)->analysis_methods;
+                $parameterName = (string) optional($item->parameter)->name;
+                $fullParamString = $parameterName . ' ' . $methods;
+                
+                if ($parameterId !== '') {
+                    return $normalizeMethodToken($parameterName) === $normalizeMethodToken($parameterId)
+                        || $matchesSelectedMethod($fullParamString, $parameterId);
+                }
+
+                if ($summary === '') return true;
+                
+                return stripos($summary, $methods) !== false
+                    || stripos($summary, $parameterName) !== false
+                    || stripos($methods, $summary) !== false
+                    || stripos($parameterName, $summary) !== false;
+            });
+
+            if ($parameterId === '' && $matchedItems->isEmpty() && $filteredItems->count() === 1) {
+                $matchedItems = $filteredItems;
+            }
+
+            $fieldData = $sample->field_data;
+            if (is_string($fieldData)) {
+                $fieldData = json_decode($fieldData, true) ?: [];
+            }
+            $fieldData = is_array($fieldData) ? $fieldData : [];
+            $savedFields = is_array($fieldData['field_equipment'] ?? null)
+                ? $fieldData['field_equipment']
+                : [];
+
+            $workOrders = [];
+            foreach ($matchedItems as $item) {
+                $parameter = $item->parameter;
+                $paramId = $item->scope_parameter_id ?? optional($parameter)->id;
+                if (!$paramId) continue;
+
+                $savedValue = $savedFields[(string) $paramId] ?? '{}';
+                if (is_array($savedValue)) {
+                    $savedValue = json_encode($savedValue, JSON_UNESCAPED_UNICODE);
+                }
+
+                $workOrders[] = [
+                    'wo_id' => null, 
+                    'offer_item_id' => $item->id,
+                    'param_id' => $paramId,
+                    'param_name' => $summary !== '' ? $summary : (optional($parameter)->name ?? ''),
+                    'method_id' => null,
+                    'method_name' => optional($parameter)->analysis_methods ?? '',
+                    'result_value' => $savedValue ?: '{}',
+                    'storage_type' => 'sample.field_data',
+                ];
+            }
+
+            if (!empty($workOrders)) {
+                $payloadSamples[] = [
+                    'sample_id' => $sample->id,
+                    'barcode' => $sample->barcode,
+                    'description' => $sample->description ?? '',
+                    'analysis_summary' => $summary,
+                    'work_orders' => $workOrders,
+                ];
+            }
+        }
+
+        if ($columnParameter !== '') {
+            $payloadSamples = array_filter($payloadSamples, function($ps) use ($columnParameter) {
+                $match = false;
+                foreach($ps['work_orders'] as $wo) {
+                    if (stripos($wo['param_name'], $columnParameter) !== false) {
+                        $match = true;
+                        break;
+                    }
+                }
+                return $match || stripos($ps['analysis_summary'], $columnParameter) !== false;
+            });
+        }
+
+        usort($payloadSamples, function($a, $b) use ($sortBy, $sortDir) {
+            $valA = $sortBy === 'parameter' ? $a['analysis_summary'] : $a['barcode'];
+            $valB = $sortBy === 'parameter' ? $b['analysis_summary'] : $b['barcode'];
+            return $sortDir === 'asc' ? strnatcmp($valA, $valB) : strnatcmp($valB, $valA);
+        });
+
+        $total = count($payloadSamples);
+        $pagedSamples = array_slice($payloadSamples, ($page - 1) * $perPage, $perPage);
+
+        if ($total === 0) {
+            return response()->json([
+                'status' => 'empty',
+                'message' => 'Bu teklifte kriterlere uyan kayıt bulunamadı.'
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'offer_no' => optional($offer)->offer_no,
+            'parameters' => $parameters,
+            'samples' => array_values($pagedSamples),
+            'matched_count' => $total,
+            'pagination' => [
+                'current_page' => $page,
+                'last_page' => ceil($total / $perPage),
+                'per_page' => $perPage,
+                'total' => $total,
+                'from' => $total > 0 ? (($page - 1) * $perPage) + 1 : 0,
+                'to' => $total > 0 ? min($page * $perPage, $total) : 0,
+            ],
+        ]);
     }
 
     public function saveFieldEquipment(Request $request)
     {
+        $results = $request->input('results', []);
+
+        if (empty($results) || !is_array($results)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kaydedilecek veri bulunamadı.'
+            ], 422);
+        }
+
         try {
-            $results = $request->input('results');
-            if(!$results) return response()->json(['status' => 'error', 'message' => 'Kaydedilecek veri bulunamadı.']);
+            $savedCount = 0;
+            $unmatched = [];
 
-            foreach($results as $sampleId => $params) {
-                
-                // 1. ZIRH: Tablo ve Model ismini tahmin etmiyoruz, Laravel'in kendi ilişkilerini kullanıyoruz!
-                $sample = \App\Models\Sample::with('workOrders.result')->find($sampleId);
-                if (!$sample) continue;
+            \Illuminate\Support\Facades\DB::transaction(function () use ($results, &$savedCount, &$unmatched) {
+                foreach ($results as $sampleId => $params) {
+                    $sample = \App\Models\Sample::with('workOrders.result')->find($sampleId);
 
-                foreach($params as $paramId => $jsonVal) {
-                    
-                    $wo = null;
-                    // İş emirleri arasında dönüp eşleşen parametreyi buluyoruz (Manuel SQL sorgusu YOK!)
-                    foreach($sample->workOrders as $workOrder) {
-                        $pId = $workOrder->parameter_id ?? $workOrder->scope_parameter_id ?? null;
-                        if ($pId == $paramId) {
-                            $wo = $workOrder;
-                            break;
-                        }
+                    if (!$sample) {
+                        $unmatched[] = "Numune #{$sampleId}";
+                        continue;
                     }
 
-                    if($wo) {
-                        // 2. ZIRH: Result (Sonuç) tablosunun adını bilmeden, ilişki üzerinden kaydediyoruz
-                        $res = $wo->result;
-                        
-                        if (!$res) {
-                            // Eğer daha önce sonuç girilmemişse, ilişki üzerinden yeni bir boş taslak oluştur (Yabancı anahtarları kendi bağlar)
-                            $res = $wo->result()->make();
-                            
-                            $tableName = $res->getTable();
-                            if (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'sample_id')) {
-                                $res->sample_id = $sampleId;
+                    foreach ($params as $paramId => $jsonVal) {
+                        $workOrder = $sample->workOrders->first(function ($item) use ($paramId) {
+                            if (str_starts_with((string) $paramId, 'wo:')) {
+                                return (string) $item->id === substr((string) $paramId, 3);
                             }
-                            if (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'parameter_id')) {
-                                $res->parameter_id = $paramId;
-                            } elseif (\Illuminate\Support\Facades\Schema::hasColumn($tableName, 'scope_parameter_id')) {
-                                $res->scope_parameter_id = $paramId;
-                            }
-                        }
-                        
-                        $res->result_value = $jsonVal;
-                        $res->save();
 
-                        // 3. ZIRH: DİZİ (ARRAY) KORUMASI VE STOKTAN DÜŞME
+                            $candidateIds = [
+                                $item->param_id ?? null,
+                                $item->parameter_id ?? null,
+                                $item->scope_parameter_id ?? null,
+                                optional($item->parameter)->id,
+                            ];
+
+                            return collect($candidateIds)
+                                ->filter(fn ($id) => $id !== null && $id !== '')
+                                ->contains(fn ($id) => (string) $id === (string) $paramId);
+                        });
+
+                        if (!$workOrder) {
+                            $fieldData = $sample->field_data;
+                            if (is_string($fieldData)) {
+                                $fieldData = json_decode($fieldData, true) ?: [];
+                            }
+                            $fieldData = is_array($fieldData) ? $fieldData : [];
+                            $fieldData['field_equipment'] = is_array($fieldData['field_equipment'] ?? null)
+                                ? $fieldData['field_equipment']
+                                : [];
+                            $fieldData['field_equipment'][(string) $paramId] = $jsonVal;
+
+                            $casts = method_exists($sample, 'getCasts') ? $sample->getCasts() : [];
+                            $fieldDataCast = $casts['field_data'] ?? null;
+                            $sample->field_data = in_array($fieldDataCast, ['array', 'json', 'object'], true)
+                                ? $fieldData
+                                : json_encode($fieldData, JSON_UNESCAPED_UNICODE);
+                            $sample->save();
+                            $savedCount++;
+                            continue;
+                        }
+
+                        $result = $workOrder->result;
+
+                        if (!$result) {
+                            $result = $workOrder->result()->make();
+                        }
+
+                        $result->result_value = $jsonVal;
+                        $workOrder->result()->save($result);
+
                         $parsed = json_decode($jsonVal, true);
-                        $stokKontrol = $parsed;
-                        
+                        $stockData = $parsed;
+
                         if (is_array($parsed) && isset($parsed[0]['data'])) {
-                            $stokKontrol = $parsed[0]['data'];
+                            $stockData = $parsed[0]['data'];
                         }
 
-                        if (is_array($stokKontrol) && !empty($stokKontrol['filtre_no'])) {
-                            \App\Models\FilterStock::where('filter_no', $stokKontrol['filtre_no'])
+                        if (is_array($stockData) && !empty($stockData['filtre_no'])) {
+                            $fNo = trim((string)$stockData['filtre_no']);
+                            $fs = \App\Models\FilterStock::where('filter_no', $fNo)
                                 ->where('is_used', false)
-                                ->update(['is_used' => true]);
+                                ->orderBy('id', 'desc')
+                                ->first();
+                            if ($fs) {
+                                $fs->is_used = true;
+                                $fs->save();
+                            }
                         }
+
+                        $savedCount++;
                     }
                 }
+
+            });
+
+            if ($savedCount === 0) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Hiçbir parametre kaydedilemedi. Eşleşmeyen kayıtlar: ' . implode(', ', array_slice($unmatched, 0, 10))
+                ], 422);
             }
 
-            return response()->json(['status' => 'success', 'message' => 'Tartım verileri başarıyla kaydedildi ve stoktan düşüldü!']);
+            $message = "{$savedCount} adet parametre başarıyla kaydedildi ve stok kontrolü yapıldı.";
+            if (!empty($unmatched)) {
+                $message .= ' Uyarı: ' . count($unmatched) . ' kayıt eşleşmedi ve atlandı.';
+            }
 
+            return response()->json([
+                'status' => 'success',
+                'saved_count' => $savedCount,
+                'unmatched' => $unmatched,
+                'message' => $message
+            ]);
         } catch (\Throwable $e) {
             return response()->json([
-                'status' => 'error', 
-                'message' => 'Sunucu Hatası: ' . $e->getMessage() . ' (Satır: ' . $e->getLine() . ')'
-            ]);
+                'status' => 'error',
+                'message' => 'Kayıt sırasında hata oluştu: ' . $e->getMessage()
+            ], 422);
         }
     }
-    
-    // =========================================================================
-    // FİLTRE STOK DEPOSU MOTORLARI
-    // =========================================================================
+
     public function filterStockIndex()
     {
-        $stocks = \App\Models\FilterStock::orderBy('id', 'desc')->get();
+        // PERFORMANS ÇÖZÜMÜ: Tüm verileri tek seferde çekmek yerine sayfalama (paginate) eklendi.
+        $stocks = \App\Models\FilterStock::orderBy('id', 'desc')->paginate(200);
         
-        // YENİ: Sadece onaylanmış, yayındaki metotları çekiyoruz
         $methods = \App\Models\AnalysisMethod::where('status', 'Published')->orderBy('code')->get();
         
-        return view('admin.sample_preparations.filter_stock.index', compact('stocks', 'methods'));
+        $availableStocksQuery = \App\Models\FilterStock::where('is_used', false);
+        $totalAvailable = ceil((clone $availableStocksQuery)->count() / 4); 
+        
+        $methodStats = (clone $availableStocksQuery)
+            ->selectRaw('method_id, count(*) as count')
+            ->groupBy('method_id')
+            ->pluck('count', 'method_id');
+            
+        $methodStatsData = [];
+        foreach($methods as $method) {
+            $count = $methodStats->get($method->id, 0);
+            if($count > 0) {
+                 $methodStatsData[] = [
+                     'code' => $method->code,
+                     'name' => $method->name,
+                     'baca_count' => ceil($count / 4) 
+                 ];
+            }
+        }
+        
+        return view('admin.sample_preparations.filter_stock.index', compact('stocks', 'methods', 'totalAvailable', 'methodStatsData'));
     }
 
     public function saveFilterStock(Request $request)
     {
-        // BAK BURADA SADECE filter_no VAR
-        $request->validate(['filter_no' => 'required|unique:filter_stocks,filter_no']);
+        $method_id = $request->input('method_id');
+        $tartim_tarihi = $request->input('tartim_tarihi');
+        $tartimi_yapan = $request->input('tartimi_yapan');
         
-        \App\Models\FilterStock::create($request->all());
-        
-        return response()->json(['status' => 'success', 'message' => 'Filtre başarıyla stoka eklendi!']);
+        $filters = $request->input('filters', []);
+        $savedCount = 0;
+
+        foreach ($filters as $f) {
+            if (empty($f['filter_no'])) continue;
+
+            $exists = \App\Models\FilterStock::where('filter_no', $f['filter_no'])->where('is_used', false)->exists();
+            if ($exists) {
+                return response()->json(['status' => 'error', 'message' => "{$f['filter_no']} numaralı filtre şu an STOKTA kullanım bekliyor! (Önce sahada kullanmalısınız)"]);
+            }
+
+            \App\Models\FilterStock::create([
+                'filter_no' => $f['filter_no'],
+                'method_id' => $method_id,
+                'tartim_tarihi' => $tartim_tarihi,
+                'tartimi_yapan' => $tartimi_yapan,
+                'nem_ilk' => $f['nem_ilk'] ?? null,
+                'sicaklik_ilk' => $f['sicaklik_ilk'] ?? null,
+                't1_ilk' => $f['t1_ilk'] ?? null,
+                't2_ilk' => $f['t2_ilk'] ?? null,
+                't3_ilk' => $f['t3_ilk'] ?? null,
+                'ortalama_ilk' => $f['ortalama_ilk'] ?? null,
+                'nem_kapsul' => $f['nem_kapsul'] ?? null,
+                'sicaklik_kapsul' => $f['sicaklik_kapsul'] ?? null,
+                't1_kapsul' => $f['t1_kapsul'] ?? null,
+                't2_kapsul' => $f['t2_kapsul'] ?? null,
+                't3_kapsul' => $f['t3_kapsul'] ?? null,
+                'ortalama_kapsul' => $f['ortalama_kapsul'] ?? null,
+            ]);
+
+            $savedCount++;
+        }
+
+        if ($savedCount == 0) {
+            return response()->json(['status' => 'error', 'message' => 'Lütfen en az bir Filtre No giriniz!']);
+        }
+
+        return response()->json(['status' => 'success', 'message' => "{$savedCount} adet filtre başarıyla stoklandı!"]);
     }
 
     public function getAvailableFilters(Request $request)
     {
-        $query = $request->get('q');
-        
-        $filters = \App\Models\FilterStock::where('is_used', false)
-                    ->where('filter_no', 'LIKE', "%{$query}%")
-                    ->limit(20)->get();
+        try {
+            $query = \App\Models\FilterStock::where('is_used', false);
 
-        return response()->json($filters);
+            if ($request->filled('method_id')) {
+                $query->where('method_id', $request->method_id);
+            }
+            if ($request->filled('q')) {
+                $query->where('filter_no', 'like', '%' . $request->q . '%');
+            }
+
+            $stocks = $query->orderBy('id', 'desc')->limit(1000)->get();
+
+            $methodIds = $stocks->pluck('method_id')->filter()->unique()->values();
+            $methods = $methodIds->isEmpty()
+                ? collect()
+                : AnalysisMethod::whereIn('id', $methodIds)->get()->keyBy('id');
+
+            $formatted = $stocks->map(function ($stock) use ($methods) {
+                $methodName = 'Metot Tanımsız';
+                if (!empty($stock->method_id) && isset($methods[$stock->method_id])) {
+                    $m = $methods[$stock->method_id];
+                    $methodName = trim(($m->code ?? '') . ' - ' . ($m->name ?? ''), ' - ');
+                }
+
+                return [
+                    'id' => $stock->id,
+                    'filter_no' => $stock->filter_no,
+                    'method_id' => $stock->method_id,
+                    'method_name' => $methodName,
+                    'nem_ilk' => $stock->nem_ilk,
+                    'sicaklik_ilk' => $stock->sicaklik_ilk,
+                    't1_ilk' => $stock->t1_ilk,
+                    't2_ilk' => $stock->t2_ilk,
+                    't3_ilk' => $stock->t3_ilk,
+                    'ortalama_ilk' => $stock->ortalama_ilk,
+                    'nem_kapsul' => $stock->nem_kapsul,
+                    'sicaklik_kapsul' => $stock->sicaklik_kapsul,
+                    't1_kapsul' => $stock->t1_kapsul,
+                    't2_kapsul' => $stock->t2_kapsul,
+                    't3_kapsul' => $stock->t3_kapsul,
+                    'ortalama_kapsul' => $stock->ortalama_kapsul,
+                    'tartim_tarihi' => $stock->tartim_tarihi,
+                ];
+            });
+            return response()->json($formatted);
+        } catch (\Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 500);
+        }
     }
 
     public function getFilterStock($id)
@@ -662,12 +1079,44 @@ class SamplePreparationController extends Controller
     public function updateFilterStock(Request $request, $id)
     {
         $stock = \App\Models\FilterStock::findOrFail($id);
-        
-        // BURADA DA SADECE filter_no VAR
-        $request->validate(['filter_no' => 'required|unique:filter_stocks,filter_no,'.$id]);
-        
+        $request->validate(['filter_no' => 'required']);
         $stock->update($request->all());
-        
         return response()->json(['status' => 'success', 'message' => 'Filtre stok bilgisi başarıyla güncellendi!']);
+    }
+
+    public function deleteFilterStock($id)
+    {
+        try {
+            $stock = \App\Models\FilterStock::findOrFail($id);
+            if ($stock->is_used) {
+                return response()->json(['status' => 'error', 'message' => 'Hata: Sahada kullanılmış filtreler silinemez!']);
+            }
+            $stock->delete();
+            return response()->json(['status' => 'success', 'message' => 'Filtre stoktan başarıyla silindi!']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Silme işlemi sırasında bir hata oluştu.']);
+        }
+    }
+
+    public function deleteFilterStockGroup(\Illuminate\Http\Request $request)
+    {
+        try {
+            $time = $request->input('time'); 
+            $stocks = \App\Models\FilterStock::where('created_at', $time)->get();
+            
+            if ($stocks->isEmpty()) {
+                return response()->json(['status' => 'error', 'message' => 'Silinecek kayıt bulunamadı.']);
+            }
+
+            if ($stocks->where('is_used', true)->count() > 0) {
+                return response()->json(['status' => 'error', 'message' => 'Hata: Bu takımdaki bazı filtreler sahada kullanılmış! Silme işlemi reddedildi.']);
+            }
+
+            \App\Models\FilterStock::where('created_at', $time)->delete();
+
+            return response()->json(['status' => 'success', 'message' => 'Baca takımı komple stoktan silindi!']);
+        } catch (\Exception $e) {
+            return response()->json(['status' => 'error', 'message' => 'Silme işlemi sırasında bir hata oluştu.']);
+        }
     }
 }

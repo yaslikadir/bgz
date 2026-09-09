@@ -51,6 +51,7 @@ use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\Admin\BotController;
 use Illuminate\Support\Facades\Schedule;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\KnowledgeBaseController;
 
 // QMS Kontrolcüleri
 use App\Http\Controllers\Admin\Qms\DocumentController as QmsDocumentController;
@@ -273,6 +274,23 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
                 Route::post('/{id}/update-delivery', 'updateDelivery')->name('update-delivery'); 
                 Route::post('/{id}/complete', 'completeOrder')->name('complete'); 
             });
+        });
+
+        // ==================================================
+        //  KULLANIM KILAVUZU / WIKI
+        //  Admin ve role_id=2 Kalite Yöneticisi erişimi controller içinde kontrol edilir.
+        // ==================================================
+        Route::prefix('kullanim-kilavuzu')->name('knowledge-base.')->group(function () {
+            Route::get('/', [KnowledgeBaseController::class, 'index'])
+                ->name('index');
+
+            Route::get('/{category}/{filename}/goruntule', [KnowledgeBaseController::class, 'view'])
+                ->whereIn('category', ['moduller', 'qms', 'satis', 'sozlesmeler', 'politikalar'])
+                ->name('view');
+
+            Route::get('/{category}/{filename}/indir', [KnowledgeBaseController::class, 'download'])
+                ->whereIn('category', ['moduller', 'qms', 'satis', 'sozlesmeler', 'politikalar'])
+                ->name('download');
         });
 
         // ==================================================
@@ -522,6 +540,7 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
     Route::get('/get-accepted-samples', [SamplePreparationController::class, 'getAcceptedSamples'])->name('get-accepted-samples');
     Route::post('/store-multiple', [SamplePreparationController::class, 'storeMultiple'])->name('store-multiple');
 
+    Route::delete('filtre-stok/sil/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'deleteFilterStock']);
     // DÜZELTİLEN TEKİL GERİ ALMA ROTASI (Prefix ve Name düzeltildi)
     Route::delete('/revert/{id}', [\App\Http\Controllers\Admin\SamplePreparationController::class, 'revertPreparation'])->name('revert');
 
@@ -544,6 +563,8 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
     // SAHA EKİPMAN HAZIRLIK (İLK TARTIM) ROTALARI
 Route::get('saha-ekipman-hazirlik', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentIndex'])->name('field-equipment');
 Route::get('saha-ekipman-hazirlik/detay/{offer_id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentDetails'])->name('field-equipment.details');
+Route::get('saha-ekipman-hazirlik/barkod/{offer_id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentBarcode'])->name('field-equipment.barcode');
+Route::get('filtre-stok/arama-penceresi', [App\Http\Controllers\Admin\SamplePreparationController::class, 'filterSearchPopup'])->name('filter-stock.search-popup');
 Route::post('saha-ekipman-hazirlik/kaydet', [App\Http\Controllers\Admin\SamplePreparationController::class, 'saveFieldEquipment'])->name('field-equipment.save');
 
 // FİLTRE STOK DEPOSU
@@ -552,6 +573,7 @@ Route::post('filtre-stok/kaydet', [App\Http\Controllers\Admin\SamplePreparationC
 Route::get('filtre-stok/get-available', [App\Http\Controllers\Admin\SamplePreparationController::class, 'getAvailableFilters'])->name('filter-stock.get-available'); // 2. aşamada kullanacağız
 Route::get('filtre-stok/detay/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'getFilterStock'])->name('filter-stock.get');
 Route::post('filtre-stok/guncelle/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'updateFilterStock'])->name('filter-stock.update');
+Route::delete('filtre-stok/sil-grup', [App\Http\Controllers\Admin\SamplePreparationController::class, 'deleteFilterStockGroup']);
 });
 
         // --- TEST VE ANALİZ YÖNETİMİ ---
@@ -603,6 +625,8 @@ Route::post('filtre-stok/guncelle/{id}', [App\Http\Controllers\Admin\SamplePrepa
             Route::get('/', 'index')->name('index'); 
             Route::get('/create', 'create')->name('create');
             Route::post('/', 'store')->name('store');
+            Route::get('/device-status', 'deviceStatus')->name('device-status');
+            Route::get('/{plan}', 'show')->name('show');
             Route::get('/{plan}', 'show')->name('show'); 
             Route::get('/{plan}/edit', 'edit')->name('edit');
             Route::put('/{plan}', 'update')->name('update');

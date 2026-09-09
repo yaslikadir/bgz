@@ -680,14 +680,14 @@ body.sb-sidenav-toggled .sb-topnav {
             @if($isAdmin || $user->hasModuleAccess('qms') || $user->hasModuleAccess('qms_documents') || $user->hasModuleAccess('qms_changes') || $user->hasModuleAccess('qms_trainings') || $user->hasModuleAccess('qms_plans') || $user->hasModuleAccess('qms_requests') || $user->hasModuleAccess('qms_my_trainings') || $user->hasModuleAccess('qms_audits') || $user->hasModuleAccess('qms_capas') || $user->hasModuleAccess('qms_feedbacks') || $user->hasModuleAccess('qms_risks') || $user->hasModuleAccess('qms_emergency'))
             <div class="sidenav-menu-heading small text-muted">Kalite & Uyumluluk</div>
 
-            <a class="nav-link {{ request()->is('admin/qms*') ? 'active' : '' }} {{ request()->is('admin/qms*') ? '' : 'collapsed' }}" 
+            <a class="nav-link {{ (request()->is('admin/qms*') || request()->routeIs('admin.knowledge-base.*')) ? 'active' : '' }} {{ (request()->is('admin/qms*') || request()->routeIs('admin.knowledge-base.*')) ? '' : 'collapsed' }}" 
                href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseQMS">
                 <div class="nav-link-icon text-info"><i class="fas fa-certificate"></i></div>
                 Kalite Yönetimi (QMS)
                 <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
             </a>
 
-            <div class="collapse {{ request()->is('admin/qms*') ? 'show' : '' }}" id="collapseQMS" data-bs-parent="#accordionUserSidenav">
+            <div class="collapse {{ (request()->is('admin/qms*') || request()->routeIs('admin.knowledge-base.*')) ? 'show' : '' }}" id="collapseQMS" data-bs-parent="#accordionUserSidenav">
                 <nav class="sidenav-menu-nested nav accordion" id="accordionQMSPages">
                     @if($isAdmin || $user->hasModuleAccess('qms_documents'))
                     <a class="nav-link" href="{{ route('admin.qms.documents.index') }}">
@@ -766,6 +766,20 @@ body.sb-sidenav-toggled .sb-topnav {
                         </nav>
                     </div>
                     @endif
+                    {{-- KULLANIM KILAVUZU / WIKI --}}
+                    @php
+                        $canAccessKnowledgeBase = $isAdmin || (
+                            auth()->check() && auth()->user()->roles()->whereKey(2)->exists()
+                        );
+                    @endphp
+                    @if($canAccessKnowledgeBase)
+                    <a class="nav-link d-flex align-items-center {{ request()->routeIs('admin.knowledge-base.*') ? 'active' : '' }}"
+                       href="{{ route('admin.knowledge-base.index') }}">
+                        <span class="dot-icon" style="background: #0f766e;"></span>
+                        Kullanım Kılavuzu / Wiki
+                    </a>
+                    @endif
+
                 </nav>
             </div>
             @endif

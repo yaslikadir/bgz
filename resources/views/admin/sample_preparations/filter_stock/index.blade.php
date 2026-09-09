@@ -4,61 +4,158 @@
 @push('css')
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/introjs.min.css">
+    <style>
+        .group-header { cursor: pointer; transition: background 0.2s; }
+        .group-header:hover { background: #f8f9fa !important; }
+        .border-left-success { border-left: 4px solid #1cc88a !important; }
+        .border-left-info { border-left: 4px solid #36b9cc !important; }
+        .card-filter { cursor: pointer; transition: transform 0.2s ease, opacity 0.2s ease; }
+        .card-filter:hover { transform: translateY(-4px); }
+        
+        .f-lbl-0::after { content: "Filtre 1"; }
+        .f-lbl-1::after { content: "Filtre 2"; }
+        .f-lbl-2::after { content: "Filtre 3"; }
+        .f-lbl-3::after { content: "Filtre 4"; }
+    </style>
 @endpush
 
 @section('content')
 <div class="container-fluid px-4 mt-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h3 mb-0 text-gray-800"><i class="fas fa-box-open text-primary me-2"></i> Filtre Stok Deposu</h1>
-        <a href="{{ url('admin/sample-preparations/saha-ekipman-hazirlik') }}" class="btn btn-secondary shadow-sm fw-bold">
-            <i class="fas fa-arrow-left me-1"></i> Saha Hazırlığa Dön
-        </a>
+        <div>
+            <button class="btn btn-info text-white shadow-sm fw-bold me-2" id="btn-tour">
+                <i class="fas fa-info-circle me-1"></i> Sayfa Rehberi
+            </button>
+            <a href="{{ url('admin/sample-preparations/saha-ekipman-hazirlik') }}" id="btnBackToField" class="btn btn-secondary shadow-sm fw-bold">
+                <i class="fas fa-arrow-left me-1"></i> Saha Hazırlığa Dön
+            </a>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-xl-3 col-md-6 mb-4 card-filter" data-search="">
+            <div class="card border-left-success shadow h-100 py-2">
+                <div class="card-body">
+                    <div class="row no-gutters align-items-center">
+                        <div class="col mr-2">
+                            <div class="text-xs font-weight-bold text-success text-uppercase mb-1">Toplam Kullanıma Hazır</div>
+                            <div class="h5 mb-0 font-weight-bold text-gray-800">{{ $totalAvailable ?? 0 }} Baca Stokta</div>
+                        </div>
+                        <div class="col-auto">
+                            <i class="fas fa-check-circle fa-2x text-gray-300"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if(isset($methodStatsData))
+            @foreach($methodStatsData as $stat)
+            <div class="col-xl-3 col-md-6 mb-4 card-filter" data-search="{{ $stat['code'] }}">
+                <div class="card border-left-info shadow h-100 py-2">
+                    <div class="card-body">
+                        <div class="row no-gutters align-items-center">
+                            <div class="col mr-2">
+                                <div class="text-xs font-weight-bold text-info text-uppercase mb-1">{{ $stat['code'] }}</div>
+                                <div class="h6 mb-0 font-weight-bold text-gray-800">{{ $stat['baca_count'] }} Baca Stokta</div>
+                            </div>
+                            <div class="col-auto">
+                                <i class="fas fa-filter fa-2x text-gray-300"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @endforeach
+        @endif
     </div>
 
     <div class="card shadow mb-4 border-top-primary">
         <div class="card-header py-3 bg-light d-flex justify-content-between align-items-center">
-            <h6 class="m-0 fw-bold text-primary"><i class="fas fa-layer-group me-1"></i> Hazırlanmış Filtreler</h6>
-            <button class="btn btn-sm btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#stockModal">
-                <i class="fas fa-plus me-1"></i> Yeni Filtre Stokla
+            <h6 class="m-0 fw-bold text-primary"><i class="fas fa-layer-group me-1"></i> Hazırlanmış Filtre Takımları (Bacalar)</h6>
+            <button class="btn btn-sm btn-primary fw-bold shadow-sm" id="btnNewStock" data-bs-toggle="modal" data-bs-target="#stockModal">
+                <i class="fas fa-plus me-1"></i> Yeni Baca Stokla
             </button>
         </div>
-        <div class="card-body">
+        <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0" id="stockTable" width="100%">
+                <table class="table table-hover align-middle mb-0" id="stockGroupTable" width="100%">
                     <thead class="table-dark">
                         <tr>
-                            <th>Filtre No</th>
-                            <th>İlk Ort. (g)</th>
-                            <th>Kapsül Ort. (g)</th>
-                            <th>Tarih</th>
+                            <th width="40" class="text-center"><i class="fas fa-expand-arrows-alt"></i></th>
+                            <th>Baca Grubu Bilgisi</th>
+                            <th>Tartım Değerleri</th>
+                            <th>Tartım Tarihi</th>
                             <th>Hazırlayan</th>
-                            <th>Durum</th>
-                            <th class="text-center">İşlem</th>
+                            <th>Genel Durum</th>
+                            <th class="text-center">Grup İşlemi</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($stocks as $stock)
-                        <tr>
-                            <td class="fw-bold text-dark">{{ $stock->filter_no }}</td>
-                            <td class="fw-bold text-primary">{{ $stock->ortalama_ilk ?: '-' }}</td>
-                            <td class="fw-bold text-info">{{ $stock->ortalama_kapsul ?: '-' }}</td>
-                            <td>{{ date('d.m.Y', strtotime($stock->tartim_tarihi)) }}</td>
-                            <td>{{ $stock->tartimi_yapan }}</td>
-                            <td>
-                                @if($stock->is_used)
-                                    <span class="badge bg-danger"><i class="fas fa-lock"></i> Kullanıldı</span>
-                                @else
-                                    <span class="badge bg-success"><i class="fas fa-check"></i> Stokta Hazır</span>
-                                @endif
-                            </td>
-                            <td class="text-center">
-                                @if(!$stock->is_used)
-                                    <button class="btn btn-sm btn-warning text-dark fw-bold btn-edit-stock shadow-sm" data-id="{{ $stock->id }}"><i class="fas fa-edit"></i></button>
-                                @else
-                                    <button class="btn btn-sm btn-secondary" disabled title="Kullanılmış filtre düzenlenemez"><i class="fas fa-lock"></i></button>
-                                @endif
-                            </td>
-                        </tr>
+                        @php
+                            $groupedStocks = $stocks->groupBy(function($item) {
+                                return $item->created_at->format('Y-m-d H:i:s');
+                            });
+                            $bacaCounter = $groupedStocks->count();
+                        @endphp
+
+                        @foreach($groupedStocks as $time => $group)
+                            @php
+                                $totalUsed = $group->where('is_used', true)->count();
+                                $totalItems = $group->count();
+                                $firstItem = $group->first();
+                                $allUsed = ($totalUsed === $totalItems);
+                                
+                                $groupFilterNumbers = $group->pluck('filter_no')->implode(' ');
+                                $methodObj = $methods->where('id', $firstItem->method_id)->first();
+                                $methodCode = $methodObj ? $methodObj->code : '';
+
+                                // Modala aktarılacak olan çocuk (child) verileri
+                                $modalData = $group->map(function($stock) {
+                                    return [
+                                        'id' => $stock->id,
+                                        'filter_no' => $stock->filter_no,
+                                        'ortalama_ilk' => $stock->ortalama_ilk ?: '-',
+                                        'ortalama_kapsul' => $stock->ortalama_kapsul ?: '-',
+                                        'is_used' => $stock->is_used
+                                    ];
+                                });
+                            @endphp
+                            
+                            <tr class="group-header border-bottom border-primary border-opacity-25" 
+                                data-baca="{{ $bacaCounter }}" 
+                                data-items='{{ json_encode($modalData) }}'>
+                                
+                                <td class="text-center text-primary" title="Detayları Gör"><i class="fas fa-search-plus fa-lg"></i></td>
+                                <td class="fw-bold text-dark">
+                                    <i class="fas fa-cubes text-primary me-2"></i> Baca Takımı #{{ $bacaCounter }}
+                                    <br><small class="text-muted ms-4" style="font-size: 0.75rem;"><i class="fas fa-clock me-1"></i> Sisteme Kayıt: {{ \Carbon\Carbon::parse($time)->format('d.m.Y H:i:s') }}</small>
+                                    
+                                    <span class="d-none">{{ $groupFilterNumbers }} {{ $methodCode }}</span>
+                                </td>
+                                <td><span class="badge bg-dark">{{ $totalItems }} Filtre</span></td>
+                                <td>{{ date('d.m.Y', strtotime($firstItem->tartim_tarihi)) }}</td>
+                                <td>{{ $firstItem->tartimi_yapan }}</td>
+                                <td>
+                                    @if($totalUsed == 0)
+                                        <span class="badge bg-success"><i class="fas fa-check-double"></i> Tamamı Stokta</span>
+                                    @elseif($allUsed)
+                                        <span class="badge bg-danger"><i class="fas fa-lock"></i> Tamamı Kullanıldı</span>
+                                    @else
+                                        <span class="badge bg-warning text-dark"><i class="fas fa-adjust"></i> Parçalı Kullanım ({{$totalUsed}}/{{$totalItems}})</span>
+                                    @endif
+                                </td>
+                                <td class="text-center">
+                                    @if(!$allUsed)
+                                        <button class="btn btn-sm btn-outline-danger fw-bold btn-delete-group shadow-sm" data-time="{{ $time }}" title="Bu Bacayı Komple Sil"><i class="fas fa-trash-alt"></i> Komple Sil</button>
+                                    @else
+                                        <button class="btn btn-sm btn-secondary" disabled title="Kullanılmış grup silinemez"><i class="fas fa-lock"></i> Kilitli</button>
+                                    @endif
+                                </td>
+                            </tr>
+                            @php $bacaCounter--; @endphp
                         @endforeach
                     </tbody>
                 </table>
@@ -69,4 +166,7 @@
 
 @include('admin.sample_preparations.filter_stock._modal')
 @endsection
-@include('admin.sample_preparations.filter_stock._scripts')
+
+@push('scripts')
+    @include('admin.sample_preparations.filter_stock._scripts')
+@endpush

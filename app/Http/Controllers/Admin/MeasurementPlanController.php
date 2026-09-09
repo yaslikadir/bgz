@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Carbon\Carbon;
 
 class MeasurementPlanController extends Controller
 {
@@ -29,6 +30,82 @@ class MeasurementPlanController extends Controller
 
         return view('admin.planning.index', compact('plans'));
     }
+
+    /**
+ * Aktif ölçüm planlarında görevde olan cihazları gösterir.
+ * Cihazın plana alınma tarihi measurement_plan_device.created_at alanından okunur.
+ */
+public function deviceStatus()
+{
+    $plans = MeasurementPlan::withPermission('planning')
+        ->with([
+            'offer.customer',
+            'offer.scopeType',
+            'users',
+            'devices',
+        ])
+        ->whereNotIn('status', ['Tamamlandı', 'İptal', 'Silindi'])
+        ->whereHas('devices')
+        ->latest('start_date')
+        ->get();
+
+    $deviceRows = collect();
+    $today = Carbon::today();
+
+    foreach ($plans as $plan) {
+        $isExternalLab = mb_stripos($plan->description ?? '', 'dış laboratuvar') !== false;
+        $displayStatus = $isExternalLab ? 'Dış Lab' : $plan->status;
+
+        $personnel = $plan->users
+            ->pluck('name')
+            ->filter()
+            ->values()
+            ->all();
+
+        foreach ($plan->devices as $device) {
+            $assignedAt = $device->pivot?->created_at
+                ? Carbon::parse($device->pivot->created_at)
+                : null;
+
+            $daysInTask = $assignedAt
+                ? $assignedAt->copy()->startOfDay()->diffInDays($today) + 1
+                : 0;
+
+            $calibrationExpired = $device->next_calibration_date
+                ? Carbon::parse($device->next_calibration_date)->isBefore($today)
+                : false;
+
+            $deviceRows->push([
+                'plan_id' => $plan->id,
+                'plan_code' => $plan->plan_code,
+                'status' => $displayStatus,
+                'offer_no' => $plan->offer->offer_no ?? '-',
+                'scope_name' => optional($plan->offer->scopeType)->name ?? 'Belirtilmemiş',
+                'customer_name' => optional($plan->offer->customer)->name ?? '-',
+                'personnel' => $personnel,
+                'device_name' => $device->name,
+                'brand' => $device->brand ?? '-',
+                'model' => $device->model ?? '-',
+                'inventory_no' => $device->inventory_no,
+                'serial_no' => $device->serial_no,
+                'assigned_at' => $assignedAt
+                    ? $assignedAt->format('d.m.Y H:i')
+                    : 'Atanma tarihi yok',
+                'assigned_at_sort' => $assignedAt
+                    ? $assignedAt->timestamp
+                    : 0,
+                'plan_start' => optional($plan->start_date)->format('d.m.Y'),
+                'plan_end' => optional($plan->end_date)->format('d.m.Y'),
+                'days_in_task' => $daysInTask,
+                'calibration_status' => $calibrationExpired
+                    ? 'Süresi Dolmuş'
+                    : 'Geçerli',
+            ]);
+        }
+    }
+
+    return view('admin.planning.device-status', compact('deviceRows'));
+}
 
     /**
      * Yeni Plan Oluşturma Sayfası

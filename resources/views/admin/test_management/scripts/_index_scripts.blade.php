@@ -1,8 +1,11 @@
+@push('scripts')
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+{{-- YENİ: Intro.js Scripti (Sanal Tur İçin) --}}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
 $(document).ready(function() {
@@ -18,6 +21,7 @@ $(document).ready(function() {
         "order": [],
         "dom": '<"d-flex justify-content-between p-3"<"h6 text-primary fw-bold"><"dt-search-large"f>>rt<"bottom p-3"ip><"clear">'
     });
+    
     $('.dt-search-large input').attr('placeholder', 'Teklif No ile Ara...');
 
     $('.main-filter-card').on('click', function() {
@@ -39,12 +43,8 @@ $(document).ready(function() {
     let currentPage_opt = 1; 
     let uniqueParams = new Set();
 
-    // =========================================================================
-    // DÜZELTME: DataTables sayfalama sorunu için "document.on" kullanıldı
-    // =========================================================================
     $(document).on('click', '.btn-open-analysis', function(e) {
         e.preventDefault();
-        
         currentOfferId = $(this).data('id');
         $('#modalOfferNo').text($(this).data('no'));
         
@@ -70,7 +70,9 @@ $(document).ready(function() {
                     $('#modalAnalysisBody').html(`<div class="alert alert-danger">${res.message}</div>`);
                 }
             },
-            error: function() { $('#modalAnalysisBody').html('<div class="alert alert-danger">Veriler yüklenirken hata oluştu!</div>'); }
+            error: function() { 
+                $('#modalAnalysisBody').html('<div class="alert alert-danger">Veriler yüklenirken hata oluştu!</div>'); 
+            }
         });
     }
 
@@ -128,7 +130,9 @@ $(document).ready(function() {
         if (res.extra_parameters) {
             res.extra_parameters.forEach(function(param) {
                 let exists = offerItems.find(i => i.parameter && i.parameter.id === param.id);
-                if (!exists) { offerItems.push({ id: 'ext_' + param.id, parameter: param }); }
+                if (!exists) { 
+                    offerItems.push({ id: 'ext_' + param.id, parameter: param }); 
+                }
             });
         }
 
@@ -229,43 +233,54 @@ $(document).ready(function() {
                     bgClass: bgClass,
                     barcode: sample.barcode,
                     searchStr: (sample.barcode + ' ' + paramName + ' ' + contentStr).toLowerCase(),
-                    children: [] // Akordeon için boş çocuk dizisi
+                    children: [] 
                 });
             }
         });
 
-        // --- MÜKEMMEL AKORDEON GRUPLAMA MOTORU (V2 - JSON BAZLI KESİN ÇÖZÜM) ---
         processedAnalysisData = [];
         let childrenData = [];
         let parentMap = {}; 
 
-        // 1. Ana barkodların JSON verisini okuyup çocuklarının TAM BARKODUNU haritala
+        // 1. Ana barkodların JSON verisini okuyup çocukların TAM BARKODUNU haritala (M1, M2, M3 Destekli)
         tempData.forEach(item => {
             if (item.rValue && (item.rValue.startsWith('[') || item.rValue.startsWith('{')) && item.rValue !== '[BİRLEŞTİRİLDİ]') {
                 try {
                     let parsed = JSON.parse(item.rValue);
                     if (Array.isArray(parsed)) {
                         parsed.forEach(row => {
+                            // Toz için standart barkod
                             if (row.barcode && row.barcode !== item.sample.barcode) {
-                                // Hangi çocuğun hangi ana barkoda ait olduğunu kaydediyoruz
                                 parentMap[row.barcode + '_' + item.parameter.id] = item.sample.barcode;
                             }
+                            // VOC için M1, M2, M3 barkod zekası
+                            if (row.m2_barcode) parentMap[row.m2_barcode + '_' + item.parameter.id] = item.sample.barcode;
+                            if (row.m3_barcode) parentMap[row.m3_barcode + '_' + item.parameter.id] = item.sample.barcode;
+                            if (row.blank_barcode) parentMap[row.blank_barcode + '_' + item.parameter.id] = item.sample.barcode;
                         });
                     }
                 } catch(e) {}
             }
         });
 
-        // 2. Çocukları ve Ana Numuneleri Ayır
+        // 2. YENİ ZEKİ AYIRICI: Çocukları ve Ana Numuneleri Ayır (JSON'da adı geçiyorsa ezerek çocuk yapar)
         tempData.forEach(item => {
-            if (item.rValue === '[BİRLEŞTİRİLDİ]') {
+            let expectedParent = parentMap[item.sample.barcode + '_' + item.parameter.id];
+            
+            // Eğer rValue [BİRLEŞTİRİLDİ] ise VEYA parentMap içinde ebeveyni belli ise bu banko bir çocuktur.
+            if (item.rValue === '[BİRLEŞTİRİLDİ]' || expectedParent) {
+                if (item.rValue !== '[BİRLEŞTİRİLDİ]') {
+                    item.rValue = '[BİRLEŞTİRİLDİ]';
+                    item.rNote = 'Ana barkoda bağlandı.';
+                    item.isFilled = true;
+                }
                 childrenData.push(item);
             } else {
                 processedAnalysisData.push(item);
             }
         });
 
-        // 3. Çocukları GERÇEK Ana Barkodlarına Ekle
+        // 3. Çocukları GERÇEK Ana Barkodlarına Ekle (Accordion Listesi İçin)
         childrenData.forEach(child => {
             let expectedParentBarcode = parentMap[child.sample.barcode + '_' + child.parameter.id];
             let parent = null;
@@ -274,10 +289,21 @@ $(document).ready(function() {
                 // Haritadan Nokta Atışı Ebeveyni Bul
                 parent = processedAnalysisData.find(p => p.sample.barcode === expectedParentBarcode && p.parameter.id === child.parameter.id);
             } else {
-                // Yedek Güvenlik: Eski VOC verileri için Notlar kısmına bak
+                // Yedek Güvenlik: Eski veriler için Notlar kısmına bak
                 let noteMatch = child.rNote ? String(child.rNote).match(/Bu analiz, (.*?) numaralı/) : null;
                 if (noteMatch && noteMatch[1]) {
                     parent = processedAnalysisData.find(p => p.sample.barcode === noteMatch[1].trim() && p.parameter.id === child.parameter.id);
+                }
+            }
+
+            // AUTO-REPAIR (Zeka 1): Eğer hala parent bulunamadıysa, bir önceki ANA NUMUNEYİ bul ve ona bağla!
+            if (!parent) {
+                let childIndex = tempData.findIndex(t => t.sample.id === child.sample.id && t.parameter.id === child.parameter.id);
+                for(let i = childIndex - 1; i >= 0; i--) {
+                    if (tempData[i].parameter.id === child.parameter.id && tempData[i].rValue !== '[BİRLEŞTİRİLDİ]') {
+                        parent = processedAnalysisData.find(p => p.sample.id === tempData[i].sample.id && p.parameter.id === child.parameter.id);
+                        break;
+                    }
                 }
             }
 
@@ -285,12 +311,10 @@ $(document).ready(function() {
                 parent.children.push(child);
                 parent.searchStr += ' ' + child.sample.barcode.toLowerCase(); // Arama barında çocuğu aratınca babası çıksın
             } else {
-                // Ebeveyni uçmuş/bulunamayan çocukları kaybetmemek için listeye yetim ekle
+                // Tüm onarımlara rağmen ebeveyni uçmuş/bulunamayan çocukları kaybetmemek için listeye yetim ekle
                 processedAnalysisData.push(child);
             }
         });
-
-        
     }
 
     function renderAnalysisForm(res) {
@@ -426,10 +450,10 @@ $(document).ready(function() {
 
             let cbCell = `<td class="text-center align-middle bg-light"><input type="checkbox" class="form-check-input param-cb border-dark" value="${sample.id}" data-param="${param.id}" data-barcode="${sample.barcode}" data-paramname="${item.paramNameLower}" style="transform: scale(1.3); cursor:pointer;"></td>`;
 
-            // EĞER ÇOCUK NUMUNE VARSA AÇILIR/KAPANIR BUTON EKLE
+            // AÇILIR/KAPANIR ACCORDION BUTONU (Eğer numune birleştirilmişse)
             let toggleBtn = '';
             if (item.children && item.children.length > 0) {
-                toggleBtn = `<br><button class="btn btn-sm btn-outline-danger shadow-sm rounded-pill py-0 px-2 mt-1" type="button" data-bs-toggle="collapse" data-bs-target=".child_rows_${sample.id}_${param.id}"><i class="fas fa-sitemap"></i> Alt Numuneler (${item.children.length}) <i class="fas fa-caret-down ms-1"></i></button>`;
+                toggleBtn = `<br><button class="btn btn-sm btn-outline-danger shadow-sm rounded-pill py-0 px-2 mt-1" type="button" data-bs-toggle="collapse" data-bs-target=".child_rows_${sample.id}_${param.id}"><i class="fas fa-sitemap"></i> Bağlı Barkodlar (${item.children.length}) <i class="fas fa-caret-down ms-1"></i></button>`;
             }
 
             let barcodeCell = `
@@ -595,14 +619,14 @@ $(document).ready(function() {
                     ${valueCell} ${uncertaintyCell} ${noteCell}
                 </tr>`;
                 
-            // --- EĞER ÇOCUK (BİRLEŞİK) BARKOD VARSA ALTINA GİZLİ SATIRLARI EKLE ---
+            // --- GİZLİ (ACCORDION) BARKOD SATIRLARI ---
             if (item.children && item.children.length > 0) {
                 item.children.forEach(child => {
                     html += `
                     <tr class="collapse child_rows_${sample.id}_${param.id} bg-danger bg-opacity-10 border-bottom border-danger">
                         <td class="text-center align-middle"><i class="fas fa-link text-danger opacity-50"></i></td>
                         <td class="fw-bold font-monospace text-danger align-middle text-center" style="font-size:0.8rem;">
-                            <i class="fas fa-level-up-alt me-1"></i> ${child.sample.barcode}
+                            <i class="fas fa-level-up-alt me-1 fa-rotate-90"></i> ${child.sample.barcode}
                         </td>
                         <td class="align-middle text-muted" style="font-size:0.75rem;">${child.sample.description || 'İçerik Yok'}</td>
                         <td class="fw-bold text-muted" style="font-size:0.85rem;">${child.parameter.name}</td>
@@ -614,7 +638,7 @@ $(document).ready(function() {
                             <div class="small mt-1 text-danger fw-bold text-center"><i class="fas fa-code-branch"></i> Ana Barkoda Bağlandı</div>
                         </td>
                         <td><input type="text" class="form-control form-control-sm bg-light text-center" value="-" disabled></td>
-                        <td><input type="text" class="form-control form-control-sm bg-light" value="${child.rNote}" disabled></td>
+                        <td><input type="text" class="form-control form-control-sm bg-light text-muted" value="${child.rNote || ''}" disabled></td>
                     </tr>`;
                 });
             }
@@ -796,9 +820,6 @@ $(document).ready(function() {
         updateDashboardCounts();
     });
 
-   // ==============================================================================
-    // TOZ / EPA 17 TARTIM SİSTEMİ (Gazometre Kaldırıldı - Sadece Tartım)
-    // ==============================================================================
     $(document).on('click', '.btn-open-toz', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
@@ -868,7 +889,6 @@ $(document).ready(function() {
 
     $(document).on('input', '.toz-calc-input', function() { calculateTozGrid(); });
 
-    // YENİ: Virgül ve Nokta karmaşasını çözen, boşlukları temizleyen güvenli sayı parse edici!
     function parseSafeFloat(val) {
         if (!val) return 0;
         let str = String(val).replace(',', '.'); 
@@ -888,15 +908,12 @@ $(document).ready(function() {
             let yI = parseSafeFloat($(this).find('.toz-yi').val());
             let yS = parseSafeFloat($(this).find('.toz-ys').val());
             
-            // FARK HESAPLAMASI (Gram'dan Miligrama Çevirim)
             let ff = (fS - fI) * 1000; if(ff < 0) ff = 0;
             let yf = (yS - yI) * 1000; if(yf < 0) yf = 0;
 
-            // Kutucuklara Yazdırma (Şahit numunenin de virgüllü farkı artık yansıyacak)
             $(this).find('.toz-ff').val(ff > 0 ? ff.toFixed(4) : '');
             $(this).find('.toz-yf').val(yf > 0 ? yf.toFixed(4) : '');
 
-            // TOPLAM TOZ MİKTARI (mg) -> Artık konsantrasyon göstermiyoruz, net kütle gösteriyoruz!
             let tozToplamNet = ff + yf;
 
             if(tozToplamNet > 0) {
@@ -940,9 +957,8 @@ $(document).ready(function() {
                     yikama_ilk: $(this).find('.toz-yi').val(),
                     yikama_son: $(this).find('.toz-ys').val(),
                     yikama_fark: $(this).find('.toz-yf').val(),
-                    // Arkada boş kaydedilir, Raporlama aşamasında doldurulur
                     vm: '', tm: '', pm: '',
-                    konsantrasyon: $(this).find('.toz-kons').val() // DB uyumu için JSON key'i aynı bıraktım, ama verisi kütle
+                    konsantrasyon: $(this).find('.toz-kons').val() 
                 }
             });
         });
@@ -950,17 +966,13 @@ $(document).ready(function() {
         let jsonToSave = isMerged ? JSON.stringify(rowsData) : JSON.stringify(rowsData[0].data);
         $(`#val_${sampleId}_${paramId}`).val(jsonToSave);
 
-        // --- DIŞ EKRAN GÖRÜNTÜSÜ DÜZELTMESİ (ORTALAMA MANTIK HATASI FİX) ---
         let finalKonsStr = '';
         let isFilled = false;
         
         if (isMerged) {
-            // Eğer matris varsa ve en az bir değer girilmişse dolu kabul et
             isFilled = rowsData.some(r => r.data.konsantrasyon !== '' && r.type !== 'blank');
-            // Dışarıya "Ortalama Toz Kütlesini" (avgKons) yansıt
             finalKonsStr = avgKons;
         } else {
-            // Eğer tekil numuneyse sadece o kutudaki değeri al
             finalKonsStr = rowsData[0].data.konsantrasyon || '';
             isFilled = finalKonsStr !== '' && finalKonsStr !== '0.0000';
         }
@@ -969,8 +981,6 @@ $(document).ready(function() {
         if (isFilled) {
             btn.removeClass('btn-info text-dark').addClass('btn-success text-white').find('i').removeClass('fa-balance-scale').addClass('fa-edit');
             btn.find('.btn-text').text(isMerged ? 'Çoklu Düzenle' : 'Tartım Düzenle');
-            
-            // Eğer değer varsa dış ekrandaki Yeşil Tikli kısma yazdır
             $(`#summary_${sampleId}_${paramId}`).html('<span class="text-success fw-bold"><i class="fas fa-check-double"></i> Veriler Kayıtlı</span>');
         } else {
             btn.removeClass('btn-success text-white').addClass('btn-info text-dark').find('i').removeClass('fa-edit').addClass('fa-balance-scale');
@@ -980,25 +990,27 @@ $(document).ready(function() {
 
         updateRowStatus(btn.closest('tr'));
 
-        // Eğer Sihirbazdan geldiysek diğer alt satırları (M2, M3, Şahit) tablo üzerinde kilitle
+        // DİNAMİK BİRLEŞTİRME: Modal kaydedildiğinde ekrandaki satırları anında gizleyip parent altına ekler
         if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
-            let message = " ";
+            let message = "Ana barkoda bağlandı.";
+            let mainSampleId = window.currentVocMergeData.m1[0];
 
             let updateMergedRow = function(id) {
                 if(!id) return;
-                let row = $(`tr[data-sampleid="${id}"]`);
-                if (row.length) {
-                    let jsonInput = row.find('.json-val-input');
-                    if(jsonInput.length) jsonInput.val("[BİRLEŞTİRİLDİ]");
-                    row.find(`input[name*="[note]"]`).val(message);
-                    row.find(`input[name*="[uncertainty]"]`).val("-");
-
-                    let mBtn = row.find('.btn-open-toz');
-                    mBtn.removeClass('btn-info btn-success text-dark').addClass('btn-secondary text-white opacity-75').prop('disabled', true).html('<i class="fas fa-link"></i> Birleşti (Kilitli)');
-                    row.find('.param-cb').prop('checked', false).prop('disabled', true);
-                    row.find(`[id^='summary_${id}']`).html('<span class="text-danger"><i class="fas fa-code-branch"></i> Ana Barkoda Bağlandı</span>');
-
-                    updateRowStatus(row);
+                let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
+                if (itemIndex !== -1) {
+                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; // Listeden sil
+                    mergedItem.rValue = "[BİRLEŞTİRİLDİ]";
+                    mergedItem.rNote = message;
+                    mergedItem.rUncert = "-";
+                    mergedItem.isFilled = true;
+                    
+                    // Ana barkodun çocuklarına (accordion içine) ekle
+                    let parentIndex = processedAnalysisData.findIndex(item => item.sample.id == mainSampleId && item.parameter.id == paramId);
+                    if(parentIndex !== -1) {
+                        processedAnalysisData[parentIndex].children.push(mergedItem);
+                        processedAnalysisData[parentIndex].searchStr += ' ' + mergedItem.sample.barcode.toLowerCase();
+                    }
                 }
             };
 
@@ -1010,6 +1022,9 @@ $(document).ready(function() {
             window.currentVocMergeData = null;
             $('#bulkActionsBar').hide(); 
             $('.param-cb').prop('checked', false); 
+            
+            // Tabloyu tamamen yeni haliyle çizdir
+            runManualFilter_opt(currentPage_opt);
         }
 
         updateDashboardCounts();
@@ -1079,6 +1094,9 @@ $(document).ready(function() {
         bootstrap.Modal.getInstance(document.getElementById('pm10ResultModal')).hide();
     });
 
+    // =========================================================================
+    // VOC M1 M2 M3 BARKOD ZEKASI VE AUTO-REPAIR
+    // =========================================================================
     $(document).on('click', '.btn-open-subs', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
@@ -1116,12 +1134,28 @@ $(document).ready(function() {
         let savedVf2 = currentVals.length && currentVals[0].vf2 !== undefined ? currentVals[0].vf2 : '1.0';
         let savedVf3 = currentVals.length && currentVals[0].vf3 !== undefined ? currentVals[0].vf3 : '1.0';
         let savedVt  = currentVals.length && currentVals[0].vt !== undefined ? currentVals[0].vt : '1.0';
-        let savedBlankBarcode = currentVals.length && currentVals[0].blank_barcode !== undefined ? currentVals[0].blank_barcode : '';
+        
+        // Zeka Devrede: Geçmişte Kaydedilmiş Barkodları Bul
+        let savedM1Barcode = currentVals.length && currentVals[0].m1_barcode ? currentVals[0].m1_barcode : '';
+        let savedM2Barcode = currentVals.length && currentVals[0].m2_barcode ? currentVals[0].m2_barcode : '';
+        let savedM3Barcode = currentVals.length && currentVals[0].m3_barcode ? currentVals[0].m3_barcode : '';
+        let savedBlankBarcode = currentVals.length && currentVals[0].blank_barcode ? currentVals[0].blank_barcode : '';
+
+        // AUTO-REPAIR
+        let currentItem = processedAnalysisData.find(item => item.sample.id == sampleId && item.parameter.id == paramId);
+        let childBarcodes = currentItem && currentItem.children ? currentItem.children.map(c => c.sample.barcode) : [];
+        if (!savedM2Barcode && childBarcodes.length > 0) savedM2Barcode = childBarcodes[0];
+        if (!savedM3Barcode && childBarcodes.length > 1) savedM3Barcode = childBarcodes[1];
+        if (!savedBlankBarcode && childBarcodes.length > 2) savedBlankBarcode = childBarcodes[2];
 
         let isMergeActive = window.isVocMergeMode && window.currentVocMergeData && (window.currentVocMergeData.m1[0] == sampleId);
         let hasBlankData = currentVals.length > 0 && currentVals[0].vt !== undefined;
         let showBlankColumn = (isMergeActive || hasBlankData) && isEmisyonVoc;
 
+        let labelM1 = (isMergeActive && window.currentVocMergeData.m1) ? window.currentVocMergeData.m1[2] : (savedM1Barcode || currentSample.barcode);
+        let labelM2 = (isMergeActive && window.currentVocMergeData.m2) ? window.currentVocMergeData.m2[2] : (savedM2Barcode || 'Belirtilmedi');
+        let labelM3 = (isMergeActive && window.currentVocMergeData.m3) ? window.currentVocMergeData.m3[2] : (savedM3Barcode || 'Belirtilmedi');
+        
         let blankLabel = "Şahit Seçilmedi";
         let blankEnabled = false;
         
@@ -1139,21 +1173,21 @@ $(document).ready(function() {
             ${isHeavyMetal ? '<th width="160" class="text-center bg-warning-subtle text-dark align-middle">Cihaz Değeri</th><th width="100" class="text-center bg-warning-subtle text-dark align-middle">Hacim</th>' : ''}
             ${isEmisyonVoc ? `
                 <th width="160" class="text-center bg-success-subtle text-dark border-start">
-                    1. Ölçüm 
+                    1. Ölçüm <br><small class="text-primary fw-bold" id="lbl_m1">${labelM1}</small>
                     <div class="input-group input-group-sm mt-1 shadow-sm" title="1. Ölçüm Çözücü Hacmi (vF)">
                         <span class="input-group-text bg-white" style="font-size:0.65rem;">vF (mL)</span>
                         <input type="number" step="any" class="form-control text-center global-vf fw-bold text-primary" data-target="1" id="vf_1" value="${savedVf1}">
                     </div>
                 </th>
                 <th width="160" class="text-center bg-success-subtle text-dark border-start">
-                    2. Ölçüm 
+                    2. Ölçüm <br><small class="text-primary fw-bold" id="lbl_m2">${labelM2}</small>
                     <div class="input-group input-group-sm mt-1 shadow-sm" title="2. Ölçüm Çözücü Hacmi (vF)">
                         <span class="input-group-text bg-white" style="font-size:0.65rem;">vF (mL)</span>
                         <input type="number" step="any" class="form-control text-center global-vf fw-bold text-primary" data-target="2" id="vf_2" value="${savedVf2}">
                     </div>
                 </th>
                 <th width="160" class="text-center bg-success-subtle text-dark border-start">
-                    3. Ölçüm 
+                    3. Ölçüm <br><small class="text-primary fw-bold" id="lbl_m3">${labelM3}</small>
                     <div class="input-group input-group-sm mt-1 shadow-sm" title="3. Ölçüm Çözücü Hacmi (vF)">
                         <span class="input-group-text bg-white" style="font-size:0.65rem;">vF (mL)</span>
                         <input type="number" step="any" class="form-control text-center global-vf fw-bold text-primary" data-target="3" id="vf_3" value="${savedVf3}">
@@ -1161,10 +1195,10 @@ $(document).ready(function() {
                 </th>
                 ${showBlankColumn ? `
                 <th width="160" class="text-center bg-danger-subtle text-dark border-start">
-                    Şahit (Tanık)<br><small class="text-danger fw-bold">${blankLabel}</small>
+                    Şahit (Tanık)<br><small class="text-danger fw-bold" id="lbl_blank">${blankLabel}</small>
                     <div class="input-group input-group-sm mt-1 shadow-sm" title="Şahit Çözücü Hacmi (vT)">
                         <span class="input-group-text bg-white" style="font-size:0.65rem;">vT (mL)</span>
-                        <input type="number" step="any" class="form-control text-center global-vt fw-bold text-danger" id="vt_blank" data-barcode="${blankLabel}" value="${savedVt}" ${!blankEnabled ? 'disabled' : ''}>
+                        <input type="number" step="any" class="form-control text-center global-vt fw-bold text-danger" id="vt_blank" value="${savedVt}" ${!blankEnabled ? 'disabled' : ''}>
                     </div>
                 </th>
                 ` : ''}
@@ -1326,7 +1360,12 @@ $(document).ready(function() {
                 vf2: $('#vf_2').length ? $('#vf_2').val() : '1.0',
                 vf3: $('#vf_3').length ? $('#vf_3').val() : '1.0',
                 vt: $('#vt_blank').length ? $('#vt_blank').val() : null,
-                blank_barcode: $('#vt_blank').length ? $('#vt_blank').data('barcode') : null,
+                
+                m1_barcode: $('#lbl_m1').length && $('#lbl_m1').text() !== 'Belirtilmedi' ? $('#lbl_m1').text() : null,
+                m2_barcode: $('#lbl_m2').length && $('#lbl_m2').text() !== 'Belirtilmedi' ? $('#lbl_m2').text() : null,
+                m3_barcode: $('#lbl_m3').length && $('#lbl_m3').text() !== 'Belirtilmedi' ? $('#lbl_m3').text() : null,
+                blank_barcode: $('#lbl_blank').length && $('#lbl_blank').text() !== 'Şahit Seçilmedi' ? $('#lbl_blank').text() : null,
+                
                 uncertainty: $(this).find('.sub-uncert').val(),
                 note: $(this).find('.sub-note').val()
             });
@@ -1341,31 +1380,26 @@ $(document).ready(function() {
         btn.find('.btn-text').text('Değerleri Düzenle');
         updateRowStatus(btn.closest('tr'));
 
+        // DİNAMİK BİRLEŞTİRME (SAYFA YENİLEMEDEN ACCORDION İÇİNE ATAR)
         if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
-            let message = " ";
+            let message = "Ana barkoda bağlandı.";
+            let mainSampleId = window.currentVocMergeData.m1[0];
 
             let updateMergedRow = function(id) {
                 if(!id) return;
-                let row = $(`tr[data-sampleid="${id}"]`);
-                if (row.length) {
-                    let jsonInput = row.find('.json-val-input');
-                    if(jsonInput.length) jsonInput.val("[BİRLEŞTİRİLDİ]");
-                    row.find(`input[name*="[note]"]`).val(message);
-                    row.find(`input[name*="[uncertainty]"]`).val("-");
-
-                    let btn = row.find('.btn-open-subs');
-                    btn.removeClass('btn-info btn-success text-dark').addClass('btn-secondary text-white opacity-75').prop('disabled', true).html('<i class="fas fa-link"></i> Birleşti (Kilitli)');
-                    row.find('.param-cb').prop('checked', false).prop('disabled', true);
-                    row.find(`[id^='summary_${id}']`).html('<span class="text-danger"><i class="fas fa-code-branch"></i> Ana Barkoda Birleştirildi</span>');
-
-                    updateRowStatus(row);
-                } else {
-                    let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
-                    if (itemIndex !== -1) {
-                        processedAnalysisData[itemIndex].rValue = "[BİRLEŞTİRİLDİ]";
-                        processedAnalysisData[itemIndex].rNote = message;
-                        processedAnalysisData[itemIndex].rUncert = "-";
-                        processedAnalysisData[itemIndex].isFilled = true;
+                let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
+                if (itemIndex !== -1) {
+                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; // Listeden çek
+                    mergedItem.rValue = "[BİRLEŞTİRİLDİ]";
+                    mergedItem.rNote = message;
+                    mergedItem.rUncert = "-";
+                    mergedItem.isFilled = true;
+                    
+                    // Accordion (Children) içine at
+                    let parentIndex = processedAnalysisData.findIndex(item => item.sample.id == mainSampleId && item.parameter.id == paramId);
+                    if(parentIndex !== -1) {
+                        processedAnalysisData[parentIndex].children.push(mergedItem);
+                        processedAnalysisData[parentIndex].searchStr += ' ' + mergedItem.sample.barcode.toLowerCase();
                     }
                 }
             };
@@ -1378,6 +1412,9 @@ $(document).ready(function() {
             window.currentVocMergeData = null;
             $('#bulkActionsBar').hide(); 
             $('.param-cb').prop('checked', false); 
+            
+            // Ekranı anında yeniden çizerek pırıl pırıl gruplanmış hali göster!
+            runManualFilter_opt(currentPage_opt);
         }
 
         bootstrap.Modal.getInstance(document.getElementById('subResultModal')).hide();
@@ -1501,15 +1538,23 @@ $(document).ready(function() {
                         let results = [];
                         let currentSample = item.sample;
                         let selectedSubs = currentSample && currentSample.selected_sub_parameters ? currentSample.selected_sub_parameters : [];
+                        
+                        let existingParsed = [];
+                        try { existingParsed = JSON.parse(item.rValue); if(!Array.isArray(existingParsed)) existingParsed = []; } catch(e) {}
 
                         item.parameter.sub_parameters.forEach(sub => {
                             if (selectedSubs && selectedSubs.length > 0) {
                                 if (!selectedSubs.map(String).includes(String(sub.id))) return; 
                             }
                             
+                            let ex = existingParsed.find(x => x.id == sub.id) || {};
                             results.push({
                                 id: sub.id, name: sub.name, code: sub.code || '',
                                 value: '0.0001', device_value: '0.002', volume_value: '0.05',
+                                cf1: ex.cf1, cf2: ex.cf2, cf3: ex.cf3, ct: ex.ct,
+                                m1: '0.0001', m2: '0.0001', m3: '0.0001',
+                                vf1: ex.vf1 || '1.0', vf2: ex.vf2 || '1.0', vf3: ex.vf3 || '1.0', vt: ex.vt,
+                                m1_barcode: ex.m1_barcode, m2_barcode: ex.m2_barcode, m3_barcode: ex.m3_barcode, blank_barcode: ex.blank_barcode,
                                 uncertainty: '', note: 'Ham data (Dosya) baz alındı.'
                             });
                         });
@@ -1545,15 +1590,14 @@ $(document).ready(function() {
                 } catch(e) {}
             }
 
-            // Ana Numuneyi Gönder
             postData[`results[${item.sample.id}][${item.parameter.id}][value]`] = finalValue;
             postData[`results[${item.sample.id}][${item.parameter.id}][uncertainty]`] = item.rUncert || '';
             postData[`results[${item.sample.id}][${item.parameter.id}][note]`] = item.rNote || '';
 
-            // ÇOCUK NUMUNELERİ (KİLİTLİLERİ) GÖNDER!
             if (item.children && item.children.length > 0) {
                 item.children.forEach(child => {
-                    postData[`results[${child.sample.id}][${child.parameter.id}][value]`] = child.rValue;
+                    let childVal = child.rValue === '' || child.rValue == null ? '[BİRLEŞTİRİLDİ]' : child.rValue;
+                    postData[`results[${child.sample.id}][${child.parameter.id}][value]`] = childVal;
                     postData[`results[${child.sample.id}][${child.parameter.id}][uncertainty]`] = child.rUncert || '';
                     postData[`results[${child.sample.id}][${child.parameter.id}][note]`] = child.rNote || '';
                 });
@@ -1885,9 +1929,7 @@ $(document).ready(function() {
     });
 
 }); 
-// ==============================================================================
-// ALT PARAMETRE (AĞIR METAL VB.) OTOMATİK HESAPLAMA MOTORU (Cihaz x Hacim & LOQ)
-// ==============================================================================
+
 $(document).on('click', '.btn-loq', function() {
     let input = $(this).siblings('.sub-device-val');
     input.val('<loq').trigger('input'); 
@@ -1899,7 +1941,6 @@ $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
     let cihazStr = String(row.find('.sub-device-val').val() || '').trim();
     let hacimStr = String(row.find('.sub-volume-val').val() || '').trim();
     
-    // Eğer <loq yazıldıysa hesabı kes ve direkt sonuca yaz!
     if (cihazStr.toLowerCase() === '<loq' || cihazStr.toLowerCase() === 'loq') {
         row.find('.sub-val').val('<loq');
         return;
@@ -1909,8 +1950,6 @@ $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
     let hacim = parseFloat(hacimStr.replace(',', '.')) || 0;
     
     if (cihazStr !== '' && hacimStr !== '' && !isNaN(cihaz) && !isNaN(hacim)) {
-        // Yuvarlama yok! Sadece JS'nin trilyonda birlik sapmalarını engellemek için 10 hane ile sınırlandırıp
-        // parseFloat ile sondaki tüm gereksiz sıfırları çöpe atıyoruz. (0.03125 ise tam olarak 0.03125 yazar)
         let sonuc = parseFloat((cihaz * hacim).toFixed(10));
         row.find('.sub-val').val(sonuc);
     } else {
@@ -1918,3 +1957,4 @@ $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
     }
 });
 </script>
+@endpush

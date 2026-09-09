@@ -48,7 +48,8 @@ class MeasurementPlan extends Model
     }
 
     public function devices()
-    {
-        return $this->belongsToMany(Device::class, 'measurement_plan_device');
-    }
+{
+    return $this->belongsToMany(Device::class, 'measurement_plan_device')
+        ->withTimestamps();
+}
 }

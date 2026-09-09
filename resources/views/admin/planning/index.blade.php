@@ -26,6 +26,37 @@
     .action-icon { cursor: pointer; margin: 0 5px; color: #6c757d; transition: color 0.2s; font-size: 1.1rem;}
     .action-icon:hover { color: #007bff; transform: scale(1.1); }
     .dt-buttons { float: left; margin-right: 10px; }
+
+    /* Tarih sütunu başlık filtreleri */
+    .date-column-header {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+    }
+
+    .column-date-filter-button {
+        border: 0;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.85);
+        padding: 0 2px;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .column-date-filter-button:hover,
+    .column-date-filter-button.active {
+        color: #ffc107;
+        transform: scale(1.1);
+    }
+
+    .column-date-filter-input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+    }
 </style>
 @endpush
 
@@ -51,6 +82,10 @@
                     <i class="fas fa-plus me-1"></i> YENİ PLAN OLUŞTUR
                 </a>
             @endif
+
+            <button type="button" class="btn btn-sm btn-info px-4 fw-bold shadow-sm text-white" onclick="openDeviceStatusWindow();">
+                <i class="fas fa-microscope me-1"></i> CİHAZ DURUM KONTROL
+            </button>
 
             <button type="button" class="btn btn-sm btn-primary px-4 fw-bold shadow-sm" onclick="location.reload();">
                 <i class="fas fa-sync me-1"></i> YENİLE
@@ -135,6 +170,7 @@
                             <option value="Dış Lab">Dış Lab</option>
                             <option value="İptal">İptal</option>
                         </select>
+
                     </div>
                 </div>
                 <div class="col-md-4">
@@ -165,8 +201,24 @@
                             <th>Teklif Kapsamı</th>
                             <th class="customer-col">Müşteri Adı</th>
                             <th>Ölçüm Personelleri</th>
-                            <th>Başlangıç Tarihi</th>
-                            <th>Bitiş Tarihi</th>
+                            <th>
+                                <span class="date-column-header">
+                                    Başlangıç Tarihi
+                                    <button type="button" class="column-date-filter-button" data-filter-input="startColumnDateFilter" title="Başlangıç tarihine göre filtrele" aria-label="Başlangıç tarihine göre filtrele">
+                                        <i class="fas fa-calendar-alt"></i>
+                                    </button>
+                                    <input type="date" id="startColumnDateFilter" class="column-date-filter-input" aria-label="Başlangıç tarihi seçin">
+                                </span>
+                            </th>
+                            <th>
+                                <span class="date-column-header">
+                                    Bitiş Tarihi
+                                    <button type="button" class="column-date-filter-button" data-filter-input="endColumnDateFilter" title="Bitiş tarihine göre filtrele" aria-label="Bitiş tarihine göre filtrele">
+                                        <i class="fas fa-calendar-check"></i>
+                                    </button>
+                                    <input type="date" id="endColumnDateFilter" class="column-date-filter-input" aria-label="Bitiş tarihi seçin">
+                                </span>
+                            </th>
                             <th class="status-col">Durum</th>
                             <th width="120" class="text-center">İşlemler</th>
                         </tr>
@@ -327,22 +379,67 @@ $(document).ready(function() {
     
     const isAnalyst = {{ $isAnalyst ? 'true' : 'false' }};
 
-    // DataTables AKILLI FİLTRELEME (Sadece Aktifleri Göster)
+    // Cihaz durum ekranını yeni sekmede açar.
+    window.openDeviceStatusWindow = function() {
+        const url = "{{ route('admin.planning.device-status') }}";
+        window.open(
+            url,
+            '_blank',
+            'width=1600,height=900,scrollbars=yes,resizable=yes,noopener,noreferrer'
+        );
+    };
+
+    // DataTables AKILLI FİLTRELEME
     $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
-        let selectedStatus = $('#statusFilter').val();
-        let statusCol = data[8] || ""; 
-        
-        if (selectedStatus === "") return true; // Tüm Durumlar
-        
-        if (selectedStatus === "active_only") {
-            // Tamamlandı, Dış Lab ve İptal olanları gizle, diğer her şeyi göster
-            if (statusCol.includes("Tamamlandı") || statusCol.includes("Dış Lab") || statusCol.includes("İptal")) {
-                return false;
-            }
+        // Bu filtre yalnızca Ölçüm Planlama tablosunda çalışsın.
+        if (settings.nTable.id !== 'plansTable') {
             return true;
         }
-        
-        return statusCol.includes(selectedStatus);
+
+        // Durum filtresi
+        const selectedStatus = $('#statusFilter').val();
+        const statusCol = data[8] || '';
+
+        if (selectedStatus !== '') {
+            if (selectedStatus === 'active_only') {
+                if (
+                    statusCol.includes('Tamamlandı') ||
+                    statusCol.includes('Dış Lab') ||
+                    statusCol.includes('İptal')
+                ) {
+                    return false;
+                }
+            } else if (!statusCol.includes(selectedStatus)) {
+                return false;
+            }
+        }
+
+        // Başlangıç ve bitiş sütunları birbirinden bağımsız filtrelenir.
+        // Seçim yapılmamışsa ilgili sütun açısından tüm kayıtlar gösterilir.
+        const selectedStartDate = $('#startColumnDateFilter').val();
+        const selectedEndDate = $('#endColumnDateFilter').val();
+
+        function formatDateForTable(inputValue) {
+            if (!inputValue) {
+                return '';
+            }
+
+            const [year, month, day] = inputValue.split('-');
+            return `${day}.${month}.${year}`;
+        }
+
+        const startDateText = formatDateForTable(selectedStartDate);
+        const endDateText = formatDateForTable(selectedEndDate);
+
+        if (startDateText && (data[6] || '').trim() !== startDateText) {
+            return false;
+        }
+
+        if (endDateText && (data[7] || '').trim() !== endDateText) {
+            return false;
+        }
+
+        return true;
     });
 
     const table = $('#plansTable').DataTable({
@@ -389,6 +486,29 @@ $(document).ready(function() {
         } else {
             $(this).removeClass('border-primary text-primary fw-bold');
         }
+        table.draw();
+    });
+
+    // Sütun başlığındaki takvim ikonuna basınca ilgili tarih seçiciyi aç.
+    $('.column-date-filter-button').on('click', function(event) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const inputId = $(this).data('filter-input');
+        const input = document.getElementById(inputId);
+
+        if (input.showPicker) {
+            input.showPicker();
+        } else {
+            input.click();
+        }
+    });
+
+    // Başlangıç tarihi ve bitiş tarihi sütunları bağımsız filtrelenir.
+    $('#startColumnDateFilter, #endColumnDateFilter').on('change', function() {
+        const inputId = $(this).attr('id');
+        const button = $(`.column-date-filter-button[data-filter-input="${inputId}"]`);
+        button.toggleClass('active', Boolean($(this).val()));
         table.draw();
     });
     

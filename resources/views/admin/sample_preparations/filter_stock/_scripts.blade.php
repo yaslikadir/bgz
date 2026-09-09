@@ -1,4 +1,3 @@
-@push('scripts')
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script> 
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
@@ -7,30 +6,44 @@
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
 $(document).ready(function() {
     
-    $('#stockModal .method-select').select2({
+    // =========================================================================
+    // MODAL & FORM (SELECT2 VE ORTALAMA HESAPLARI)
+    // =========================================================================
+    $('.method-select-add').select2({
         theme: 'bootstrap-5',
         dropdownParent: $('#stockModal'),
         placeholder: "Listeden Metot Arayın veya Seçiniz...",
         allowClear: true
+    }).on('change', function() {
+        let text = $(this).find('option:selected').text().toUpperCase();
+        if (text.includes('EPA 40') || text.includes('EPA-40')) {
+            $('#stockModal .kapsul-row').hide();
+            $('#stockModal .kapsul-row input').val(''); 
+        } else {
+            $('#stockModal .kapsul-row').show();
+        }
     });
 
-    $('#editStockModal .method-select').select2({
+    $('.method-select-edit').select2({
         theme: 'bootstrap-5',
         dropdownParent: $('#editStockModal'),
         placeholder: "Listeden Metot Arayın veya Seçiniz...",
         allowClear: true
+    }).on('change', function() {
+        let text = $(this).find('option:selected').text().toUpperCase();
+        if (text.includes('EPA 40') || text.includes('EPA-40')) {
+            $('#editStockModal .kapsul-row').hide();
+            $('#editStockModal .kapsul-row input').val('');
+        } else {
+            $('#editStockModal .kapsul-row').show();
+        }
     });
 
-    $('#stockTable').DataTable({
-        "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
-        "order": [[ 3, "desc" ], [0, "desc"]]
-    });
-
-    // Otomatik Ortalama Hesaplama
     function parseSafeFloat(val) {
         if (!val) return 0;
         let str = String(val).replace(',', '.'); 
@@ -39,46 +52,41 @@ $(document).ready(function() {
     }
 
     $(document).on('input', '.t-ilk', function() {
-        // Zeka 1: NumLock'tan basılan virgülü anında noktaya çevir ki math bozulmasın
         let val = $(this).val();
         if(val.includes(',')) { $(this).val(val.replace(',', '.')); }
 
-        let form = $(this).closest('form');
-        let t1 = parseSafeFloat(form.find('input[name="t1_ilk"]').val());
-        let t2 = parseSafeFloat(form.find('input[name="t2_ilk"]').val());
-        let t3 = parseSafeFloat(form.find('input[name="t3_ilk"]').val());
+        let block = $(this).closest('tbody');
+        let t1 = parseSafeFloat(block.find('.i-t1').val());
+        let t2 = parseSafeFloat(block.find('.i-t2').val());
+        let t3 = parseSafeFloat(block.find('.i-t3').val());
         
         let count = 0; let sum = 0;
-        if(form.find('input[name="t1_ilk"]').val() !== '') { sum += t1; count++; }
-        if(form.find('input[name="t2_ilk"]').val() !== '') { sum += t2; count++; }
-        if(form.find('input[name="t3_ilk"]').val() !== '') { sum += t3; count++; }
+        if(block.find('.i-t1').val() !== '') { sum += t1; count++; }
+        if(block.find('.i-t2').val() !== '') { sum += t2; count++; }
+        if(block.find('.i-t3').val() !== '') { sum += t3; count++; }
 
         let avg = count > 0 ? (sum / count) : 0;
-        // Zeka 2: Ortalamayı tam 5 haneye (0.00000) sabitle
-        form.find('input[name="ortalama_ilk"]').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
+        block.find('.i-avg').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
     });
 
     $(document).on('input', '.t-kapsul', function() {
-        // NumLock Virgül Koruması
         let val = $(this).val();
         if(val.includes(',')) { $(this).val(val.replace(',', '.')); }
 
-        let form = $(this).closest('form');
-        let t1 = parseSafeFloat(form.find('input[name="t1_kapsul"]').val());
-        let t2 = parseSafeFloat(form.find('input[name="t2_kapsul"]').val());
-        let t3 = parseSafeFloat(form.find('input[name="t3_kapsul"]').val());
+        let block = $(this).closest('tbody');
+        let t1 = parseSafeFloat(block.find('.k-t1').val());
+        let t2 = parseSafeFloat(block.find('.k-t2').val());
+        let t3 = parseSafeFloat(block.find('.k-t3').val());
         
         let count = 0; let sum = 0;
-        if(form.find('input[name="t1_kapsul"]').val() !== '') { sum += t1; count++; }
-        if(form.find('input[name="t2_kapsul"]').val() !== '') { sum += t2; count++; }
-        if(form.find('input[name="t3_kapsul"]').val() !== '') { sum += t3; count++; }
+        if(block.find('.k-t1').val() !== '') { sum += t1; count++; }
+        if(block.find('.k-t2').val() !== '') { sum += t2; count++; }
+        if(block.find('.k-t3').val() !== '') { sum += t3; count++; }
 
         let avg = count > 0 ? (sum / count) : 0;
-        // 5 Hane Sabitlemesi
-        form.find('input[name="ortalama_kapsul"]').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
+        block.find('.k-avg').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
     });
 
-    // AJAX - YENİ KAYIT
     $('#formAddStock').submit(function(e) {
         e.preventDefault();
         let btn = $('#btnSaveStock');
@@ -93,18 +101,18 @@ $(document).ready(function() {
                 if(res.status === 'success') {
                     toastr.success(res.message);
                     setTimeout(() => location.reload(), 1000);
+                } else {
+                    toastr.error(res.message);
+                    btn.prop('disabled', false).html(origHtml);
                 }
             },
             error: function(err) {
-                let errors = err.responseJSON?.errors;
-                if(errors && errors.filter_no) { toastr.error('Bu Filtre No zaten stokta mevcut!'); } 
-                else { toastr.error('Tüm zorunlu alanları (Metot dahil) doldurduğunuzdan emin olun!'); }
+                toastr.error('Tüm zorunlu alanları (Metot dahil) doldurduğunuzdan emin olun!');
                 btn.prop('disabled', false).html(origHtml);
             }
         });
     });
 
-    // AJAX - DÜZENLEME MODALINI DOLDUR
     $(document).on('click', '.btn-edit-stock', function() {
         let id = $(this).data('id');
         $.get("{{ url('admin/sample-preparations/filtre-stok/detay') }}/" + id, function(res) {
@@ -136,7 +144,6 @@ $(document).ready(function() {
         });
     });
 
-    // AJAX - GÜNCELLEME İŞLEMİ
     $('#formEditStock').submit(function(e) {
         e.preventDefault();
         let id = $('#edit_stock_id').val();
@@ -152,16 +159,184 @@ $(document).ready(function() {
                 if(res.status === 'success') {
                     toastr.success(res.message);
                     setTimeout(() => location.reload(), 1000);
+                } else {
+                    toastr.error(res.message);
+                    btn.prop('disabled', false).html(origHtml);
                 }
             },
             error: function(err) {
                 let errors = err.responseJSON?.errors;
                 if(errors && errors.filter_no) { toastr.error('Bu Filtre No başka bir kayıtta kullanılıyor!'); } 
-                else { toastr.error('Tüm zorunlu alanları (Metot dahil) doldurduğunuzdan emin olun!'); }
+                else { toastr.error('Tüm zorunlu alanları doldurduğunuzdan emin olun!'); }
                 btn.prop('disabled', false).html(origHtml);
             }
         });
     });
+
+    // =========================================================================
+    // SİLME İŞLEMLERİ (TEKLİ & GRUP)
+    // =========================================================================
+    $(document).on('click', '.btn-delete-stock', function() {
+        let id = $(this).data('id');
+        if (confirm('Bu filtre stok kaydını kalıcı olarak silmek istediğinize emin misiniz?')) {
+            let btn = $(this);
+            let origHtml = btn.html();
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+
+            $.ajax({
+                url: "{{ url('admin/sample-preparations/filtre-stok/sil') }}/" + id,
+                type: "DELETE",
+                data: {
+                    _token: "{{ csrf_token() }}"
+                },
+                success: function(res) {
+                    if (res.status === 'success') {
+                        toastr.success(res.message);
+                        setTimeout(() => location.reload(), 1000);
+                    } else {
+                        toastr.error(res.message);
+                        btn.prop('disabled', false).html(origHtml);
+                    }
+                },
+                error: function() {
+                    toastr.error('Silme işlemi sırasında bir hata oluştu!');
+                    btn.prop('disabled', false).html(origHtml);
+                }
+            });
+        }
+    });
+
+    $(document).on('click', '.btn-delete-group', function(e) {
+        e.stopPropagation(); 
+        let time = $(this).data('time');
+        if (confirm('Bu baca takımındaki TÜM FİLTRELERİ kalıcı olarak silmek istediğinize emin misiniz?')) {
+            let btn = $(this);
+            let origHtml = btn.html();
+            btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+
+            $.ajax({
+                url: "{{ url('admin/sample-preparations/filtre-stok/sil-grup') }}",
+                type: "DELETE",
+                data: { _token: "{{ csrf_token() }}", time: time },
+                success: function(res) {
+                    if (res.status === 'success') {
+                        toastr.success(res.message);
+                        setTimeout(() => location.reload(), 1000);
+                    } else {
+                        toastr.error(res.message);
+                        btn.prop('disabled', false).html(origHtml);
+                    }
+                }
+            });
+        }
+    });
+
+    // =========================================================================
+    // INDEX DATATABLE VE MODAL (DETAY AÇMA) İŞLEMLERİ
+    // =========================================================================
+    
+    // Grup Tablosu DataTables Ayarları
+    var tableGroup = $('#stockGroupTable').DataTable({
+        "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
+        "order": [], 
+        "bSort": false 
+    });
+
+    // Üst Kartlardaki Butonlarla Filtreleme
+    $('.card-filter').on('click', function() {
+        let searchValue = $(this).data('search');
+        $('.card-filter').css('opacity', '0.6');
+        $(this).css('opacity', '1');
+        
+        if (searchValue === '') {
+            toastr.info('Tüm filtreler listeleniyor.');
+        } else {
+            toastr.success(searchValue + ' metoduna göre filtrelendi.');
+        }
+        tableGroup.search(searchValue).draw();
+    });
+
+    // YENİ: Satıra Tıklayınca Modalı Aç ve İçeriği Doldur
+    $('#stockGroupTable tbody').on('click', 'tr.group-header', function(e) {
+        // Silme butonuna basıldıysa modalın açılmasını engelle
+        if ($(e.target).closest('.btn-delete-group').length) { return; }
+
+        let bacaNo = $(this).data('baca');
+        let items = $(this).data('items');
+
+        $('#groupDetailsModal .modal-title').html(`<i class="fas fa-cubes me-2"></i>Baca Takımı #${bacaNo} Detayları`);
+        
+        let tbody = $('#modalDetailsTable tbody');
+        tbody.empty();
+
+        // JSON'dan gelen alt filtreleri döngüyle modal tablosuna ekle
+        items.forEach((item, index) => {
+            let badgeClass = item.is_used ? 'bg-danger' : 'bg-success';
+            let iconClass = item.is_used ? 'fa-lock' : 'fa-box';
+            let statusText = item.is_used ? 'Kullanıldı' : 'Stokta';
+            
+            let actionBtns = '';
+            if (!item.is_used) {
+                actionBtns = `
+                    <button class="btn btn-sm btn-warning text-dark fw-bold btn-edit-stock shadow-sm py-0" data-id="${item.id}" title="Düzenle"><i class="fas fa-edit"></i></button>
+                    <button class="btn btn-sm btn-danger fw-bold btn-delete-stock shadow-sm ms-1 py-0" data-id="${item.id}" title="Sil"><i class="fas fa-trash"></i></button>
+                `;
+            } else {
+                actionBtns = `<button class="btn btn-sm btn-secondary py-0" disabled title="Kilitli"><i class="fas fa-lock"></i></button>`;
+            }
+
+            let tr = `
+                <tr>
+                    <td><span class="badge bg-secondary f-lbl-${index}"></span></td>
+                    <td class="fw-bold text-dark">NO: ${item.filter_no}</td>
+                    <td><span class="text-primary fw-bold">${item.ortalama_ilk}g</span></td>
+                    <td><span class="text-info fw-bold">${item.ortalama_kapsul}g</span></td>
+                    <td><span class="badge ${badgeClass}"><i class="fas ${iconClass} me-1"></i> ${statusText}</span></td>
+                    <td class="text-center">${actionBtns}</td>
+                </tr>
+            `;
+            tbody.append(tr);
+        });
+
+        $('#groupDetailsModal').modal('show');
+    });
+
+    // =========================================================================
+    // SAYFA REHBERİ (INTRO.JS) MOTORU
+    // =========================================================================
+    $('#btn-tour').click(function() {
+        introJs().setOptions({
+            nextLabel: 'İleri &rarr;',
+            prevLabel: '&larr; Geri',
+            doneLabel: 'Anladım',
+            showStepNumbers: true,
+            steps: [
+                {
+                    title: "Hoş Geldiniz! 🎯",
+                    intro: "Bu ekran, sahaya çıkmadan önce hazırladığınız filtre ve kaset takımlarını depoladığınız laboratuvar deposudur."
+                },
+                {
+                    element: document.querySelector('#btnNewStock'),
+                    title: "Yeni Baca Takımı",
+                    intro: "Buraya tıklayarak tek seferde 4'lü bir kaset (Baca) takımı stoklayabilirsiniz. EPA-40 seçerseniz kapsül alanları zekice gizlenir!"
+                },
+                {
+                    element: document.querySelector('#stockGroupTable_filter') || document.querySelector('#stockTable_filter'),
+                    title: "Hızlı Filtreleme",
+                    intro: "Stokta yüzlerce filtre birikirse; filtre numarası, tarihi veya personele göre buradan anında arama yapabilirsiniz."
+                },
+                {
+                    element: document.querySelector('.btn-edit-stock') || document.querySelector('#stockGroupTable'),
+                    title: "Düzenleme ve Güvenlik",
+                    intro: "Stoktaki filtreleri incelemek için satıra tıklayın. Açılan pencerede düzenleyebilir veya silebilirsiniz. Ancak sahada kullanılan filtreler kırmızı asma kilit ile mühürlenir ve düzenlenemez/silinemez."
+                },
+                {
+                    element: document.querySelector('#btnBackToField'),
+                    title: "Numunelere Atama",
+                    intro: "Stoklama işleminiz bittiğinde, bu butona tıklayarak 'Saha Hazırlık' ekranına dönüp stoktaki filtreleri numunelere saniyeler içinde atayabilirsiniz. Başarılar! 🚀"
+                }
+            ]
+        }).start();
+    });
 });
 </script>
-@endpush
