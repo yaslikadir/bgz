@@ -294,22 +294,33 @@
                         @csrf
                         <div class="row bg-white p-3 border rounded shadow-sm mb-4">
                             <div class="col-12 mb-3">
-                                <label class="fw-bold small text-primary mb-1">Barkodu Basılmış Teklifi Seçin <span class="text-danger">*</span></label>
-                                <select name="offer_id" class="form-select select2-general" required>
+                                {{-- EKLENEN SWITCH ALANI --}}
+                                <div class="form-check form-switch p-0 mb-2 d-flex align-items-center gap-2">
+                                    <input class="form-check-input ms-0" type="checkbox" id="allowNoBarcodeOffers" style="transform: scale(1.3); cursor: pointer;">
+                                    <label class="form-check-label fw-bold text-secondary" for="allowNoBarcodeOffers" style="cursor: pointer; margin-top: 2px;">
+                                        Barkodsuz Teklifleri de Listele (TOC vb. direkt cihaz işlemleri için)
+                                    </label>
+                                </div>
+                            
+                                <label class="fw-bold small text-primary mb-1">Teklifi Seçin <span class="text-danger">*</span></label>
+                                <select name="offer_id" id="delivery_offer_select" class="form-select select2-delivery" required>
                                     <option value="">Seçiniz...</option>
                                     @php
-                                        $offerWithSamples = \App\Models\Offer::where('has_samples', true)
-                                            ->where('status', 'Onaylandı')
-                                            ->whereHas('samples', function($query) {
-                                                $query->where(function($q) {
+                                        // Barkodlu ve bekleyen numunesi olanlar VEYA hiç barkodu olmayan onaylı teklifler
+                                        $offerWithSamples = \App\Models\Offer::where('status', 'Onaylandı')
+                                            ->where(function($query) {
+                                                $query->whereHas('samples', function($q) {
                                                     $q->where('status', '!=', 'Kabul Edildi')
                                                       ->orWhereNull('status');
-                                                });
+                                                })
+                                                ->orWhere('has_samples', false);
                                             })
                                             ->get();
                                     @endphp
                                     @foreach($offerWithSamples as $off)
-                                        <option value="{{ $off->id }}">{{ $off->offer_no }} - {{ $off->customer->name ?? '' }}</option>
+                                        <option value="{{ $off->id }}" data-has-samples="{{ $off->has_samples ? '1' : '0' }}">
+                                            {{ $off->offer_no }} - {{ $off->customer->name ?? '' }} {{ !$off->has_samples ? '(Barkodsuz)' : '' }}
+                                        </option>
                                     @endforeach
                                 </select>
                             </div>
@@ -627,6 +638,36 @@ $(document).ready(function() {
     });
 
     $('.select2-general').select2({ theme: 'bootstrap-5', width: '100%' });
+
+    // ==============================================================================
+    // TESLİM TUTANAĞI - Teklif Seçimi İçin Özel Select2 Tanımlaması
+    // ==============================================================================
+    $('.select2-delivery').select2({
+        theme: 'bootstrap-5',
+        width: '100%',
+        matcher: function(params, data) {
+            // Eğer "Barkodsuz Teklifleri de Listele" switch'i kapalıysa ve teklifin barkodu yoksa gizle
+            if (!$('#allowNoBarcodeOffers').is(':checked')) {
+                if ($(data.element).data('has-samples') == '0') {
+                    return null; 
+                }
+            }
+            
+            // Standart arama eşleşmesi (Arama metni boşsa tüm uygun datayı döndür)
+            if ($.trim(params.term) === '') return data;
+            if (typeof data.text === 'undefined') return null;
+            if (data.text.toLowerCase().indexOf(params.term.toLowerCase()) > -1) return data;
+            
+            return null;
+        }
+    });
+
+    // Switch değiştirildiğinde Select2'yi yeniden tetikle ve filtrele
+    $('#allowNoBarcodeOffers').on('change', function() {
+        $('.select2-delivery').select2('close');
+        $('#delivery_offer_select').val(null).trigger('change.select2'); 
+        $('.select2-delivery').trigger('change.select2'); // Listeyi yeni kurala göre render et
+    });
     
     $('.select2-parameters').select2({
         theme: 'bootstrap-5',
@@ -787,15 +828,13 @@ $(document).ready(function() {
     // ==============================================================================
     // DATATABLES (SAYFALAMA VE ARAMA SİSTEMİ) YÜKLEMELERİ
     // ==============================================================================
-    if ($('.dt-table').length) {
-        $('.dt-table').DataTable({ 
+    if ($('.dt-table').length) {$('.dt-table').DataTable({ 
             "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" }, 
             "order": [[ 0, "desc" ]] 
         });
     }
 
-    if ($('.offer-dt-table').length) {
-        $('.offer-dt-table').DataTable({ 
+    if ($('.offer-dt-table').length) {$('.offer-dt-table').DataTable({ 
             "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" }, 
             "lengthMenu": [ [10, 25, 50, 100, -1], [10, 25, 50, 100, "Tümü"] ],
             "pageLength": 10,
@@ -960,7 +999,7 @@ $(document).ready(function() {
     $('#btnCreateBarcode').click(function() {
         let selectedItems = [];
         $('.item-check:checked').each(function() {
-            selectedItems.push({ id: $(this).val(), name: $(this).data('name') });
+            selectedItems.push({ id: $(this).val(), name:$(this).data('name') });
         });
 
         if(selectedItems.length === 0) {
@@ -984,8 +1023,7 @@ $(document).ready(function() {
             if(typeof toastr !== 'undefined') toastr.success(res.message);
             if(offerId) { loadData(offerId); } 
             else { setTimeout(() => location.reload(), 1000); }
-            $('.item-check').prop('checked', false);
-            $('#checkAllItems').prop('checked', false);
+            $('.item-check').prop('checked', false);$('#checkAllItems').prop('checked', false);
         }).fail(function(xhr) {
             let errorMsg = xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Bilinmeyen Hata';
             alert('Hata oluştu: ' + errorMsg);
@@ -994,8 +1032,7 @@ $(document).ready(function() {
         });
     });
 
-    $('#checkAllItems').change(function() { $('.item-check').prop('checked', $(this).prop('checked')); });
-    $(document).on('change', '#checkAllSamples', function() { $('.sample-check').prop('checked', $(this).prop('checked')); });
+    $('#checkAllItems').change(function() { $('.item-check').prop('checked', $(this).prop('checked')); });$(document).on('change', '#checkAllSamples', function() { $('.sample-check').prop('checked',$(this).prop('checked')); });
 
     $('#btnPrintSelected').click(function() {
         let selectedSamples = [];
@@ -1131,8 +1168,7 @@ $(document).ready(function() {
                     if(typeof toastr !== 'undefined') toastr.success(res.message);
                     window.open(`/admin/samples/print-delivery/${res.plan_id}`, 'TutanakYazdir', 'width=900,height=800,scrollbars=yes');
                     $('#deliveryForm')[0].reset();
-                    $('.select2-general').val(null).trigger('change');
-                    $('#selectedDevicesTable').empty();
+                    $('.select2-delivery').val(null).trigger('change');$('#selectedDevicesTable').empty();
                     $('#noDeviceMsg').show();
 
                     if(res.is_planless) {

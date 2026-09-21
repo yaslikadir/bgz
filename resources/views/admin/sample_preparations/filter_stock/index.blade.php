@@ -72,95 +72,194 @@
         @endif
     </div>
 
-    <div class="card shadow mb-4 border-top-primary">
-        <div class="card-header py-3 bg-light d-flex justify-content-between align-items-center">
-            <h6 class="m-0 fw-bold text-primary"><i class="fas fa-layer-group me-1"></i> Hazırlanmış Filtre Takımları (Bacalar)</h6>
-            <button class="btn btn-sm btn-primary fw-bold shadow-sm" id="btnNewStock" data-bs-toggle="modal" data-bs-target="#stockModal">
-                <i class="fas fa-plus me-1"></i> Yeni Baca Stokla
-            </button>
-        </div>
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0" id="stockGroupTable" width="100%">
-                    <thead class="table-dark">
-                        <tr>
-                            <th width="40" class="text-center"><i class="fas fa-expand-arrows-alt"></i></th>
-                            <th>Baca Grubu Bilgisi</th>
-                            <th>Tartım Değerleri</th>
-                            <th>Tartım Tarihi</th>
-                            <th>Hazırlayan</th>
-                            <th>Genel Durum</th>
-                            <th class="text-center">Grup İşlemi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @php
-                            $groupedStocks = $stocks->groupBy(function($item) {
-                                return $item->created_at->format('Y-m-d H:i:s');
-                            });
-                            $bacaCounter = $groupedStocks->count();
-                        @endphp
+    <!-- YENİ: SEKME (TAB) BUTONLARI -->
+    <ul class="nav nav-pills mb-3" id="stockTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="nav-link active fw-bold shadow-sm border border-primary border-opacity-25" id="baca-tab" data-bs-toggle="pill" data-bs-target="#baca-tab-pane" type="button" role="tab" aria-controls="baca-tab-pane" aria-selected="true"><i class="fas fa-layer-group me-1"></i> Baca Takımları (Gruplu)</button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link fw-bold shadow-sm ms-2 border border-info border-opacity-25" id="tekil-tab" data-bs-toggle="pill" data-bs-target="#tekil-tab-pane" type="button" role="tab" aria-controls="tekil-tab-pane" aria-selected="false"><i class="fas fa-list me-1"></i> Tüm Filtre Kayıtları (Tekil)</button>
+      </li>
+    </ul>
 
-                        @foreach($groupedStocks as $time => $group)
-                            @php
-                                $totalUsed = $group->where('is_used', true)->count();
-                                $totalItems = $group->count();
-                                $firstItem = $group->first();
-                                $allUsed = ($totalUsed === $totalItems);
-                                
-                                $groupFilterNumbers = $group->pluck('filter_no')->implode(' ');
-                                $methodObj = $methods->where('id', $firstItem->method_id)->first();
-                                $methodCode = $methodObj ? $methodObj->code : '';
+    <!-- SEKMELERİN İÇERİĞİ -->
+    <div class="tab-content" id="stockTabsContent">
+        
+        <!-- 1. SEKME: MEVCUT BACA GRUBU GÖRÜNÜMÜ -->
+        <div class="tab-pane fade show active" id="baca-tab-pane" role="tabpanel" aria-labelledby="baca-tab" tabindex="0">
+            <div class="card shadow mb-4 border-top-primary">
+                <div class="card-header py-3 bg-light d-flex justify-content-between align-items-center">
+                    <h6 class="m-0 fw-bold text-primary align-middle"><i class="fas fa-layer-group me-1"></i> Hazırlanmış Filtre Takımları (Bacalar)</h6>
+                    
+                    <div>
+                        <!-- YENİ: Durum Filtre Butonları -->
+                        <div class="btn-group btn-group-sm shadow-sm me-2" role="group">
+                            <button type="button" class="btn btn-outline-success text-dark active fw-bold btn-s-filter" data-status="stokta">
+                                <i class="fas fa-box"></i> Stokta 
+                            </button>
+                            <button type="button" class="btn btn-outline-danger fw-bold text-secondary btn-s-filter" data-status="kullanildi">
+                                <i class="fas fa-lock"></i> Tümü Kullanılanlar
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary fw-bold text-secondary btn-s-filter" data-status="">
+                                Tümü
+                            </button>
+                        </div>
+                        
+                        <button class="btn btn-sm btn-primary fw-bold shadow-sm" id="btnNewStock" data-bs-toggle="modal" data-bs-target="#stockModal">
+                            <i class="fas fa-plus me-1"></i> Yeni Baca Stokla
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="stockGroupTable" width="100%">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th width="40" class="text-center"><i class="fas fa-expand-arrows-alt"></i></th>
+                                    <th>Baca Grubu Bilgisi</th>
+                                    <th>Tartım Değerleri</th>
+                                    <th>Tartım Tarihi</th>
+                                    <th>Hazırlayan</th>
+                                    <th>Genel Durum</th>
+                                    <th class="text-center">Grup İşlemi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @php
+                                    $groupedStocks = $stocks->groupBy(function($item) {
+                                        return $item->created_at->format('Y-m-d H:i:s');
+                                    });
+                                    $bacaCounter = $groupedStocks->count();
+                                @endphp
 
-                                // Modala aktarılacak olan çocuk (child) verileri
-                                $modalData = $group->map(function($stock) {
-                                    return [
-                                        'id' => $stock->id,
-                                        'filter_no' => $stock->filter_no,
-                                        'ortalama_ilk' => $stock->ortalama_ilk ?: '-',
-                                        'ortalama_kapsul' => $stock->ortalama_kapsul ?: '-',
-                                        'is_used' => $stock->is_used
-                                    ];
-                                });
-                            @endphp
-                            
-                            <tr class="group-header border-bottom border-primary border-opacity-25" 
-                                data-baca="{{ $bacaCounter }}" 
-                                data-items='{{ json_encode($modalData) }}'>
-                                
-                                <td class="text-center text-primary" title="Detayları Gör"><i class="fas fa-search-plus fa-lg"></i></td>
-                                <td class="fw-bold text-dark">
-                                    <i class="fas fa-cubes text-primary me-2"></i> Baca Takımı #{{ $bacaCounter }}
-                                    <br><small class="text-muted ms-4" style="font-size: 0.75rem;"><i class="fas fa-clock me-1"></i> Sisteme Kayıt: {{ \Carbon\Carbon::parse($time)->format('d.m.Y H:i:s') }}</small>
+                                @foreach($groupedStocks as $time => $group)
+                                    @php
+                                        $totalUsed = $group->where('is_used', true)->count();
+                                        $totalItems = $group->count();
+                                        $firstItem = $group->first();
+                                        $allUsed = ($totalUsed === $totalItems);
+                                        
+                                        $groupFilterNumbers = $group->pluck('filter_no')->implode(' ');
+                                        $methodObj = $methods->where('id', $firstItem->method_id)->first();
+                                        $methodCode = $methodObj ? $methodObj->code : '';
+
+                                        $modalData = $group->map(function($stock) {
+                                            return [
+                                                'id' => $stock->id,
+                                                'filter_no' => $stock->filter_no,
+                                                'ortalama_ilk' => $stock->ortalama_ilk ?: '-',
+                                                'ortalama_kapsul' => $stock->ortalama_kapsul ?: '-',
+                                                'is_used' => $stock->is_used
+                                            ];
+                                        });
+                                    @endphp
                                     
-                                    <span class="d-none">{{ $groupFilterNumbers }} {{ $methodCode }}</span>
-                                </td>
-                                <td><span class="badge bg-dark">{{ $totalItems }} Filtre</span></td>
-                                <td>{{ date('d.m.Y', strtotime($firstItem->tartim_tarihi)) }}</td>
-                                <td>{{ $firstItem->tartimi_yapan }}</td>
-                                <td>
-                                    @if($totalUsed == 0)
-                                        <span class="badge bg-success"><i class="fas fa-check-double"></i> Tamamı Stokta</span>
-                                    @elseif($allUsed)
-                                        <span class="badge bg-danger"><i class="fas fa-lock"></i> Tamamı Kullanıldı</span>
-                                    @else
-                                        <span class="badge bg-warning text-dark"><i class="fas fa-adjust"></i> Parçalı Kullanım ({{$totalUsed}}/{{$totalItems}})</span>
-                                    @endif
-                                </td>
-                                <td class="text-center">
-                                    @if(!$allUsed)
-                                        <button class="btn btn-sm btn-outline-danger fw-bold btn-delete-group shadow-sm" data-time="{{ $time }}" title="Bu Bacayı Komple Sil"><i class="fas fa-trash-alt"></i> Komple Sil</button>
-                                    @else
-                                        <button class="btn btn-sm btn-secondary" disabled title="Kullanılmış grup silinemez"><i class="fas fa-lock"></i> Kilitli</button>
-                                    @endif
-                                </td>
-                            </tr>
-                            @php $bacaCounter--; @endphp
-                        @endforeach
-                    </tbody>
-                </table>
+                                    <tr class="group-header border-bottom border-primary border-opacity-25" 
+                                        data-baca="{{ $bacaCounter }}" 
+                                        data-items='{{ json_encode($modalData) }}'>
+                                        
+                                        <td class="text-center text-primary" title="Detayları Gör"><i class="fas fa-search-plus fa-lg"></i></td>
+                                        <td class="fw-bold text-dark">
+                                            <i class="fas fa-cubes text-primary me-2"></i> Baca Takımı #{{ $bacaCounter }}
+                                            <br><small class="text-muted ms-4" style="font-size: 0.75rem;"><i class="fas fa-clock me-1"></i> Sisteme Kayıt: {{ \Carbon\Carbon::parse($time)->format('d.m.Y H:i:s') }}</small>
+                                            
+                                            <span class="d-none">{{ $groupFilterNumbers }} {{ $methodCode }}</span>
+                                        </td>
+                                        <td><span class="badge bg-dark">{{ $totalItems }} Filtre</span></td>
+                                        <td>{{ date('d.m.Y', strtotime($firstItem->tartim_tarihi)) }}</td>
+                                        <td>{{ $firstItem->tartimi_yapan }}</td>
+                                        <td>
+                                            @php
+    $totalFinished = $group->where('is_used', 1)->count();
+    $totalInField = $group->where('is_used', 2)->count();
+    $totalActioned = $totalFinished + $totalInField;
+@endphp
+
+@if($totalActioned == 0)
+    <span class="badge bg-success"><i class="fas fa-check-double"></i> Tamamı Stokta</span>
+    <span class="d-none">stokta</span>
+@elseif($totalFinished == $totalItems)
+    <span class="badge bg-danger"><i class="fas fa-lock"></i> Tamamı Bitti</span>
+    <span class="d-none">kullanildi</span>
+@elseif($totalInField > 0 || $totalFinished > 0)
+    <span class="badge bg-warning text-dark"><i class="fas fa-running"></i> Kullanımda</span>
+    <span class="d-none">stokta</span>
+@endif
+                                        </td>
+                                        <td class="text-center">
+                                            @if(!$allUsed)
+                                                <button class="btn btn-sm btn-outline-danger fw-bold btn-delete-group shadow-sm" data-time="{{ $time }}" title="Bu Bacayı Komple Sil"><i class="fas fa-trash-alt"></i> Komple Sil</button>
+                                            @else
+                                                <button class="btn btn-sm btn-secondary" disabled title="Kullanılmış grup silinemez"><i class="fas fa-lock"></i> Kilitli</button>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                    @php $bacaCounter--; @endphp
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </div>
+
+        <!-- 2. SEKME: YENİ TEKİL LİSTE GÖRÜNÜMÜ -->
+        <div class="tab-pane fade" id="tekil-tab-pane" role="tabpanel" aria-labelledby="tekil-tab" tabindex="0">
+            <div class="card shadow mb-4 border-top-info">
+                <div class="card-header py-3 bg-light d-flex justify-content-between align-items-center">
+                    <h6 class="m-0 fw-bold text-info align-middle"><i class="fas fa-list me-1"></i> Tüm Filtre Kayıtları (Baca Bağımsız)</h6>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="flatStockTable" width="100%">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>Filtre No</th>
+                                    <th>Metot</th>
+                                    <th>Tartım (İlk / Kapsül)</th>
+                                    <th>Hazırlayan</th>
+                                    <th>Durum</th>
+                                    <th>Tarih</th>
+                                    <th class="text-center">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($stocks as $stock)
+                                <tr>
+                                    <td class="fw-bold text-dark">{{ $stock->filter_no }}</td>
+                                    <td>{{ optional($methods->where('id', $stock->method_id)->first())->code ?? '-' }}</td>
+                                    <td>
+                                        <span class="text-primary fw-bold">{{ $stock->ortalama_ilk ?: '-' }}g</span> / 
+                                        <span class="text-info fw-bold">{{ $stock->ortalama_kapsul ?: '-' }}g</span>
+                                    </td>
+                                    <td>{{ $stock->tartimi_yapan }}</td>
+                                    <td>
+                                        @if($stock->is_used == 1)
+    <span class="badge bg-danger"><i class="fas fa-lock"></i> Analizi Bitti</span>
+@elseif($stock->is_used == 2)
+    <span class="badge bg-warning text-dark"><i class="fas fa-running"></i> Sahada (Kullanımda)</span>
+@else
+    <span class="badge bg-success"><i class="fas fa-box"></i> Depoda Boşta</span>
+@endif
+                                    </td>
+                                    <td>{{ \Carbon\Carbon::parse($stock->created_at)->format('Y-m-d H:i') }}</td>
+                                    <td class="text-center">
+                                        @if(!$stock->is_used)
+                                            <button class="btn btn-sm btn-warning text-dark fw-bold btn-edit-stock shadow-sm py-0" data-id="{{ $stock->id }}" title="Düzenle"><i class="fas fa-edit"></i></button>
+                                            <button class="btn btn-sm btn-danger fw-bold btn-delete-stock shadow-sm ms-1 py-0" data-id="{{ $stock->id }}" title="Sil"><i class="fas fa-trash"></i></button>
+                                        @else
+                                            <button class="btn btn-sm btn-secondary py-0" disabled title="Kilitli"><i class="fas fa-lock"></i></button>
+                                        @endif
+                                    </td>
+                                </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
     </div>
 </div>
 

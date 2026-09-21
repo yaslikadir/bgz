@@ -42,10 +42,21 @@
                         </div>
                         <div class="card-body p-2">
                             <div class="row align-items-center mb-2 px-2">
-                                <div class="col-md-4">
-                                    <div class="input-group input-group-sm">
+                                <div class="col-md-5">
+                                    <!-- YENİ: AYRILMIŞ YAZMA VE SEÇME ALANI -->
+                                    <div class="input-group input-group-sm shadow-sm">
                                         <span class="input-group-text bg-light fw-bold">Filtre No</span>
-                                        <input type="text" name="filters[{{$i}}][filter_no]" class="form-control border-primary fw-bold text-dark">
+                                        <input type="text" name="filters[{{$i}}][filter_no]" id="f_input_{{$i}}" class="form-control border-primary fw-bold text-dark" placeholder="No Yaz...">
+                                        <button class="btn btn-outline-primary dropdown-toggle fw-bold" type="button" data-bs-toggle="dropdown" tabindex="-1">Eskilerden Seç</button>
+                                        <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="max-height: 200px; overflow-y: auto;">
+                                            @if(isset($reusableFilters) && count($reusableFilters) > 0)
+                                                @foreach($reusableFilters as $rf)
+                                                    <li><a class="dropdown-item rf-picker" href="#" data-target="#f_input_{{$i}}" data-val="{{ $rf }}"><i class="fas fa-history text-muted me-2"></i>{{ $rf }}</a></li>
+                                                @endforeach
+                                            @else
+                                                <li><span class="dropdown-item text-muted small">Kayıtlı eski filtre yok</span></li>
+                                            @endif
+                                        </ul>
                                     </div>
                                 </div>
                             </div>
@@ -92,7 +103,7 @@
     </div>
 </div>
 
-{{-- DÜZENLEME MODALI (TEKİL OLARAK KALACAK) --}}
+{{-- DÜZENLEME MODALI (TEKİL) --}}
 <div class="modal fade" id="editStockModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered modal-xl">
         <div class="modal-content shadow-lg border-0">
@@ -168,7 +179,7 @@
     </div>
 </div>
 
-{{-- YENİ: BACA TAKIMI DETAY MODALI (Tıklandığında açılır) --}}
+{{-- BACA TAKIMI DETAY MODALI --}}
 <div class="modal fade" id="groupDetailsModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg">

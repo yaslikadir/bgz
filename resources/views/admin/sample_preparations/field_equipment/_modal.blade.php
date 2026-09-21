@@ -77,15 +77,11 @@
                 </div>
                 
                 <div class="table-responsive bg-white shadow-sm rounded p-2" style="max-height: 55vh; overflow-y: auto;">
-                    <table class="table table-bordered align-middle mb-0" style="font-size: 0.75rem;">
-                        <thead class="table-dark text-center sticky-top" style="z-index: 1;">
+                    <table class="table table-bordered table-hover align-middle mb-0" style="font-size: 0.75rem;">
+                        <thead class="table-dark text-center align-middle" style="position: sticky; top: 0; z-index: 10;">
                             <tr>
-                                <th width="8%" class="p-1">
-                                    <button type="button" class="btn btn-link btn-sm text-white text-decoration-none p-0 modal-sort" data-sort="barcode">Barkod <i class="fas fa-sort ms-1"></i></button>
-                                </th>
-                                <th width="12%" class="p-1">
-                                    <button type="button" class="btn btn-link btn-sm text-white text-decoration-none p-0 modal-sort" data-sort="parameter">Parametre <i class="fas fa-sort ms-1"></i></button>
-                                </th>
+                                <th width="8%">Barkod</th>
+                                <th width="12%">Parametre</th>
                                 <th width="7%">Filtre No</th>
                                 <th width="10%">Cinsi</th>
                                 <th width="5%">Nem</th>
@@ -95,11 +91,6 @@
                                 <th width="7%">3. Tartım</th>
                                 <th width="8%">Ort.(g)</th>
                                 <th width="12%">İşlem Tarihi</th>
-                            </tr>
-                            <tr class="bg-white column-filter-row">
-                                <th class="p-1"><input type="search" id="modalColumnBarcodeFilter" class="form-control form-control-sm" placeholder="Barkod filtrele..." autocomplete="off"></th>
-                                <th class="p-1"><input type="search" id="modalColumnParameterFilter" class="form-control form-control-sm" placeholder="Parametre filtrele..." autocomplete="off"></th>
-                                <th colspan="9" class="p-1"></th>
                             </tr>
                         </thead>
                         <tbody id="equipmentTbody">
@@ -116,4 +107,3 @@
         </div>
     </div>
 </div>
-

@@ -898,17 +898,31 @@ class SamplePreparationController extends Controller
                             $stockData = $parsed[0]['data'];
                         }
 
-                        if (is_array($stockData) && !empty($stockData['filtre_no'])) {
-                            $fNo = trim((string)$stockData['filtre_no']);
-                            $fs = \App\Models\FilterStock::where('filter_no', $fNo)
-                                ->where('is_used', false)
-                                ->orderBy('id', 'desc')
-                                ->first();
-                            if ($fs) {
-                                $fs->is_used = true;
-                                $fs->save();
-                            }
-                        }
+                        // YENİ KOD: Benzersiz ID (filter_stock_id) üzerinden stok durumunu belirleme!
+if (is_array($stockData)) {
+    $fs = null;
+    if (!empty($stockData['filter_stock_id'])) {
+        // Öncelik: Modal'dan stok seçilmişse kesin ID vardır
+        // NOT: is_used 0 (boşta) veya 2 (sahada) ise bul, çünkü 2. ölçümü girmek için tekrar açılmış olabilir
+        $fs = \App\Models\FilterStock::where('id', $stockData['filter_stock_id'])
+            ->whereIn('is_used', [0, 2])
+            ->first();
+    } elseif (!empty($stockData['filtre_no'])) {
+        $fNo = trim((string)$stockData['filtre_no']);
+        $fs = \App\Models\FilterStock::where('filter_no', $fNo)
+            ->whereIn('is_used', [0, 2])
+            ->orderBy('id', 'desc')
+            ->first();
+    }
+    
+    // Filtreyi bulduysak durumunu belirle
+    if ($fs) {
+        $hasSecondMeasurement = !empty($stockData['filtre_son']) || !empty($stockData['yikama_son']);
+        // 2. Ölçüm varsa 1 (Bitti/Kırmızı), Yoksa 2 (Sahada/Turuncu) yap
+        $fs->is_used = $hasSecondMeasurement ? 1 : 2;
+        $fs->save();
+    }
+}
 
                         $savedCount++;
                     }
@@ -944,13 +958,24 @@ class SamplePreparationController extends Controller
 
     public function filterStockIndex()
     {
-        // PERFORMANS ÇÖZÜMÜ: Tüm verileri tek seferde çekmek yerine sayfalama (paginate) eklendi.
         $stocks = \App\Models\FilterStock::orderBy('id', 'desc')->paginate(200);
-        
         $methods = \App\Models\AnalysisMethod::where('status', 'Published')->orderBy('code')->get();
         
         $availableStocksQuery = \App\Models\FilterStock::where('is_used', false);
         $totalAvailable = ceil((clone $availableStocksQuery)->count() / 4); 
+        
+        // 1. Stokta Kullanılmaya Hazır (Boşta) Bekleyenler
+$availableStocksQuery = \App\Models\FilterStock::where('is_used', 0); 
+$inStockFilterNos = (clone $availableStocksQuery)->pluck('filter_no')->toArray();
+
+// 2. Geçmişte Kullanılmış (Tamamen Bitmiş: is_used = 1) ve Şu An Stokta OLMAYAN Filtreler
+// SADECE 2. ölçümü bitmiş olanlar (1) "Eskilerden Seç" listesine gelebilir, sahadakiler (2) gelemez!
+$reusableFilters = \App\Models\FilterStock::where('is_used', 1) 
+    ->whereNotIn('filter_no', $inStockFilterNos)
+    ->select('filter_no')
+    ->distinct()
+    ->orderBy('filter_no')
+    ->pluck('filter_no');
         
         $methodStats = (clone $availableStocksQuery)
             ->selectRaw('method_id, count(*) as count')
@@ -969,54 +994,61 @@ class SamplePreparationController extends Controller
             }
         }
         
-        return view('admin.sample_preparations.filter_stock.index', compact('stocks', 'methods', 'totalAvailable', 'methodStatsData'));
+        // DİKKAT: compact içine 'reusableFilters' eklendi!
+        return view('admin.sample_preparations.filter_stock.index', compact('stocks', 'methods', 'totalAvailable', 'methodStatsData', 'reusableFilters'));
     }
 
     public function saveFilterStock(Request $request)
-    {
-        $method_id = $request->input('method_id');
-        $tartim_tarihi = $request->input('tartim_tarihi');
-        $tartimi_yapan = $request->input('tartimi_yapan');
-        
-        $filters = $request->input('filters', []);
-        $savedCount = 0;
+{
+    $method_id = $request->input('method_id');
+    $tartim_tarihi = $request->input('tartim_tarihi');
+    $tartimi_yapan = $request->input('tartimi_yapan');
+    
+    $filters = $request->input('filters', []);
+    $savedCount = 0;
 
-        foreach ($filters as $f) {
-            if (empty($f['filter_no'])) continue;
-
-            $exists = \App\Models\FilterStock::where('filter_no', $f['filter_no'])->where('is_used', false)->exists();
-            if ($exists) {
-                return response()->json(['status' => 'error', 'message' => "{$f['filter_no']} numaralı filtre şu an STOKTA kullanım bekliyor! (Önce sahada kullanmalısınız)"]);
-            }
-
-            \App\Models\FilterStock::create([
-                'filter_no' => $f['filter_no'],
-                'method_id' => $method_id,
-                'tartim_tarihi' => $tartim_tarihi,
-                'tartimi_yapan' => $tartimi_yapan,
-                'nem_ilk' => $f['nem_ilk'] ?? null,
-                'sicaklik_ilk' => $f['sicaklik_ilk'] ?? null,
-                't1_ilk' => $f['t1_ilk'] ?? null,
-                't2_ilk' => $f['t2_ilk'] ?? null,
-                't3_ilk' => $f['t3_ilk'] ?? null,
-                'ortalama_ilk' => $f['ortalama_ilk'] ?? null,
-                'nem_kapsul' => $f['nem_kapsul'] ?? null,
-                'sicaklik_kapsul' => $f['sicaklik_kapsul'] ?? null,
-                't1_kapsul' => $f['t1_kapsul'] ?? null,
-                't2_kapsul' => $f['t2_kapsul'] ?? null,
-                't3_kapsul' => $f['t3_kapsul'] ?? null,
-                'ortalama_kapsul' => $f['ortalama_kapsul'] ?? null,
-            ]);
-
-            $savedCount++;
+    foreach ($filters as $f) {
+        if (empty($f['filter_no'])) {
+            continue;
         }
 
-        if ($savedCount == 0) {
-            return response()->json(['status' => 'error', 'message' => 'Lütfen en az bir Filtre No giriniz!']);
+        // KONTROL: Filtre şu an stokta boşta bekliyor mu?
+        $exists = \App\Models\FilterStock::where('filter_no', $f['filter_no'])->where('is_used', false)->exists();
+        if ($exists) {
+            return response()->json(['status' => 'error', 'message' => "{$f['filter_no']} numaralı filtre şu an STOKTA kullanım bekliyor! (Önce sahada kullanmalısınız)"]);
         }
 
-        return response()->json(['status' => 'success', 'message' => "{$savedCount} adet filtre başarıyla stoklandı!"]);
+        // KAYIT: Veritabanı kısıtlaması kalktığı için artık eski geçmişi ezmeden yeni satır olarak kaydedecek
+        \App\Models\FilterStock::create([
+            'filter_no' => $f['filter_no'],
+            'method_id' => $method_id,
+            'tartim_tarihi' => $tartim_tarihi,
+            'tartimi_yapan' => $tartimi_yapan,
+            'is_used' => 0, // Filtreyi yeniden kullanıma soktuğumuz için durumunu stokta (0) yapıyoruz
+            
+            'nem_ilk' => !empty($f['nem_ilk']) ? str_replace(',', '.', $f['nem_ilk']) : null,
+            'sicaklik_ilk' => !empty($f['sicaklik_ilk']) ? str_replace(',', '.', $f['sicaklik_ilk']) : null,
+            't1_ilk' => !empty($f['t1_ilk']) ? str_replace(',', '.', $f['t1_ilk']) : null,
+            't2_ilk' => !empty($f['t2_ilk']) ? str_replace(',', '.', $f['t2_ilk']) : null,
+            't3_ilk' => !empty($f['t3_ilk']) ? str_replace(',', '.', $f['t3_ilk']) : null,
+            'ortalama_ilk' => !empty($f['ortalama_ilk']) ? str_replace(',', '.', $f['ortalama_ilk']) : null,
+            'nem_kapsul' => !empty($f['nem_kapsul']) ? str_replace(',', '.', $f['nem_kapsul']) : null,
+            'sicaklik_kapsul' => !empty($f['sicaklik_kapsul']) ? str_replace(',', '.', $f['sicaklik_kapsul']) : null,
+            't1_kapsul' => !empty($f['t1_kapsul']) ? str_replace(',', '.', $f['t1_kapsul']) : null,
+            't2_kapsul' => !empty($f['t2_kapsul']) ? str_replace(',', '.', $f['t2_kapsul']) : null,
+            't3_kapsul' => !empty($f['t3_kapsul']) ? str_replace(',', '.', $f['t3_kapsul']) : null,
+            'ortalama_kapsul' => !empty($f['ortalama_kapsul']) ? str_replace(',', '.', $f['ortalama_kapsul']) : null,
+        ]);
+
+        $savedCount++;
     }
+
+    if ($savedCount == 0) {
+        return response()->json(['status' => 'error', 'message' => 'Lütfen en az bir Filtre No giriniz!']);
+    }
+
+    return response()->json(['status' => 'success', 'message' => "{$savedCount} adet filtre başarıyla stoklandı!"]);
+}
 
     public function getAvailableFilters(Request $request)
     {

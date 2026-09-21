@@ -12,8 +12,8 @@
     .bg-yellow-soft { background-color: #fffdec !important; }
     .btn-orange { background-color: #fd7e14; border-color: #fd7e14; color: white !important; }
     .fw-900 { font-weight: 900; }
-    #lineItemsTable input { border-radius: 0; font-weight: bold; }
-    #lineItemsTable input:focus { background-color: #fff9e6 !important; outline: none; box-shadow: none; border: 1px solid #fd7e14; }
+    #lineItemsTable input:not([type="checkbox"]) { border-radius: 0; font-weight: bold; }
+    #lineItemsTable input:not([type="checkbox"]):focus { background-color: #fff9e6 !important; outline: none; box-shadow: none; border: 1px solid #fd7e14; }
     .form-control-sm, .form-select-sm { font-size: 0.75rem; }
     label.small { margin-bottom: 2px; }
     

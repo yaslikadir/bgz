@@ -8,6 +8,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
+const SINGLE_BARCODE_BUILD = '2026-09-09-auto-fill-field-data'; 
+console.info('[Analiz] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
+
 $(document).ready(function() {
     toastr.options = { "closeButton": true, "progressBar": true, "timeOut": "5000" };
 
@@ -150,10 +153,6 @@ $(document).ready(function() {
                 let rUncert = (existingResult && existingResult.uncertainty !== null) ? String(existingResult.uncertainty) : '';
                 let rNote = (existingResult && existingResult.raw_data !== null) ? String(existingResult.raw_data) : '';
                 
-                let pMin = item.parameter.limit_min !== null ? item.parameter.limit_min : '';
-                let pMax = item.parameter.limit_max !== null ? item.parameter.limit_max : '';
-                let refText = (pMin !== '' || pMax !== '') ? `${pMin} - ${pMax}` : '-';
-
                 let scopeName = item.parameter.scope_type ? item.parameter.scope_type.name : 'Kapsam Tanımsız';
                 let paramName = item.parameter.name;
                 let paramNameLower = paramName.toLowerCase().replace(/"/g, ''); 
@@ -173,8 +172,46 @@ $(document).ready(function() {
                              cleanParam.includes('çökentoz') || 
                              cleanParam.includes('çevrehavasındapartikül');
 
-                let isFilled = false;
                 let hasSubParams = item.parameter.sub_parameters && item.parameter.sub_parameters.length > 0;
+
+                // =========================================================================
+                // YENİ HARİKA ÖZELLİK: SAHA EKİPMAN (İLK/SON TARTIM) VERİSİNİ OTOMATİK ÇEK
+                // =========================================================================
+                // Eğer analist henüz bir sonuç kaydetmemişse (rValue boşsa)
+                if (rValue === '') {
+                    let fieldDataStr = sample.field_data;
+                    let fieldDataObj = {};
+                    
+                    try { 
+                        fieldDataObj = typeof fieldDataStr === 'string' ? JSON.parse(fieldDataStr) : (fieldDataStr || {}); 
+                    } catch(e) {}
+                    
+                    let fieldEq = fieldDataObj.field_equipment || {};
+                    let sahaJsonStr = fieldEq[item.parameter.id];
+                    
+                    // Sahadan gelen bir JSON (Filtre ölçümü) verisi varsa
+                    if (sahaJsonStr) {
+                        if (isToz || isPm10) {
+                            // Toz ve PM10 modal yapısı, saha JSON verisi ile %100 uyumludur. Direkt basıyoruz.
+                            rValue = String(sahaJsonStr);
+                        } else if (!hasSubParams) {
+                            // Eğer tekil bir sonuç kutusuysa (Ağır Metal vs. hesaplanan), JSON içinden sadece net sonucu çekip yaz.
+                            try {
+                                let parsedField = JSON.parse(sahaJsonStr);
+                                if (Array.isArray(parsedField)) parsedField = parsedField[0].data || parsedField[0];
+                                let val = parsedField.konsantrasyon || parsedField.filtre_fark || parsedField.net_fark || '';
+                                if (val !== '') rValue = String(val);
+                            } catch(e) {}
+                        }
+                    }
+                }
+                // =========================================================================
+
+                let pMin = item.parameter.limit_min !== null ? item.parameter.limit_min : '';
+                let pMax = item.parameter.limit_max !== null ? item.parameter.limit_max : '';
+                let refText = (pMin !== '' || pMax !== '') ? `${pMin} - ${pMax}` : '-';
+
+                let isFilled = false;
                 let colorClass = '';
                 let bgClass = '';
                 
@@ -199,16 +236,20 @@ $(document).ready(function() {
                 } else if (isPm10) {
                     let pm10Val = '';
                     try {
-                        if(rValue.startsWith('{')) { pm10Val = JSON.parse(rValue).net_fark || ''; } 
+                        if(rValue.startsWith('{') || rValue.startsWith('[')) { 
+                            let parsed = JSON.parse(rValue);
+                            if(Array.isArray(parsed)) parsed = parsed[0].data || parsed[0];
+                            pm10Val = parsed.net_fark || parsed.filtre_fark || parsed.konsantrasyon || ''; 
+                        } 
                         else { pm10Val = rValue; }
                     } catch(e) {}
                     if (pm10Val !== '') isFilled = true;
                 } else {
-                    if (existingResult && existingResult.result_value !== '' && existingResult.result_value !== null) {
+                    if (rValue !== '') {
                         isFilled = true;
-                        if (existingResult.conformance === 'Uygun') colorClass = 'text-success border-success bg-success-subtle';
-                        else if (existingResult.conformance === 'Uygun Değil') { colorClass = 'text-danger border-danger bg-danger-subtle'; bgClass = 'bg-danger-subtle'; }
-                        else colorClass = 'text-primary border-primary bg-light';
+                        if (existingResult && existingResult.conformance === 'Uygun') colorClass = 'text-success border-success bg-success-subtle';
+                        else if (existingResult && existingResult.conformance === 'Uygun Değil') { colorClass = 'text-danger border-danger bg-danger-subtle'; bgClass = 'bg-danger-subtle'; }
+                        else colorClass = 'text-primary border-primary bg-light'; // Auto-Fill gelenler için mavi yanar
                     }
                 }
 
@@ -263,7 +304,7 @@ $(document).ready(function() {
             }
         });
 
-        // 2. YENİ ZEKİ AYIRICI: Çocukları ve Ana Numuneleri Ayır (JSON'da adı geçiyorsa ezerek çocuk yapar)
+        // 2. YENİ ZEKİ AYIRICI: Çocukları ve Ana Numuneleri Ayır
         tempData.forEach(item => {
             let expectedParent = parentMap[item.sample.barcode + '_' + item.parameter.id];
             
@@ -286,10 +327,9 @@ $(document).ready(function() {
             let parent = null;
             
             if (expectedParentBarcode) {
-                // Haritadan Nokta Atışı Ebeveyni Bul
                 parent = processedAnalysisData.find(p => p.sample.barcode === expectedParentBarcode && p.parameter.id === child.parameter.id);
             } else {
-                // Yedek Güvenlik: Eski veriler için Notlar kısmına bak
+                // Yedek Güvenlik
                 let noteMatch = child.rNote ? String(child.rNote).match(/Bu analiz, (.*?) numaralı/) : null;
                 if (noteMatch && noteMatch[1]) {
                     parent = processedAnalysisData.find(p => p.sample.barcode === noteMatch[1].trim() && p.parameter.id === child.parameter.id);
@@ -309,9 +349,8 @@ $(document).ready(function() {
 
             if (parent) {
                 parent.children.push(child);
-                parent.searchStr += ' ' + child.sample.barcode.toLowerCase(); // Arama barında çocuğu aratınca babası çıksın
+                parent.searchStr += ' ' + child.sample.barcode.toLowerCase();
             } else {
-                // Tüm onarımlara rağmen ebeveyni uçmuş/bulunamayan çocukları kaybetmemek için listeye yetim ekle
                 processedAnalysisData.push(child);
             }
         });
@@ -450,7 +489,7 @@ $(document).ready(function() {
 
             let cbCell = `<td class="text-center align-middle bg-light"><input type="checkbox" class="form-check-input param-cb border-dark" value="${sample.id}" data-param="${param.id}" data-barcode="${sample.barcode}" data-paramname="${item.paramNameLower}" style="transform: scale(1.3); cursor:pointer;"></td>`;
 
-            // AÇILIR/KAPANIR ACCORDION BUTONU (Eğer numune birleştirilmişse)
+            // AÇILIR/KAPANIR ACCORDION BUTONU
             let toggleBtn = '';
             if (item.children && item.children.length > 0) {
                 toggleBtn = `<br><button class="btn btn-sm btn-outline-danger shadow-sm rounded-pill py-0 px-2 mt-1" type="button" data-bs-toggle="collapse" data-bs-target=".child_rows_${sample.id}_${param.id}"><i class="fas fa-sitemap"></i> Bağlı Barkodlar (${item.children.length}) <i class="fas fa-caret-down ms-1"></i></button>`;
@@ -558,7 +597,11 @@ $(document).ready(function() {
             } else if (item.isPm10) {
                 let pm10Val = '';
                 try {
-                    if(item.rValue.startsWith('{')) { pm10Val = JSON.parse(item.rValue).net_fark || ''; } 
+                    if(item.rValue.startsWith('{') || item.rValue.startsWith('[')) { 
+                        let parsed = JSON.parse(item.rValue);
+                        if(Array.isArray(parsed)) parsed = parsed[0].data || parsed[0];
+                        pm10Val = parsed.net_fark || parsed.filtre_fark || parsed.konsantrasyon || ''; 
+                    } 
                     else { pm10Val = item.rValue; }
                 } catch(e) {}
                 let isJsonFilled = pm10Val !== '';
@@ -847,6 +890,7 @@ $(document).ready(function() {
             rowsData = parsed;
         } else {
             let barcode = $(this).closest('tr').find('.param-cb').data('barcode') || 'Tekil Numune';
+            // YENİ: Tek objeyse, JSON objesini data arrayine atarak otomatik doldurmayı sağla
             rowsData.push({ type: 'single', label: 'Tekil Ölçüm', barcode: barcode, data: parsed || {} });
         }
 
@@ -990,7 +1034,6 @@ $(document).ready(function() {
 
         updateRowStatus(btn.closest('tr'));
 
-        // DİNAMİK BİRLEŞTİRME: Modal kaydedildiğinde ekrandaki satırları anında gizleyip parent altına ekler
         if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
             let message = "Ana barkoda bağlandı.";
             let mainSampleId = window.currentVocMergeData.m1[0];
@@ -999,13 +1042,12 @@ $(document).ready(function() {
                 if(!id) return;
                 let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
                 if (itemIndex !== -1) {
-                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; // Listeden sil
+                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; 
                     mergedItem.rValue = "[BİRLEŞTİRİLDİ]";
                     mergedItem.rNote = message;
                     mergedItem.rUncert = "-";
                     mergedItem.isFilled = true;
                     
-                    // Ana barkodun çocuklarına (accordion içine) ekle
                     let parentIndex = processedAnalysisData.findIndex(item => item.sample.id == mainSampleId && item.parameter.id == paramId);
                     if(parentIndex !== -1) {
                         processedAnalysisData[parentIndex].children.push(mergedItem);
@@ -1023,7 +1065,6 @@ $(document).ready(function() {
             $('#bulkActionsBar').hide(); 
             $('.param-cb').prop('checked', false); 
             
-            // Tabloyu tamamen yeni haliyle çizdir
             runManualFilter_opt(currentPage_opt);
         }
 
@@ -1041,9 +1082,13 @@ $(document).ready(function() {
         let currentValStr = $(`#val_${sampleId}_${paramId}`).val();
         let parsed = {};
         try {
-            if(currentValStr.startsWith('{')) parsed = JSON.parse(currentValStr);
+            if(currentValStr.startsWith('{') || currentValStr.startsWith('[')) {
+                let temp = JSON.parse(currentValStr);
+                parsed = Array.isArray(temp) ? (temp[0].data || temp[0]) : temp;
+            }
         } catch(e) {}
 
+        // YENİ: PM10 İçin Saha Verisini Modal'a Doldur
         $('#pm10_filtre_ilk').val(parsed.filtre_ilk || '');
         $('#pm10_filtre_son').val(parsed.filtre_son || '');
         
@@ -1135,13 +1180,11 @@ $(document).ready(function() {
         let savedVf3 = currentVals.length && currentVals[0].vf3 !== undefined ? currentVals[0].vf3 : '1.0';
         let savedVt  = currentVals.length && currentVals[0].vt !== undefined ? currentVals[0].vt : '1.0';
         
-        // Zeka Devrede: Geçmişte Kaydedilmiş Barkodları Bul
         let savedM1Barcode = currentVals.length && currentVals[0].m1_barcode ? currentVals[0].m1_barcode : '';
         let savedM2Barcode = currentVals.length && currentVals[0].m2_barcode ? currentVals[0].m2_barcode : '';
         let savedM3Barcode = currentVals.length && currentVals[0].m3_barcode ? currentVals[0].m3_barcode : '';
         let savedBlankBarcode = currentVals.length && currentVals[0].blank_barcode ? currentVals[0].blank_barcode : '';
 
-        // AUTO-REPAIR
         let currentItem = processedAnalysisData.find(item => item.sample.id == sampleId && item.parameter.id == paramId);
         let childBarcodes = currentItem && currentItem.children ? currentItem.children.map(c => c.sample.barcode) : [];
         if (!savedM2Barcode && childBarcodes.length > 0) savedM2Barcode = childBarcodes[0];
@@ -1380,7 +1423,6 @@ $(document).ready(function() {
         btn.find('.btn-text').text('Değerleri Düzenle');
         updateRowStatus(btn.closest('tr'));
 
-        // DİNAMİK BİRLEŞTİRME (SAYFA YENİLEMEDEN ACCORDION İÇİNE ATAR)
         if (window.isVocMergeMode && window.currentVocMergeData && window.currentVocMergeData.m1[0] == sampleId) {
             let message = "Ana barkoda bağlandı.";
             let mainSampleId = window.currentVocMergeData.m1[0];
@@ -1389,13 +1431,12 @@ $(document).ready(function() {
                 if(!id) return;
                 let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
                 if (itemIndex !== -1) {
-                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; // Listeden çek
+                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; 
                     mergedItem.rValue = "[BİRLEŞTİRİLDİ]";
                     mergedItem.rNote = message;
                     mergedItem.rUncert = "-";
                     mergedItem.isFilled = true;
                     
-                    // Accordion (Children) içine at
                     let parentIndex = processedAnalysisData.findIndex(item => item.sample.id == mainSampleId && item.parameter.id == paramId);
                     if(parentIndex !== -1) {
                         processedAnalysisData[parentIndex].children.push(mergedItem);
@@ -1413,7 +1454,6 @@ $(document).ready(function() {
             $('#bulkActionsBar').hide(); 
             $('.param-cb').prop('checked', false); 
             
-            // Ekranı anında yeniden çizerek pırıl pırıl gruplanmış hali göster!
             runManualFilter_opt(currentPage_opt);
         }
 

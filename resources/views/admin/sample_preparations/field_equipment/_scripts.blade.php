@@ -1,5 +1,4 @@
 @push('scripts')
-{{-- GEREKLİ KÜTÜPHANELER (Eksiksiz) --}}
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
@@ -7,8 +6,11 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
-const SINGLE_BARCODE_BUILD = '2026-08-17-payload-fix-03';
+const SINGLE_BARCODE_BUILD = '2026-08-17-vdom-architecture-01'; 
 console.info('[Tartım] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
+
+// GLOBAL SANAL VERİ DEPOSU (Sayfayı dondurmamak için tüm veriler HTML'de değil burada yaşar)
+window.tartimData = [];
 
 $(document).ready(function() {
     function showMsg(type, msg) {
@@ -19,6 +21,7 @@ $(document).ready(function() {
         }
     }
 
+    // Ana Tablo Ayarları
     let eqTable = $('#equipmentTable').DataTable({
         "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
         "order": [[ 1, "desc" ]]
@@ -26,674 +29,458 @@ $(document).ready(function() {
 
     eqTable.column(2).search('Devam Eden').draw();
 
-    $('.btn-filter').click(function() {
-        $('.btn-filter').removeClass('active text-dark').addClass('text-secondary');
-        if($(this).data('status') === 'Devam Eden') $(this).removeClass('text-secondary').addClass('active text-dark');
-        if($(this).data('status') === 'Tamamlanan') $(this).removeClass('text-secondary').addClass('active');
-        if($(this).data('status') === '') $(this).removeClass('text-secondary').addClass('active text-dark');
+    $('.btn-filter').click(function() {$('.btn-filter').removeClass('active text-dark').addClass('text-secondary');
+        if($(this).data('status') === 'Devam Eden')$(this).removeClass('text-secondary').addClass('active text-dark');
+        if($(this).data('status') === 'Tamamlanan')$(this).removeClass('text-secondary').addClass('active');
+        if($(this).data('status') === '')$(this).removeClass('text-secondary').addClass('active text-dark');
 
         let status = $(this).data('status');
         eqTable.column(2).search(status).draw();
     });
 
     // =========================================================================
-    // MODAL PARAMETRE + BARKOD FİLTRE MOTORU
+    // MODAL İÇİ SÜPER HIZLI SANAL (V-DOM) SAYFALAMA VE FİLTRELEME
     // =========================================================================
     let activeModalStatusFilter = localStorage.getItem('tartimModalStatus') || 'all';
-    let currentBarcodeSearch = '';
     let currentBarcodePage = 1;
     let currentBarcodePerPage = parseInt(localStorage.getItem('tartimModalPageLength') || '10', 10);
-    let currentColumnBarcode = '';
-    let currentColumnParameter = '';
-    let currentSortBy = 'barcode';
-    let currentSortDir = 'asc';
+    const equipmentBarcodeUrl = "/admin/sample-preparations/saha-ekipman-hazirlik/barkod";
+    let currentEquipmentOfferId = null;
+    let barcodeRequest = null;
 
     function normalizeSearchValue(value) {
         return String(value || '').toLocaleLowerCase('tr-TR').trim();
     }
 
-    function getModalRowGroup($group) {
-        return $group.add($group.nextUntil('.eq-row-group'));
-    }
-
-    function applyModalFilters() {
-        const selectedParameterId = String($('#modalParameterSearch').val() || '').trim();
+    // SANAL VERİLERİ EKRANA ÇİZEN ANA MOTOR
+    function renderVirtualTable() {
+        const selectedParameter = $('#modalParameterSearch').val();
         const barcodeQuery = normalizeSearchValue($('#modalBarcodeSearch').val());
-        const $groups = $('#equipmentTbody').find('tr.eq-row-group');
-        let visibleGroupCount = 0;
-        const totalGroupCount = $groups.length;
-
-        $groups.each(function() {
-            const $group = $(this);
-            const groupRows = getModalRowGroup($group);
-            const parameterText = normalizeSearchValue($group.attr('data-param-name'));
-            const barcodeText = normalizeSearchValue($group.attr('data-barcode'));
+        
+        // 1. Adım: Sadece filtreye uyan verileri bul
+        let filteredData = window.tartimData.filter(item => {
             const statusMatches = activeModalStatusFilter === 'all'
-                || (activeModalStatusFilter === 'waiting' && $group.hasClass('status-waiting'))
-                || (activeModalStatusFilter === 'filled' && $group.hasClass('status-filled'));
-            const parameterMatches = !selectedParameterId
-                || String($group.attr('data-param') || '') === selectedParameterId
-                || parameterText === selectedParameterId;
-            const barcodeMatches = !barcodeQuery || barcodeText.includes(barcodeQuery);
-            const isVisible = statusMatches && parameterMatches && barcodeMatches;
-
-            groupRows.toggleClass('modal-filter-hidden', !isVisible);
-            if (isVisible) visibleGroupCount++;
+                || (activeModalStatusFilter === 'waiting' && item.statusClass === 'status-waiting')
+                || (activeModalStatusFilter === 'filled' && item.statusClass === 'status-filled');
+                
+            const parameterMatches = !selectedParameter || (item.paramName === selectedParameter);
+            const barcodeMatches = !barcodeQuery || normalizeSearchValue(item.barcode).includes(barcodeQuery);
+            
+            return statusMatches && parameterMatches && barcodeMatches;
         });
 
-        const hasSearch = selectedParameterId || barcodeQuery || activeModalStatusFilter !== 'all';
-        $('#modalFilterResultInfo').text(
-            hasSearch
-                ? `${visibleGroupCount} / ${totalGroupCount} parametre gösteriliyor`
-                : `${totalGroupCount} parametre gösteriliyor`
-        );
+        // 2. Adım: Sayfalama matematiği yap
+        let total = filteredData.length;
+        let totalPages = Math.ceil(total / currentBarcodePerPage) || 1;
+        if (currentBarcodePage > totalPages) currentBarcodePage = totalPages;
+        if (currentBarcodePage < 1) currentBarcodePage = 1;
+
+        let startIdx = (currentBarcodePage - 1) * currentBarcodePerPage;
+        let endIdx = startIdx + currentBarcodePerPage;
+        let pagedData = filteredData.slice(startIdx, endIdx);
+
+        // 3. Adım: SADECE ekranda görünecek 10 satırın HTML'ini oluştur
+        let html = '';
+        pagedData.forEach(item => {
+            html += buildGroupHtml(item);
+        });
+
+        if (html === '') {
+            html = `<tr><td colspan="11" class="text-center py-5 text-danger fw-bold">Kriterlere uygun kayıt bulunamadı.</td></tr>`;
+        }
+
+        // 4. Adım: DOM'u güncelle
+        $('#equipmentTbody').html(html);
+
+        // Arayüz metinlerini güncelle
+        let from = total === 0 ? 0 : startIdx + 1;
+        let to = endIdx > total ? total : endIdx;
+        $('#modalPageInfo').text(`${from}-${to} / ${total}`);
+        $('#modalFilterResultInfo').text(total > 0 ? `${total} parametre listeleniyor` : 'Kayıt bulunamadı');
+        $('#modalPrevPage').prop('disabled', currentBarcodePage <= 1);
+        $('#modalNextPage').prop('disabled', currentBarcodePage >= totalPages);
     }
 
+    // HTML Şablon Oluşturucu
+    function buildGroupHtml(item) {
+        let isEpa40 = item.isEpa40;
+        let sClass = item.statusClass; 
+        let p = item.parsed;
+        let idx = item._idx;
+
+        const inp = (key, extraClass = '', type='text', extraAttr='') =>
+            `<input type="${type}" data-idx="${idx}" data-key="${key}" class="form-control form-control-sm state-input ${extraClass}" value="${p[key] !== undefined ? p[key] : ''}" ${extraAttr}>`;
+
+        const calcInp = (key, prefix) =>
+            `<input type="text" inputmode="decimal" data-idx="${idx}" data-key="${key}" data-prefix="${prefix}" class="form-control form-control-sm border-dark state-input calc-input text-center px-1" value="${p[key] !== undefined ? p[key] : ''}">`;
+
+        let html = `
+        <tr class="eq-row-group border-top ${sClass} ${isEpa40 ? 'is-epa40' : ''}" style="border-top-width: 3px !important; border-top-color: #343a40 !important;">
+            <td rowspan="${isEpa40 ? 2 : 4}" class="fw-bold text-primary text-center">${item.barcode}</td>
+            <td rowspan="${isEpa40 ? 2 : 4}" class="fw-bold text-dark text-center">${item.paramName}</td>
+            <td rowspan="${isEpa40 ? 2 : 4}" class="text-center align-middle">
+                <div class="input-group input-group-sm" style="min-width: 120px;">
+                    ${inp('filtre_no', 'border-warning f-no text-center fw-bold', 'text', 'placeholder="Filtre No"')}
+                    <button class="btn btn-warning text-dark btn-search-filter" type="button" data-idx="${idx}" title="Stoktan Seç"><i class="fas fa-ellipsis-v"></i></button>
+                </div>
+            </td>
+            <td class="fw-bold text-start text-dark ps-2 bg-light">İlk Tartım</td>
+            <td>${inp('nem_ilk', 'border-info text-center px-1')}</td>
+            <td>${inp('sicaklik_ilk', 'border-danger text-center px-1')}</td>
+            <td>${calcInp('t1_ilk', 'ilk')}</td>
+            <td>${calcInp('t2_ilk', 'ilk')}</td>
+            <td>${calcInp('t3_ilk', 'ilk')}</td>
+            <td><input type="text" data-idx="${idx}" data-key="filtre_ilk" class="form-control form-control-sm avg-input text-center bg-secondary bg-opacity-10 text-primary fw-bold" value="${p.filtre_ilk !== undefined ? p.filtre_ilk : ''}" readonly tabindex="-1"></td>
+            <td>${inp('tarih_ilk', 'border-secondary text-center p-1', 'date')}</td>
+        </tr>
+        <tr class="${sClass}">
+            <td class="fw-bold text-start text-dark ps-2">Son Tartım</td>
+            <td>${inp('nem_son', 'border-info text-center px-1')}</td>
+            <td>${inp('sicaklik_son', 'border-danger text-center px-1')}</td>
+            <td>${calcInp('t1_son', 'son')}</td>
+            <td>${calcInp('t2_son', 'son')}</td>
+            <td>${calcInp('t3_son', 'son')}</td>
+            <td><input type="text" data-idx="${idx}" data-key="filtre_son" class="form-control form-control-sm avg-input text-center bg-secondary bg-opacity-10 text-success fw-bold" value="${p.filtre_son !== undefined ? p.filtre_son : ''}" readonly tabindex="-1"></td>
+            <td>${inp('tarih_son', 'border-secondary text-center p-1', 'date')}</td>
+        </tr>`;
+
+        if (!isEpa40) {
+            html += `
+            <tr class="${sClass}">
+                <td class="fw-bold text-start text-dark ps-2 bg-light">Kapsül İlk Tartım</td>
+                <td>${inp('nem_kapsul', 'border-info text-center px-1')}</td>
+                <td>${inp('sicaklik_kapsul', 'border-danger text-center px-1')}</td>
+                <td>${calcInp('t1_kapsul', 'kapsul')}</td>
+                <td>${calcInp('t2_kapsul', 'kapsul')}</td>
+                <td>${calcInp('t3_kapsul', 'kapsul')}</td>
+                <td><input type="text" data-idx="${idx}" data-key="yikama_ilk" class="form-control form-control-sm avg-input text-center bg-secondary bg-opacity-10 text-primary fw-bold" value="${p.yikama_ilk !== undefined ? p.yikama_ilk : ''}" readonly tabindex="-1"></td>
+                <td>${inp('tarih_kapsul', 'border-secondary text-center p-1', 'date')}</td>
+            </tr>
+            <tr class="${sClass}">
+                <td class="fw-bold text-start text-dark ps-2">Kapsül Son Tartım</td>
+                <td>${inp('nem_kapsul_son', 'border-info text-center px-1')}</td>
+                <td>${inp('sicaklik_kapsul_son', 'border-danger text-center px-1')}</td>
+                <td>${calcInp('t1_kapsul_son', 'kapsul_son')}</td>
+                <td>${calcInp('t2_kapsul_son', 'kapsul_son')}</td>
+                <td>${calcInp('t3_kapsul_son', 'kapsul_son')}</td>
+                <td><input type="text" data-idx="${idx}" data-key="yikama_son" class="form-control form-control-sm avg-input text-center bg-secondary bg-opacity-10 text-success fw-bold" value="${p.yikama_son !== undefined ? p.yikama_son : ''}" readonly tabindex="-1"></td>
+                <td>${inp('tarih_kapsul_son', 'border-secondary text-center p-1', 'date')}</td>
+            </tr>`;
+        }
+        return html;
+    }
+
+    // Durum Filtresi Değişimi
     $(document).on('click', '.btn-m-filter', function() {
-        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');
-        $(this).removeClass('text-secondary').addClass('active text-dark');
+        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');$(this).removeClass('text-secondary').addClass('active text-dark');
         activeModalStatusFilter = $(this).data('show') || 'all';
         localStorage.setItem('tartimModalStatus', activeModalStatusFilter);
-        if (currentBarcodeSearch && currentEquipmentOfferId) {
-            loadBarcodePage(1);
-        } else {
-            applyModalFilters();
-        }
+        currentBarcodePage = 1; 
+        renderVirtualTable();
+    });
+
+    $(document).on('input', '#modalBarcodeSearch', function() {
+        currentBarcodePage = 1;
+        renderVirtualTable();
     });
 
     $(document).on('keydown', '#modalBarcodeSearch', function(event) {
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            $(this).select();
-            applyModalFilters();
-        }
+        if (event.key === 'Enter') event.preventDefault();
+    });
+
+    $(document).on('change', '#modalParameterSearch', function() {
+        currentBarcodePage = 1;
+        renderVirtualTable();
     });
 
     $(document).on('click', '#btnClearModalFilters', function() {
-        $('#modalParameterSearch, #modalBarcodeSearch').val('');
+        $('#modalParameterSearch').val('');
+        $('#modalBarcodeSearch').val('');
         activeModalStatusFilter = 'all';
         localStorage.setItem('tartimModalStatus', 'all');
-        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');
-        $('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
-        applyModalFilters();
-    });
-
-    function parseSafeFloat(val) {
-        if (!val) return 0;
-        let str = String(val).replace(',', '.'); 
-        let parsed = parseFloat(str);
-        return isNaN(parsed) ? 0 : parsed;
-    }
-
-    $(document).on('input', '.tartim-input', function() {
-        let val = $(this).val();
-        if(val.includes(',')) { $(this).val(val.replace(',', '.')); }
-
-        let row = $(this).closest('tr');
-        let inputs = row.find('.tartim-input');
-        
-        let t1 = parseSafeFloat(inputs.eq(0).val());
-        let t2 = parseSafeFloat(inputs.eq(1).val());
-        let t3 = parseSafeFloat(inputs.eq(2).val());
-        
-        let count = 0; let sum = 0;
-        if(inputs.eq(0).val() !== '') { sum += t1; count++; }
-        if(inputs.eq(1).val() !== '') { sum += t2; count++; }
-        if(inputs.eq(2).val() !== '') { sum += t3; count++; }
-
-        let avg = count > 0 ? (sum / count) : 0;
-        row.find('.readonly-avg').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
-    });
-
-    // =========================================================================
-    // ASENKRON YÜKLEME MOTORU (PARAMETRE & METOT AYRIMI YAPILMIŞTIR)
-    // =========================================================================
-    // =========================================================================
-    // TEK BARKOD YÜKLEME MOTORU
-    // Modal açılışında tüm kayıtları yüklemez. Barkod yalnızca Enter ile aranır.
-    // =========================================================================
-    const equipmentBarcodeUrl = "/admin/sample-preparations/saha-ekipman-hazirlik/barkod";
-    let currentEquipmentOfferId = null;
-    let barcodeRequest = null;
-    let activeBarcodeContext = {
-        sampleId: null,
-        workOrders: []
-    };
-
-    function updateModalPagination(pagination) {
-        pagination = pagination || {};
-        const current = Number(pagination.current_page || 1);
-        const last = Number(pagination.last_page || 1);
-        const from = Number(pagination.from || 0);
-        const to = Number(pagination.to || 0);
-        const total = Number(pagination.total || 0);
-        $('#modalPageInfo').text(total ? `${from}-${to} / ${total}` : '0 / 0');
-        $('#modalPrevPage').prop('disabled', current <= 1);
-        $('#modalNextPage').prop('disabled', current >= last);
-        $('#modalPageLength').val(String(pagination.per_page || currentBarcodePerPage));
-    }
-
-    function loadBarcodePage(page = 1) {
-        if (!currentEquipmentOfferId) return;
-        currentBarcodePage = page;
-        if (barcodeRequest && barcodeRequest.readyState !== 4) barcodeRequest.abort();
-        showEquipmentMessage('<i class="fas fa-spinner fa-spin fa-2x"></i><br>Kayıtlar yükleniyor...');
-        barcodeRequest = $.get(equipmentBarcodeUrl + '/' + currentEquipmentOfferId, {
-            barcode: currentBarcodeSearch,
-            page: currentBarcodePage,
-            per_page: currentBarcodePerPage,
-            parameter_id: $('#modalParameterSearch').val() || '',
-            column_barcode: currentColumnBarcode,
-            column_parameter: currentColumnParameter,
-            sort_by: currentSortBy,
-            sort_dir: currentSortDir,
-            status: activeModalStatusFilter
-        }).done(renderBarcodeResult).fail(function(xhr, status) {
-            if (status === 'abort') return;
-            const msg = xhr.responseJSON && xhr.responseJSON.message
-                ? xhr.responseJSON.message
-                : 'Kayıtlar yüklenirken sunucu hatası oluştu.';
-            showEquipmentMessage(msg, 'error');
-        });
-    }
-
-    function showEquipmentMessage(message, type = 'info') {
-        const colorClass = type === 'error' ? 'text-danger' : 'text-muted';
-        $('#equipmentTbody').html(`<tr><td colspan="11" class="text-center py-5 ${colorClass} fw-bold">${message}</td></tr>`);
-        $('#modalFilterResultInfo').text('');
-    }
-
-    function renderBarcodeResult(res) {
-        if (!res || res.status !== 'success') {
-            showEquipmentMessage(res && res.message ? res.message : 'Barkod bulunamadı.', 'error');
-            return;
-        }
-
-        $('#modalOfferNo').text(res.offer_no || '');
-
-        const $parameterSelect = $('#modalParameterSearch');
-        
-        // YENİ: AJAX ile select optionları yenilendiğinde seçili filtre kaybolmasın diye hafızaya alıyoruz.
-        const currentSelectedParam = $parameterSelect.val();
-
-        $parameterSelect.empty().append($('<option>', {
-            value: '',
-            text: 'Tüm teklif parametreleri'
-        }));
-        (res.parameters || []).forEach(function(parameter) {
-            $parameterSelect.append($('<option>', {
-                value: String(parameter.id),
-                text: parameter.name + (parameter.methods ? ' — ' + parameter.methods : '')
-            }));
-        });
-
-        // YENİ: Hafızaya alınan seçimi tablo çizilmeden hemen önce tekrar dropdown'a koyuyoruz.
-        if (currentSelectedParam) {
-            $parameterSelect.val(currentSelectedParam);
-        }
-
-        let html = '';
-        let defaultDate = "{{ date('Y-m-d') }}";
-        let samplesArray = res.samples || [];
-
-        // Kayıt kimliklerini DOM attribute'larına bağlı bırakmıyoruz.
-        // Barkod endpointinden gelen gerçek sample/work order bilgisi state'te tutulur.
-        const firstSample = samplesArray[0] || {};
-        activeBarcodeContext = {
-            sampleId: firstSample.sample_id || firstSample.id || null,
-            workOrders: (firstSample.work_orders || firstSample.workOrders || []).filter(function(order) {
-                return Boolean(order.wo_id || order.id || order.param_id || order.parameter_id || order.scope_parameter_id);
-            })
-        };
-        console.info('[Tartım] Aktif kayıt kimlikleri:', activeBarcodeContext);
-
-                samplesArray.forEach(sample => {
-                    let workOrdersArray = sample.work_orders || sample.workOrders || [];
-                    
-                    // İŞTE SENİ BİTİREN HATAYI ÇÖZEN KOD (GÜVENLİK AĞI): 
-                    // İş emri yoksa ama barkod özeti varsa, onu sahte bir iş emri gibi yutturuyoruz!
-                    if (workOrdersArray.length === 0 && sample.analysis_summary) {
-                        workOrdersArray = [{
-                            param_name: sample.analysis_summary || sample.description || 'Parametre',
-                            param_id: 0,
-                            method_id: '',
-                            method_name: '',
-                            result_value: '{}'
-                        }];
-                    }
-                    
-                    workOrdersArray.forEach(wo => {
-                        let paramName = wo.param_name || (wo.parameter ? wo.parameter.name : '') || sample.analysis_summary || '';
-                        if (!paramName) paramName = 'Parametre #' + (wo.param_id || wo.parameter_id || '');
-                        if (!paramName || paramName === 'Parametre #') return; 
-                        
-                        let pNameLower = paramName.toLowerCase();
-                        // Backend zaten saha iş emirlerini döndürüyor; parametre adını burada daraltmıyoruz.
-
-                        let parsed = {};
-                        let origVal = wo.result_value || (wo.result ? wo.result.result_value : null) || '{}';
-                        
-                        try { 
-                            let temp = JSON.parse(origVal); 
-                            if (Array.isArray(temp) && temp.length > 0) {
-                                parsed = temp[0].data || {};
-                            } else {
-                                parsed = temp || {};
-                            }
-                        } catch(e) {}
-                        
-                        let isEpa40 = pNameLower.includes('epa 40') || pNameLower.includes('epa-40');
-
-                        let t_ilk = parsed.filtre_ilk !== undefined ? parsed.filtre_ilk : '';
-                        let t_son = parsed.filtre_son !== undefined ? parsed.filtre_son : '';
-                        let k_ilk = parsed.yikama_ilk !== undefined ? parsed.yikama_ilk : '';
-                        let k_son = parsed.yikama_son !== undefined ? parsed.yikama_son : '';
-
-                        let trh_ilk = parsed.tarih_ilk || (parsed.tartim_tarihi || defaultDate);
-                        let trh_son = parsed.tarih_son || (parsed.tartim_tarihi || defaultDate);
-                        let trh_ki  = parsed.tarih_kapsul || (parsed.tartim_tarihi || defaultDate);
-                        let trh_ks  = parsed.tarih_kapsul_son || (parsed.tartim_tarihi || defaultDate);
-
-                        let isFilled = (t_ilk !== '' || t_son !== '' || k_ilk !== '' || k_son !== '');
-                        let sClass = isFilled ? 'status-filled' : 'status-waiting';
-                        
-                        let sampleDataId = sample.sample_id || sample.id;
-                        
-                        // ELMA VE ARMUT KESİN OLARAK AYRILDI!
-                        // paramDataId -> Backend'e Kaydetmek (Save) için kullanılır.
-                        // methodId / methodName -> Popup'a Arama yapmak için gönderilir.
-                        let paramDataId = wo.param_id || wo.parameter_id || wo.scope_parameter_id || (wo.parameter ? wo.parameter.id : '') || '';
-                        let workOrderId = wo.wo_id || wo.id || '';
-                        let methodId = wo.method_id || wo.analysis_method_id || wo.method_used || (wo.method ? wo.method.id : '') || '';
-                        let methodName = wo.method_name || (wo.method ? ((wo.method.code || '') + ' - ' + (wo.method.name || '')).replace(/^\s*-\s*|\s*-\s*$/g, '').trim() : '') || '';
-
-                        html += `
-                        <tr class="eq-row-group border-top ${sClass} ${isEpa40 ? 'is-epa40' : ''}" 
-                            data-sample="${sampleDataId}" 
-                            data-param="${paramDataId}"
-                            data-work-order="${workOrderId}"
-                            data-method-id="${methodId}"
-                            data-method-name="${String(methodName).replace(/"/g, '&quot;')}"
-                            data-barcode="${String(sample.barcode || '').replace(/"/g, '&quot;')}"
-                            data-param-name="${String(paramName || '').replace(/"/g, '&quot;')}"
-                            style="border-top-width: 3px !important; border-top-color: #343a40 !important;">
-                            
-                            <td rowspan="${isEpa40 ? 2 : 4}" class="fw-bold text-primary text-center">${sample.barcode}</td>
-                            <td rowspan="${isEpa40 ? 2 : 4}" class="fw-bold text-dark text-center">${paramName}</td>
-                            <td rowspan="${isEpa40 ? 2 : 4}" class="text-center align-middle">
-                                <input type="hidden" class="original-json" value='${origVal.replace(/'/g, "&#39;")}'>
-                                <div class="input-group input-group-sm" style="min-width: 120px;">
-                                    <input type="text" class="form-control border-warning f-no text-center fw-bold" value="${parsed.filtre_no || ''}" placeholder="Filtre No">
-                                    <button class="btn btn-warning text-dark btn-search-filter" type="button" title="Stoktan Seç">
-                                        <i class="fas fa-ellipsis-v"></i>
-                                    </button>
-                                </div>
-                            </td>
-                            
-                            <td class="fw-bold text-start text-dark ps-2 bg-light">İlk Tartım</td>
-                            <td><input type="text" class="form-control form-control-sm border-info i-nem text-center px-1" value="${parsed.nem_ilk || ''}"></td>
-                            <td><input type="text" class="form-control form-control-sm border-danger i-sic text-center px-1" value="${parsed.sicaklik_ilk || ''}"></td>
-                            <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input i-t1 text-center px-1" value="${parsed.t1_ilk || ''}"></td>
-                            <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input i-t2 text-center px-1" value="${parsed.t2_ilk || ''}"></td>
-                            <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input i-t3 text-center px-1" value="${parsed.t3_ilk || ''}"></td>
-                            <td><input type="text" class="form-control form-control-sm readonly-avg i-avg text-center bg-secondary bg-opacity-10 text-primary fw-bold" value="${t_ilk}" readonly tabindex="-1"></td>
-                            <td><input type="date" class="form-control form-control-sm border-secondary i-tarih text-center p-1" value="${trh_ilk}"></td>
-                        </tr>
-                        <tr class="${sClass}">
-                            <td class="fw-bold text-start text-dark ps-2">Son Tartım</td>
-                            <td><input type="text" class="form-control form-control-sm border-info s-nem text-center px-1" value="${parsed.nem_son || ''}"></td>
-                            <td><input type="text" class="form-control form-control-sm border-danger s-sic text-center px-1" value="${parsed.sicaklik_son || ''}"></td>
-                            <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input s-t1 text-center px-1" value="${parsed.t1_son || ''}"></td>
-                            <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input s-t2 text-center px-1" value="${parsed.t2_son || ''}"></td>
-                            <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input s-t3 text-center px-1" value="${parsed.t3_son || ''}"></td>
-                            <td><input type="text" class="form-control form-control-sm readonly-avg s-avg text-center bg-secondary bg-opacity-10 text-success fw-bold" value="${t_son}" readonly tabindex="-1"></td>
-                            <td><input type="date" class="form-control form-control-sm border-secondary s-tarih text-center p-1" value="${trh_son}"></td>
-                        </tr>`;
-
-                        if(!isEpa40) {
-                            html += `
-                            <tr class="kapsul-row ${sClass}">
-                                <td class="fw-bold text-start text-dark ps-2 bg-light">Kapsül İlk Tartım</td>
-                                <td><input type="text" class="form-control form-control-sm border-info ki-nem text-center px-1" value="${parsed.nem_kapsul || ''}"></td>
-                                <td><input type="text" class="form-control form-control-sm border-danger ki-sic text-center px-1" value="${parsed.sicaklik_kapsul || ''}"></td>
-                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input ki-t1 text-center px-1" value="${parsed.t1_kapsul || ''}"></td>
-                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input ki-t2 text-center px-1" value="${parsed.t2_kapsul || ''}"></td>
-                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input ki-t3 text-center px-1" value="${parsed.t3_kapsul || ''}"></td>
-                                <td><input type="text" class="form-control form-control-sm readonly-avg ki-avg text-center bg-secondary bg-opacity-10 text-primary fw-bold" value="${k_ilk}" readonly tabindex="-1"></td>
-                                <td><input type="date" class="form-control form-control-sm border-secondary ki-tarih text-center p-1" value="${trh_ki}"></td>
-                            </tr>
-                            <tr class="${sClass}">
-                                <td class="fw-bold text-start text-dark ps-2">Kapsül Son Tartım</td>
-                                <td><input type="text" class="form-control form-control-sm border-info ks-nem text-center px-1" value="${parsed.nem_kapsul_son || ''}"></td>
-                                <td><input type="text" class="form-control form-control-sm border-danger ks-sic text-center px-1" value="${parsed.sicaklik_kapsul_son || ''}"></td>
-                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input ks-t1 text-center px-1" value="${parsed.t1_kapsul_son || ''}"></td>
-                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input ks-t2 text-center px-1" value="${parsed.t2_kapsul_son || ''}"></td>
-                                <td><input type="text" inputmode="decimal" class="form-control form-control-sm border-dark tartim-input ks-t3 text-center px-1" value="${parsed.t3_kapsul_son || ''}"></td>
-                                <td><input type="text" class="form-control form-control-sm readonly-avg ks-avg text-center bg-secondary bg-opacity-10 text-success fw-bold" value="${k_son}" readonly tabindex="-1"></td>
-                                <td><input type="date" class="form-control form-control-sm border-secondary ks-tarih text-center p-1" value="${trh_ks}"></td>
-                            </tr>`;
-                        }
-                    });
-                });
-                
-
-
-        if (html === '') {
-            showEquipmentMessage('Bu barkoda ait parametre bulunamadı.', 'error');
-            return;
-        }
-
-        $('#equipmentTbody').html(html);
-        applyModalFilters();
-        updateModalPagination(res.pagination);
-        const pagination = res.pagination || {};
-        $('#modalFilterResultInfo').text(`${pagination.from || 0}-${pagination.to || 0} / ${pagination.total || samplesArray.length} kayıt gösteriliyor`);
-    }
-
-    function resetEquipmentModal() {
-        $('#modalParameterSearch, #modalBarcodeSearch, #modalColumnBarcodeFilter, #modalColumnParameterFilter').val('');
-        currentColumnBarcode = '';
-        currentColumnParameter = '';
-        currentSortBy = 'barcode';
-        currentSortDir = 'asc';
-        $('#modalPageLength').val(String(currentBarcodePerPage));
-        $('#modalPageInfo').text('0 / 0');
-        $('#modalPrevPage, #modalNextPage').prop('disabled', true);
-        currentBarcodeSearch = '';
+        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');$('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
         currentBarcodePage = 1;
-        $('#modalOfferNo').text('');
-        activeModalStatusFilter = 'all';
-        localStorage.setItem('tartimModalStatus', 'all');
-        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');
-        $('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
-        $('#equipmentTbody').html(`
-            <tr>
-                <td colspan="11" class="text-center py-5 text-muted">
-                    <i class="fas fa-barcode fa-2x mb-2 d-block"></i>
-                    Barkod yazıp Enter tuşuna basınız.
-                </td>
-            </tr>
-        `);
-        $('#modalFilterResultInfo').text('');
-    }
-
-    $(document).on('click', '.btn-prepare', function() {
-        currentEquipmentOfferId = $(this).data('id');
-        $('#currentOfferId').val(currentEquipmentOfferId);
-        resetEquipmentModal();
-        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');
-        $(`.btn-m-filter[data-show="${activeModalStatusFilter}"]`).removeClass('text-secondary').addClass('active text-dark');
-        $('#equipmentModal').modal('show');
-        // Modal açılışında barkodsuz ilk sayfa: varsayılan Tümü, 10 kayıt.
-        setTimeout(() => {
-            loadBarcodePage(1);
-            $('#modalBarcodeSearch').trigger('focus');
-        }, 250);
-    });
-
-    // Yazarken hiçbir DOM taraması ve AJAX isteği yapılmaz.
-    $(document).on('keydown', '#modalBarcodeSearch', function(event) {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-
-        const barcode = String($(this).val() || '').trim();
-        if (!barcode || !currentEquipmentOfferId) return;
-        currentBarcodeSearch = barcode;
-        loadBarcodePage(1);
-    });
-
-    // Parametre dropdown seçildiğinde filtre sunucuya gönderilir.
-    $(document).on('change', '#modalParameterSearch', function() {
-        // Barkod boş olsa da seçilen parametreyle ilk sayfayı yeniden sorgula.
-        if (currentEquipmentOfferId) loadBarcodePage(1);
+        renderVirtualTable(); 
     });
 
     $(document).on('change', '#modalPageLength', function() {
         currentBarcodePerPage = parseInt($(this).val(), 10) || 10;
         localStorage.setItem('tartimModalPageLength', String(currentBarcodePerPage));
-        if (currentBarcodeSearch) loadBarcodePage(1);
+        currentBarcodePage = 1;
+        renderVirtualTable();
     });
 
     $(document).on('click', '#modalPrevPage', function() {
-        if (currentBarcodePage > 1) loadBarcodePage(currentBarcodePage - 1);
+        if (currentBarcodePage > 1) { currentBarcodePage--; renderVirtualTable(); }
     });
 
-        $(document).on('click', '#modalNextPage', function() {
-        loadBarcodePage(currentBarcodePage + 1);
+    $(document).on('click', '#modalNextPage', function() {
+        currentBarcodePage++; renderVirtualTable();
     });
 
-    $(document).on('keydown', '#modalColumnBarcodeFilter, #modalColumnParameterFilter', function(event) {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        currentColumnBarcode = String($('#modalColumnBarcodeFilter').val() || '').trim();
-        currentColumnParameter = String($('#modalColumnParameterFilter').val() || '').trim();
-        loadBarcodePage(1);
-    });
-
-    $(document).on('change', '#modalColumnBarcodeFilter, #modalColumnParameterFilter', function() {
-        currentColumnBarcode = String($('#modalColumnBarcodeFilter').val() || '').trim();
-        currentColumnParameter = String($('#modalColumnParameterFilter').val() || '').trim();
-        loadBarcodePage(1);
-    });
-
-    $(document).on('click', '.modal-sort', function() {
-        const sortBy = $(this).data('sort');
-        if (currentSortBy === sortBy) {
-            currentSortDir = currentSortDir === 'asc' ? 'desc' : 'asc';
-        } else {
-            currentSortBy = sortBy;
-            currentSortDir = 'asc';
-        }
-        $('.modal-sort i').removeClass('fa-sort-up fa-sort-down').addClass('fa-sort');
-        $(this).find('i').removeClass('fa-sort').addClass(currentSortDir === 'asc' ? 'fa-sort-up' : 'fa-sort-down');
-        loadBarcodePage(1);
-    });
-
-    $(document).on('click', '#btnClearModalFilters', function() {
-        $('#modalParameterSearch, #modalBarcodeSearch, #modalColumnBarcodeFilter, #modalColumnParameterFilter').val('');
-        currentBarcodeSearch = '';
-        currentBarcodePage = 1;
-        currentColumnBarcode = '';
-        currentColumnParameter = '';
-        currentSortBy = 'barcode';
-        currentSortDir = 'asc';
-        activeModalStatusFilter = 'all';
-        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');
-        $('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
-        $('.modal-sort i').removeClass('fa-sort-up fa-sort-down').addClass('fa-sort');
+    // Sunucudan Toptan Veri Çekme Motoru
+    function loadBarcodePage() {
+        if (!currentEquipmentOfferId) return;
         if (barcodeRequest && barcodeRequest.readyState !== 4) barcodeRequest.abort();
-        if (currentEquipmentOfferId) {
-            loadBarcodePage(1);
-        } else {
-            showEquipmentMessage('Barkod yazıp Enter tuşuna basınız.');
+        
+        $('#equipmentTbody').html(`<tr><td colspan="11" class="text-center py-5 text-muted"><i class="fas fa-spinner fa-spin fa-2x mb-3 d-block"></i>Numuneler ve Parametreler Hazırlanıyor... Lütfen Bekleyiniz.</td></tr>`);
+        $('#modalFilterResultInfo').text('');
+
+        barcodeRequest = $.get(equipmentBarcodeUrl + '/' + currentEquipmentOfferId, {
+            barcode: '', page: 1, per_page: 5000, status: 'all'
+        }).done(parseServerResponse).fail(function(xhr, status) {
+            if (status === 'abort') return;
+            $('#equipmentTbody').html(`<tr><td colspan="11" class="text-center py-5 text-danger fw-bold">Kayıtlar yüklenirken sunucu hatası oluştu.</td></tr>`);
+        });
+    }
+
+    function parseServerResponse(res) {
+        window.tartimData = []; // Hafızayı sıfırla
+        let defaultDate = "{{ date('Y-m-d') }}";
+
+        if (!res || res.status !== 'success') {
+            renderVirtualTable(); return;
         }
+
+        $('#modalOfferNo').text(res.offer_no || '');
+        let samplesArray = res.samples || [];
+        let uniqueParams = new Set();
+        let globalIndex = 0;
+
+        samplesArray.forEach(sample => {
+            let workOrdersArray = sample.work_orders || sample.workOrders || [];
+            if (workOrdersArray.length === 0 && sample.analysis_summary) {
+                workOrdersArray = [{ param_name: sample.analysis_summary || 'Parametre', param_id: 0, method_id: '', method_name: '', result_value: '{}' }];
+            }
+            
+            workOrdersArray.forEach(wo => {
+                let paramName = wo.param_name || (wo.parameter ? wo.parameter.name : '') || sample.analysis_summary || '';
+                if (!paramName || paramName === 'Parametre #') return; 
+                uniqueParams.add(paramName.trim());
+
+                let pNameLower = paramName.toLowerCase();
+                let isEpa40 = pNameLower.includes('epa 40') || pNameLower.includes('epa-40');
+                
+                let origVal = wo.result_value || (wo.result ? wo.result.result_value : null) || '{}';
+                let parsedOrig = {}; let isArray = false;
+                try { 
+                    parsedOrig = JSON.parse(origVal); 
+                    isArray = Array.isArray(parsedOrig) && parsedOrig.length > 0;
+                } catch(e) {}
+                let parsed = isArray ? (parsedOrig[0].data || {}) : (parsedOrig || {});
+                
+                // Eksik tarihleri otomatik tamamla
+                parsed.tarih_ilk = parsed.tarih_ilk || parsed.tartim_tarihi || defaultDate;
+                parsed.tarih_son = parsed.tarih_son || parsed.tartim_tarihi || defaultDate;
+                if (!isEpa40) {
+                    parsed.tarih_kapsul = parsed.tarih_kapsul || parsed.tartim_tarihi || defaultDate;
+                    parsed.tarih_kapsul_son = parsed.tarih_kapsul_son || parsed.tartim_tarihi || defaultDate;
+                }
+
+                let isFilled = (parsed.filtre_ilk || parsed.filtre_son || parsed.yikama_ilk || parsed.yikama_son);
+                
+                window.tartimData.push({
+                    _idx: globalIndex++,
+                    sampleId: sample.sample_id || sample.id,
+                    paramId: wo.param_id || wo.parameter_id || wo.scope_parameter_id || (wo.parameter ? wo.parameter.id : '') || '',
+                    workOrderId: wo.wo_id || wo.id || '',
+                    methodId: wo.method_id || wo.analysis_method_id || wo.method_used || (wo.method ? wo.method.id : '') || '',
+                    methodName: wo.method_name || (wo.method ? ((wo.method.code || '') + ' - ' + (wo.method.name || '')).replace(/^\s*-\s*|\s*-\s*$/g, '').trim() : '') || '',
+                    barcode: sample.barcode,
+                    paramName: paramName.trim(),
+                    isEpa40: isEpa40,
+                    origParsed: parsedOrig,
+                    isArray: isArray,
+                    parsed: parsed,
+                    statusClass: isFilled ? 'status-filled' : 'status-waiting'
+                });
+            });
+        });
+
+        // Dropdown'ı Güncelle
+        const $parameterSelect =$('#modalParameterSearch');
+        const currentSelectedParam = $parameterSelect.val();$parameterSelect.empty().append('<option value="">Tüm parametreler</option>');
+        Array.from(uniqueParams).sort().forEach(pName => {
+            $parameterSelect.append($('<option>', { value: pName, text: pName }));
+        });
+        if (currentSelectedParam && uniqueParams.has(currentSelectedParam)) {
+            $parameterSelect.val(currentSelectedParam);
+        }
+
+        currentBarcodePage = 1;
+        renderVirtualTable();
+    }
+
+    function resetEquipmentModal() {
+        window.tartimData = [];
+        $('#modalParameterSearch').empty().append('<option value="">Tüm parametreler</option>');
+        $('#modalBarcodeSearch').val('');
+        $('#modalPageLength').val(String(currentBarcodePerPage));
+        $('#modalPageInfo').text('0 / 0');
+        $('#modalPrevPage, #modalNextPage').prop('disabled', true);
+        currentBarcodePage = 1;
+        $('#modalOfferNo').text('');
+        activeModalStatusFilter = 'all';
+        localStorage.setItem('tartimModalStatus', 'all');
+        $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');$('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
+        $('#equipmentTbody').html('');
+        $('#modalFilterResultInfo').text('');
+    }
+
+    $(document).on('click', '.btn-prepare', function() {
+        currentEquipmentOfferId = $(this).data('id');$('#currentOfferId').val(currentEquipmentOfferId);
+        resetEquipmentModal();
+        $('#equipmentModal').modal('show');
+        setTimeout(() => { loadBarcodePage(); }, 250);
     });
 
     // =========================================================================
-    // POPUP MİMARİSİ (AÇILIR PENCERE İLE FİLTRE SEÇİMİ)
+    // REAKTİF VERİ GÜNCELLEME (DOM'a YAZMA, JS NESNESİNE YAZ)
     // =========================================================================
-    let activeTargetBlock = null;
+    function parseSafeFloat(val) {
+        if (!val) return 0; let str = String(val).replace(',', '.'); 
+        let parsed = parseFloat(str); return isNaN(parsed) ? 0 : parsed;
+    }
+
+    $(document).on('input change', '.state-input', function() {
+        let idx = $(this).data('idx');
+        let key = $(this).data('key');
+        let val = $(this).val();
+
+        if (val.includes(',')) {
+            val = val.replace(',', '.');
+            $(this).val(val);
+        }
+
+        let item = window.tartimData[idx];
+        item.parsed[key] = val; // Hafızayı anında güncelle (Sayfa değişse de silinmez)
+
+        // Eğer ortalama gerektiren bir değerse hemen hesapla
+        if ($(this).hasClass('calc-input')) {
+            let prefix = $(this).data('prefix');
+            let t1 = parseSafeFloat(item.parsed[`t1_${prefix}`]);
+            let t2 = parseSafeFloat(item.parsed[`t2_${prefix}`]);
+            let t3 = parseSafeFloat(item.parsed[`t3_${prefix}`]);
+
+            let count = 0; let sum = 0;
+            if(item.parsed[`t1_${prefix}`]) { sum += t1; count++; }
+            if(item.parsed[`t2_${prefix}`]) { sum += t2; count++; }
+            if(item.parsed[`t3_${prefix}`]) { sum += t3; count++; }
+
+            let avg = count > 0 ? (sum / count) : 0;
+            let avgStr = count > 0 ? avg.toFixed(5) : '';
+
+            let avgKey = '';
+            if (prefix === 'ilk') avgKey = 'filtre_ilk';
+            else if (prefix === 'son') avgKey = 'filtre_son';
+            else if (prefix === 'kapsul') avgKey = 'yikama_ilk';
+            else if (prefix === 'kapsul_son') avgKey = 'yikama_son';
+
+            item.parsed[avgKey] = avgStr;
+            $(`.avg-input[data-idx="${idx}"][data-key="${avgKey}"]`).val(avgStr);
+        }
+
+        // Durumu yeniden değerlendir
+        let isFilled = (item.parsed.filtre_ilk || item.parsed.filtre_son || item.parsed.yikama_ilk || item.parsed.yikama_son);
+        item.statusClass = isFilled ? 'status-filled' : 'status-waiting';
+    });
+
+    // =========================================================================
+    // POP-UP STOK SEÇİMİ VE KAYIT
+    // =========================================================================
+    let activeTargetIdx = null;
     let filterSearchWindow = null;
 
     $(document).on('click', '.btn-search-filter', function() {
-        activeTargetBlock = $(this).closest('.eq-row-group');
-        
-        // Sadece ve sadece METOT ID'sini Popup'a yolluyoruz! (Elmalarla armutlar birbirine girmeyecek)
-        let methodId = activeTargetBlock.data('method-id') || '';
-        let methodName = activeTargetBlock.data('method-name') || '';
+        activeTargetIdx = $(this).data('idx');
+        let item = window.tartimData[activeTargetIdx];
         
         let url = "{{ url('admin/sample-preparations/filtre-stok/arama-penceresi') }}"
-            + '?method_id=' + encodeURIComponent(methodId)
-            + '&method_name=' + encodeURIComponent(methodName);
+            + '?method_id=' + encodeURIComponent(item.methodId)
+            + '&method_name=' + encodeURIComponent(item.methodName);
             
         let features = 'popup=yes,width=980,height=720,resizable=yes,scrollbars=yes,menubar=no,toolbar=no,location=no';
         
         if (filterSearchWindow && !filterSearchWindow.closed) {
-            filterSearchWindow.location.href = url;
-            filterSearchWindow.focus();
+            filterSearchWindow.location.href = url; filterSearchWindow.focus();
         } else {
             filterSearchWindow = window.open(url, 'filterSearchWindow', features);
-            if (!filterSearchWindow) {
-                showMsg('error', 'Açılır pencere engellendi. Tarayıcıda bu site için pop-up izni verin.');
-                return;
-            }
+            if (!filterSearchWindow) { showMsg('error', 'Açılır pencere engellendi.'); return; }
             filterSearchWindow.focus();
         }
     });
 
-    // AÇILAN POPUP'TAN DÖNEN STOK VERİSİNİ SATIRA İŞLEYEN FONKSİYON
     window.receiveSelectedStock = function(f) {
-        if (!activeTargetBlock || !f) return;
+        if (activeTargetIdx === null || !f) return;
+        let item = window.tartimData[activeTargetIdx];
+        let p = item.parsed;
+
+        p.filter_stock_id = f.id || '';
         
-        activeTargetBlock.find('.f-no').val(f.filter_no || '');
-        activeTargetBlock.find('.i-nem').val(f.nem_ilk || '');
-        activeTargetBlock.find('.i-sic').val(f.sicaklik_ilk || '');
-        activeTargetBlock.find('.i-t1').val(f.t1_ilk || '');
-        activeTargetBlock.find('.i-t2').val(f.t2_ilk || '');
-        activeTargetBlock.find('.i-t3').val(f.t3_ilk || '');
-        activeTargetBlock.find('.i-avg').val(f.ortalama_ilk || '');
-        activeTargetBlock.find('.i-tarih').val(f.tartim_tarihi || '');
+        p.filtre_no = f.filter_no || '';
+        p.nem_ilk = f.nem_ilk || '';
+        p.sicaklik_ilk = f.sicaklik_ilk || '';
+        p.t1_ilk = f.t1_ilk || '';
+        p.t2_ilk = f.t2_ilk || '';
+        p.t3_ilk = f.t3_ilk || '';
+        p.filtre_ilk = f.ortalama_ilk || '';
+        p.tarih_ilk = f.tartim_tarihi || '';
         
-        if (!activeTargetBlock.hasClass('is-epa40')) {
-            let row3 = activeTargetBlock.next().next();
-            row3.find('.ki-nem').val(f.nem_kapsul || '');
-            row3.find('.ki-sic').val(f.sicaklik_kapsul || '');
-            row3.find('.ki-t1').val(f.t1_kapsul || '');
-            row3.find('.ki-t2').val(f.t2_kapsul || '');
-            row3.find('.ki-t3').val(f.t3_kapsul || '');
-            row3.find('.ki-avg').val(f.ortalama_kapsul || '');
-            row3.find('.ki-tarih').val(f.tartim_tarihi || '');
+        if (!item.isEpa40) {
+            p.nem_kapsul = f.nem_kapsul || '';
+            p.sicaklik_kapsul = f.sicaklik_kapsul || '';
+            p.t1_kapsul = f.t1_kapsul || '';
+            p.t2_kapsul = f.t2_kapsul || '';
+            p.t3_kapsul = f.t3_kapsul || '';
+            p.yikama_ilk = f.ortalama_kapsul || '';
+            p.tarih_kapsul = f.tartim_tarihi || '';
         }
         
+        item.statusClass = 'status-filled';
+        renderVirtualTable(); // Tabloyu anında tazele
+        
         if (filterSearchWindow && !filterSearchWindow.closed) filterSearchWindow.close();
-        showMsg('success', `<b>${f.filter_no || ''}</b> stok değerleri başarıyla satıra aktarıldı!`);
+        showMsg('success', `<b>${f.filter_no || ''}</b> stok değerleri satıra aktarıldı!`);
     };
 
-    // =========================================================================
-    // DEĞERLERİ KAYDETME (PARAMETRE ID İLE ÇALIŞIR)
-    // =========================================================================
     $('#btnSaveEquipment').click(function() {
-        let btn = $(this);
-        let origHtml = btn.html();
+        let btn = $(this); let origHtml = btn.html();
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Kaydediliyor...');
 
         let globalYapan = $('#globalTartimiYapan').val();
         let results = {};
 
-        $('.eq-row-group').each(function() {
-            let sId = $(this).attr('data-sample') || activeBarcodeContext.sampleId;
-            // Önce state'teki gerçek iş emrini kullan; DOM metadata eksik olsa bile kayıt devam eder.
-            let pId = $(this).attr('data-param') || '';
-            let workOrderId = $(this).attr('data-work-order') || '';
-
-            if ((!sId || !pId || String(pId) === '0') && activeBarcodeContext.workOrders.length === 1) {
-                const activeOrder = activeBarcodeContext.workOrders[0];
-                sId = sId || activeBarcodeContext.sampleId;
-                pId = (!pId || String(pId) === '0')
-                    ? (activeOrder.param_id || activeOrder.parameter_id || activeOrder.scope_parameter_id || '')
-                    : pId;
-                workOrderId = workOrderId || activeOrder.wo_id || activeOrder.id || '';
-            }
-
-            // Parametre ID'si 0/boş ise gerçek iş emri ID'siyle kaydet.
-            // Sahte fallback satırlarında iki ID de boş olduğundan kayda dahil edilmez.
-            if (!pId || String(pId) === '0') {
-                pId = workOrderId ? 'wo:' + workOrderId : '';
-            }
+        // DOM'da dolaşmaya gerek yok, hafızadaki Array'i sunucuya gönderiyoruz.
+        window.tartimData.forEach(item => {
+            let pId = item.paramId || '';
+            if (pId === '0' || !pId) pId = item.workOrderId ? 'wo:' + item.workOrderId : '';
             if (!pId) return;
 
-            let isEpa40 = $(this).hasClass('is-epa40');
-            
-            let row2 = $(this).next(); 
-            let origStr = $(this).find('.original-json').val();
-            let parsedOrig = {};
-            let isArray = false;
-            
-            try { 
-                parsedOrig = JSON.parse(origStr); 
-                isArray = Array.isArray(parsedOrig) && parsedOrig.length > 0;
-            } catch(e) {}
-            
-            let dataObj = isArray ? (parsedOrig[0].data || {}) : (parsedOrig || {});
-            
-            dataObj.filtre_no = $(this).find('.f-no').val();
-            dataObj.tartimi_yapan = globalYapan;
-            dataObj.nem_ilk = $(this).find('.i-nem').val();
-            dataObj.sicaklik_ilk = $(this).find('.i-sic').val();
-            dataObj.t1_ilk = $(this).find('.i-t1').val();
-            dataObj.t2_ilk = $(this).find('.i-t2').val();
-            dataObj.t3_ilk = $(this).find('.i-t3').val();
-            dataObj.filtre_ilk = $(this).find('.i-avg').val();
-            dataObj.tarih_ilk = $(this).find('.i-tarih').val(); 
+            let sId = item.sampleId;
+            let p = item.parsed;
+            p.tartimi_yapan = globalYapan;
 
-            dataObj.nem_son = row2.find('.s-nem').val();
-            dataObj.sicaklik_son = row2.find('.s-sic').val();
-            dataObj.t1_son = row2.find('.s-t1').val();
-            dataObj.t2_son = row2.find('.s-t2').val();
-            dataObj.t3_son = row2.find('.s-t3').val();
-            dataObj.filtre_son = row2.find('.s-avg').val();
-            dataObj.tarih_son = row2.find('.s-tarih').val(); 
-
-            if(!isEpa40) {
-                let row3 = row2.next();
-                let row4 = row3.next();
-                dataObj.nem_kapsul = row3.find('.ki-nem').val();
-                dataObj.sicaklik_kapsul = row3.find('.ki-sic').val();
-                dataObj.t1_kapsul = row3.find('.ki-t1').val();
-                dataObj.t2_kapsul = row3.find('.ki-t2').val();
-                dataObj.t3_kapsul = row3.find('.ki-t3').val();
-                dataObj.yikama_ilk = row3.find('.ki-avg').val();
-                dataObj.tarih_kapsul = row3.find('.ki-tarih').val(); 
-
-                dataObj.nem_kapsul_son = row4.find('.ks-nem').val();
-                dataObj.sicaklik_kapsul_son = row4.find('.ks-sic').val();
-                dataObj.t1_kapsul_son = row4.find('.ks-t1').val();
-                dataObj.t2_kapsul_son = row4.find('.ks-t2').val();
-                dataObj.t3_kapsul_son = row4.find('.ks-t3').val();
-                dataObj.yikama_son = row4.find('.ks-avg').val();
-                dataObj.tarih_kapsul_son = row4.find('.ks-tarih').val(); 
-            }
-
-            let f_ilk = parseFloat(dataObj.filtre_ilk) || 0;
-            let f_son = parseFloat(dataObj.filtre_son) || 0;
+            let f_ilk = parseFloat(p.filtre_ilk) || 0;
+            let f_son = parseFloat(p.filtre_son) || 0;
             let f_fark = (f_son - f_ilk) * 1000;
-            dataObj.filtre_fark = (f_fark > 0 && f_son > 0) ? f_fark.toFixed(4) : '';
+            p.filtre_fark = (f_fark > 0 && f_son > 0) ? f_fark.toFixed(4) : '';
 
-            let y_ilk = parseFloat(dataObj.yikama_ilk) || 0;
-            let y_son = parseFloat(dataObj.yikama_son) || 0;
+            let y_ilk = parseFloat(p.yikama_ilk) || 0;
+            let y_son = parseFloat(p.yikama_son) || 0;
             let y_fark = (y_son - y_ilk) * 1000;
-            dataObj.yikama_fark = (y_fark > 0 && y_son > 0) ? y_fark.toFixed(4) : '';
+            p.yikama_fark = (y_fark > 0 && y_son > 0) ? y_fark.toFixed(4) : '';
 
-            let total = parseFloat(dataObj.filtre_fark || 0) + parseFloat(dataObj.yikama_fark || 0);
-            dataObj.konsantrasyon = (total > 0) ? total.toFixed(4) : '';
+            let total = parseFloat(p.filtre_fark || 0) + parseFloat(p.yikama_fark || 0);
+            p.konsantrasyon = (total > 0) ? total.toFixed(4) : '';
 
-            let finalJsonStr = '';
-            if (isArray) {
-                parsedOrig[0].data = dataObj;
-                finalJsonStr = JSON.stringify(parsedOrig);
-            } else {
-                finalJsonStr = JSON.stringify(dataObj);
-            }
-
+            let finalJsonStr = item.isArray ? (item.origParsed[0].data = p, JSON.stringify(item.origParsed)) : JSON.stringify(p);
             if(!results[sId]) results[sId] = {};
             results[sId][pId] = finalJsonStr;
         });
 
-        const resultSampleCount = Object.keys(results).length;
         const resultParamCount = Object.values(results).reduce((total, params) => total + Object.keys(params || {}).length, 0);
-
         if (resultParamCount === 0) {
-            btn.prop('disabled', false).html(origHtml);
-            showMsg('error', 'Kaydedilecek gerçek iş emri bulunamadı. Lütfen güncel JavaScript dosyasının canlıya yüklendiğini kontrol edin.');
-            console.error('Boş kayıt payloadı. Satır metadata kontrolü:', $('.eq-row-group').map(function() {
-                return {
-                    sample: $(this).attr('data-sample'),
-                    param: $(this).attr('data-param'),
-                    workOrder: $(this).attr('data-work-order'),
-                    barcode: $(this).attr('data-barcode')
-                };
-            }).get());
-            return;
+            btn.prop('disabled', false).html(origHtml); showMsg('error', 'Kaydedilecek veri bulunamadı.'); return;
         }
 
         $.ajax({
@@ -702,50 +489,28 @@ $(document).ready(function() {
             data: { _token: "{{ csrf_token() }}", results: results },
             success: function(res) {
                 if(res.status === 'success') {
-                    showMsg('success', res.message || 'Tartım verileri başarıyla kaydedildi.');
-
-                    // Modal açık kalır. Kaydedilen değerler ekranda kalır.
-                    // Barkod alanı yeni barkod girişi için temizlenip odaklanır.
-                    $('#modalBarcodeSearch').val('').trigger('focus');
-                    $('#modalParameterSearch').val('');
-                    activeModalStatusFilter = 'all';
-                    $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');
-                    $('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
-                    $('#modalFilterResultInfo').text('Kayıt tamamlandı. Yeni barkod yazıp Enter tuşuna basabilirsiniz.');
-                } else {
-                    showMsg('error', res.message || 'Kayıt yapılamadı.');
-                }
+                    showMsg('success', res.message || 'Veriler kaydedildi.');
+                    $('#modalFilterResultInfo').text('Kayıt tamamlandı. Listeniz güncelleniyor...');
+                    loadBarcodePage(); 
+                } else { showMsg('error', res.message || 'Kayıt yapılamadı.'); }
             },
-            error: function(xhr) {
-                const response = xhr.responseJSON || {};
-                const message = response.message || ('HTTP ' + xhr.status + ' - Kayıt sırasında hata oluştu.');
-                showMsg('error', message);
-                console.error('Tartım kayıt hatası:', response);
-            },
+            error: function(xhr) { showMsg('error', 'Sunucu Hatası Oluştu.'); },
             complete: function() { btn.prop('disabled', false).html(origHtml); }
         });
     });
 
-    // =========================================================================
-    // YAZDIRMA İŞLEMİ
-    // =========================================================================
     $(document).on('click', '.btn-print', function() {
-        let offerId = $(this).data('id');
-        let printBtn = $(this);
-        let origHtml = printBtn.html();
+        let offerId = $(this).data('id'); let printBtn =$(this); let origHtml = printBtn.html();
         printBtn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
 
         function formatD(dateStr) {
-            if(!dateStr) return '';
-            let p = dateStr.split('-');
-            if(p.length === 3) return `${p[2]}.${p[1]}.${p[0]}`;
-            return dateStr;
+            if(!dateStr) return ''; let p = dateStr.split('-');
+            if(p.length === 3) return `${p[2]}.${p[1]}.${p[0]}`; return dateStr;
         }
 
         $.get("{{ url('admin/sample-preparations/saha-ekipman-hazirlik/detay') }}/" + offerId, function(res) {
             if(res.status === 'success') {
-                let rowsHtml02 = ''; let rowsHtml37 = ''; 
-                let samplesArray = res.samples || [];
+                let rowsHtml02 = ''; let rowsHtml37 = ''; let samplesArray = res.samples || [];
                 
                 samplesArray.forEach(sample => {
                     let workOrdersArray = sample.work_orders || sample.workOrders || [];
@@ -753,11 +518,9 @@ $(document).ready(function() {
                         let paramName = wo.param_name || (wo.parameter ? wo.parameter.name : '');
                         if(!paramName) return;
 
-                        let p = {};
-                        let origVal = wo.result_value || '{}';
+                        let p = {}; let origVal = wo.result_value || '{}';
                         try { 
-                            let temp = JSON.parse(origVal);
-                            p = (Array.isArray(temp) && temp.length > 0) ? (temp[0].data || {}) : (temp || {});
+                            let temp = JSON.parse(origVal); p = (Array.isArray(temp) && temp.length > 0) ? (temp[0].data || {}) : (temp || {});
                         } catch(e) {}
                         
                         let t_ilk = formatD(p.tarih_ilk || p.tartim_tarihi);
@@ -766,8 +529,6 @@ $(document).ready(function() {
                         let t_ks  = formatD(p.tarih_kapsul_son || p.tartim_tarihi);
                         let ypn = p.tartimi_yapan || '';
                         let isEpa40 = paramName.toUpperCase().includes('EPA 40') || paramName.toUpperCase().includes('EPA-40');
-
-                        // Yazdırma ekranında da backend'den gelen iş emirlerini aynen kullan.
 
                         if (isEpa40) {
                             rowsHtml37 += `<tr><td rowspan="2">${res.offer_no}</td><td rowspan="2"><b>${sample.barcode}</b></td><td rowspan="2">${p.filtre_no || ''}</td><td class="cins-cell">İlk Tartım</td><td>${p.nem_ilk || ''}</td><td>${p.sicaklik_ilk || ''}</td><td></td><td rowspan="2" class="check">${paramName}</td><td>${p.t1_ilk || ''}</td><td>${p.t2_ilk || ''}</td><td>${p.t3_ilk || ''}</td><td><b>${p.filtre_ilk || ''}</b></td><td>${p.filtre_ilk ? t_ilk : ''}</td><td>${p.filtre_ilk ? ypn : ''}</td></tr><tr><td class="cins-cell">Son Tartım</td><td>${p.nem_son || ''}</td><td>${p.sicaklik_son || ''}</td><td></td><td>${p.t1_son || ''}</td><td>${p.t2_son || ''}</td><td>${p.t3_son || ''}</td><td><b>${p.filtre_son || ''}</b></td><td>${p.filtre_son ? t_son : ''}</td><td>${p.filtre_son ? ypn : ''}</td></tr>`;
@@ -794,9 +555,6 @@ $(document).ready(function() {
         });
     });
 
-    // =========================================================================
-    // SAYFA REHBERİ (INTRO.JS) MOTORU
-    // =========================================================================
     $('#btn-tour').click(function() {
         introJs().setOptions({
             nextLabel: 'İleri &rarr;',
@@ -804,30 +562,8 @@ $(document).ready(function() {
             doneLabel: 'Anladım',
             showStepNumbers: true,
             steps: [
-                {
-                    title: "Saha Ekipman Hazırlık",
-                    intro: "Bu ekranda, sahadan gelen veya sahaya gidecek olan numunelere ait filtre tartım işlemlerini yönetebilirsiniz."
-                },
-                {
-                    element: document.querySelector('.btn-prepare') || document.querySelector('#equipmentTable'),
-                    title: "Filtre Ata & Tartım",
-                    intro: "Bu butona tıklayarak ilgili teklife ait numunelerin 1., 2. ve 3. tartımlarını girebilir veya stoktan hazır filtre çekebilirsiniz."
-                },
-                {
-                    element: document.querySelector('.btn-print'),
-                    title: "Form Yazdır",
-                    intro: "Tüm tartım işlemlerini tamamladıktan sonra, bu buton ile form dökümlerini saniyeler içinde alabilirsiniz."
-                },
-                {
-                    element: document.querySelector('.btn-filter'),
-                    title: "Durum Filtreleri",
-                    intro: "İşlemi devam eden veya tamamlanan tartımları buradan kolayca filtreleyebilirsiniz."
-                },
-                {
-                    element: document.querySelector('#btnGoToStock'),
-                    title: "Filtre Stok Deposu",
-                    intro: "Bu butona tıklayarak, henüz sahaya çıkmamış hazır filtrelerinizi stoklayıp organize edebilirsiniz."
-                }
+                { title: "Saha Ekipman Hazırlık", intro: "Bu ekranda, sahadan gelen numunelere ait filtre tartım işlemlerini yönetebilirsiniz." },
+                { element: document.querySelector('.btn-prepare') || document.querySelector('#equipmentTable'), title: "Filtre Ata & Tartım", intro: "Bu butona tıklayarak ilgili teklife ait numunelerin tartımlarını girebilirsiniz." }
             ]
         }).start();
     });

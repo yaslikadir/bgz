@@ -12,6 +12,22 @@
 $(document).ready(function() {
     
     // =========================================================================
+    // ÇOKLU MODAL (ÜST ÜSTE AÇMA) Z-INDEX VE ARKA PLAN YÖNETİMİ
+    // =========================================================================
+    $(document).on('show.bs.modal', '.modal', function () {
+        var zIndex = 1050 + (10 * $('.modal:visible').length);
+        $(this).css('z-index', zIndex);
+        setTimeout(function() {
+            $('.modal-backdrop').not('.modal-stack').css('z-index', zIndex - 1).addClass('modal-stack');
+        }, 0);
+    });
+
+    $(document).on('hidden.bs.modal', '.modal', function () {
+        if ($('.modal:visible').length > 0) {
+            $('body').addClass('modal-open'); // Alttaki modal kapanana kadar kaydırma çubuğunu aktif tut
+        }
+    });
+    // =========================================================================
     // MODAL & FORM (SELECT2 VE ORTALAMA HESAPLARI)
     // =========================================================================
     $('.method-select-add').select2({
@@ -66,7 +82,7 @@ $(document).ready(function() {
         if(block.find('.i-t3').val() !== '') { sum += t3; count++; }
 
         let avg = count > 0 ? (sum / count) : 0;
-        block.find('.i-avg').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
+        block.find('.i-avg').val(count > 0 ? avg.toFixed(5) : '');
     });
 
     $(document).on('input', '.t-kapsul', function() {
@@ -84,7 +100,7 @@ $(document).ready(function() {
         if(block.find('.k-t3').val() !== '') { sum += t3; count++; }
 
         let avg = count > 0 ? (sum / count) : 0;
-        block.find('.k-avg').val(avg > 0 ? parseFloat(avg.toFixed(5)) : '');
+        block.find('.k-avg').val(count > 0 ? avg.toFixed(5) : '');
     });
 
     $('#formAddStock').submit(function(e) {
@@ -107,7 +123,18 @@ $(document).ready(function() {
                 }
             },
             error: function(err) {
-                toastr.error('Tüm zorunlu alanları (Metot dahil) doldurduğunuzdan emin olun!');
+                let errorMessage = 'Sunucu tarafında bir hata oluştu (500). Lütfen Laravel loglarını kontrol edin.';
+                
+                // Laravel form request validation hataları (422) yakalanırsa
+                if (err.responseJSON && err.responseJSON.errors) {
+                    errorMessage = Object.values(err.responseJSON.errors)[0][0];
+                } 
+                // Laravel Exception (500) hata detayı yakalanırsa
+                else if (err.responseJSON && err.responseJSON.message) {
+                    errorMessage = err.responseJSON.message;
+                }
+
+                toastr.error(errorMessage);
                 btn.prop('disabled', false).html(origHtml);
             }
         });
@@ -242,6 +269,21 @@ $(document).ready(function() {
         "bSort": false 
     });
 
+    // =========================================================================
+    // YENİ: STOK DURUM FİLTRELEME BUTONLARI
+    // =========================================================================
+    $('.btn-s-filter').click(function() {
+        $('.btn-s-filter').removeClass('active text-dark').addClass('text-secondary');
+        $(this).removeClass('text-secondary').addClass('active text-dark');
+        
+        let status = $(this).data('status');
+        // 5. indeks "Genel Durum" sütunudur. Sadece o sütunda arama yapar.
+        tableGroup.column(5).search(status).draw(); 
+    });
+
+    // Sayfa ilk yüklendiğinde varsayılan olarak karmaşayı gizle ve sadece "stokta" olanları göster
+    tableGroup.column(5).search('stokta').draw();
+
     // Üst Kartlardaki Butonlarla Filtreleme
     $('.card-filter').on('click', function() {
         let searchValue = $(this).data('search');
@@ -337,6 +379,22 @@ $(document).ready(function() {
                 }
             ]
         }).start();
+    });
+
+    // =========================================================================
+    // YENİ EKLEME: DROPDOWN'DAN SEÇİLENİ INPUT'A YAZDIRMA
+    // =========================================================================
+    $(document).on('click', '.rf-picker', function(e) {
+        e.preventDefault();
+        let target = $(this).data('target');
+        let val = $(this).data('val');
+        $(target).val(val); // Yazı alanını otomatik doldur
+    });
+    
+    // Tekil Liste Görünümü için Yeni DataTables
+    var flatTable = $('#flatStockTable').DataTable({
+        "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
+        "order": [[ 5, "desc" ]] // Tarihe göre sırala
     });
 });
 </script>
