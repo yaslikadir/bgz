@@ -92,14 +92,14 @@
                         </div>
                     </div>
                     <div class="mb-1 row align-items-center">
-    <label class="col-sm-4 text-muted">Teklif No / Rev:</label>
-    <div class="col-sm-8 d-flex gap-1">
-        <input type="text" class="form-control form-control-sm readonly-field fw-bold text-primary" value="{{ $offer->offer_no }}" readonly>
-        @if($offer->revision_number > 0)
-            <span class="badge bg-danger d-flex align-items-center" title="Revizyon Nedeni: {{ $offer->revision_note }}">Rev. {{ $offer->revision_number }}</span>
-        @endif
-    </div>
-</div>
+                        <label class="col-sm-4 text-muted">Teklif No / Rev:</label>
+                        <div class="col-sm-8 d-flex gap-1">
+                            <input type="text" class="form-control form-control-sm readonly-field fw-bold text-primary" value="{{ $offer->offer_no }}" readonly>
+                            @if ($offer->revision_number > 0)
+                                <span class="badge bg-danger d-flex align-items-center" title="Revizyon Nedeni: {{ $offer->revision_note }}">Rev. {{ $offer->revision_number }}</span>
+                            @endif
+                        </div>
+                    </div>
                     <div class="mb-1 row align-items-center">
                         <label class="col-sm-4 text-danger fw-bold">Müşteri Adı:</label>
                         <div class="col-sm-8">
@@ -163,8 +163,7 @@
                     </div>
                     <div class="mb-2">
                         <label class="small text-muted fw-bold">Müşteri Adresi:</label>
-                        {{-- Akıllı Yedek: Teklifte adres boşsa, otomatik olarak Müşteri kartındaki address1 veya address bilgisini çeker --}}
-                        <textarea class="form-control form-control-sm readonly-field" rows="3" readonly>{{ !empty($offer->address) ? $offer->address : ($offer->customer->address1 ?? $offer->customer->address ?? 'Adres belirtilmemiş') }}</textarea>
+                        <textarea class="form-control form-control-sm readonly-field" rows="3" readonly>{{ !empty($offer->address) ?$offer->address : ($offer->customer->address1 ?? $offer->customer->address ?? 'Adres belirtilmemiş') }}</textarea>
                     </div>
                     <div class="mb-2">
                         <label class="small text-muted fw-bold">Açıklama / Notlar:</label>
@@ -228,12 +227,12 @@
     <div class="card shadow-none border mt-3">
         <div class="card-header bg-dark p-0 border-bottom-0">
             <ul class="nav nav-pills small" id="offerTabs">
-    <li class="nav-item"><a class="nav-link active text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabParams">PARAMETRELER</a></li>
-    <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabText">TEKLİF METNİ</a></li>
-    <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabActivities">AKTİVİTELER</a></li>
-    <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabDocs">DOKÜMANLAR</a></li>
-    <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4 bg-danger" data-bs-toggle="tab" href="#tabRevisions"><i class="fas fa-history me-1"></i>TEKLİF REVİZE TARİHÇESİ</a></li>
-</ul>
+                <li class="nav-item"><a class="nav-link active text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabParams">PARAMETRELER</a></li>
+                <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabText">TEKLİF METNİ</a></li>
+                <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabActivities">AKTİVİTELER</a></li>
+                <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4" data-bs-toggle="tab" href="#tabDocs">DOKÜMANLAR</a></li>
+                <li class="nav-item"><a class="nav-link text-white py-1 rounded-0 fw-bold px-4 bg-danger" data-bs-toggle="tab" href="#tabRevisions"><i class="fas fa-history me-1"></i>TEKLİF REVİZE TARİHÇESİ</a></li>
+            </ul>
         </div>
         <div class="card-body p-0">
             <div class="tab-content">
@@ -268,44 +267,49 @@
                                     $totalSubTotal = 0;
                                     $totalGrandTotal = 0;
                                 @endphp
-                                @forelse($offer->items as $index => $item)
-                                    @php
-                                        // Satır Hesaplamaları
-                                        $rowNet = $item->quantity * $item->unit_price;
-                                        $rowDisc = $rowNet * (($item->discount_rate ?? 0) / 100);
-                                        $rowSub = $rowNet - $rowDisc;
-                                        $rowTax = $rowSub * (($item->tax_rate ?? 20) / 100);
-                                        $rowTotal = $rowSub + $rowTax;
-                                        
-                                        $totalQty += $item->quantity;
-                                        $totalSubTotal += $rowSub;
-                                        $totalGrandTotal += $rowTotal;
-                                    @endphp
-                                    <tr>
-                                        <td class="text-muted small">{{ $index + 1 }}</td>
-                                        <td class="text-muted small">{{ $item->parameter->scopeType->name ?? '-' }}</td>
-                                        <td class="text-muted small text-uppercase">{{ $item->parameter->scopeTable->name ?? 'Analiz' }}</td>
-                                        <td class="text-start ps-2 fw-bold text-dark small">{{ $item->parameter->name ?? '-' }}</td>
-                                        <td class="small">{{ number_format($item->parameter->min_value ?? 0, 2, ',', '.') }}</td>
-                                        
-                                        <td class="text-center fw-bold small">{{ number_format($item->quantity, 0) }}</td>
-                                        <td class="text-end pe-2 fw-bold small">{{ number_format($item->unit_price, 2, ',', '.') }}</td>
-                                        <td class="small fw-bold text-muted">{{ $offer->currency ?? 'TL' }}</td>
-                                        
-                                        <td class="text-center small">%{{ number_format($item->discount_rate ?? 0, 0) }}</td>
-                                        <td class="text-end pe-2 text-danger small">{{ number_format($rowDisc, 2, ',', '.') }}</td>
-                                        
-                                        <td class="text-end pe-2 fw-bold small">{{ number_format($rowSub, 2, ',', '.') }}</td>
-                                        <td class="text-center small">%{{ number_format($item->tax_rate ?? 20, 0) }}</td>
-                                        <td class="text-end pe-2 fw-bold text-primary small">{{ number_format($rowTotal, 2, ',', '.') }}</td>
-                                    </tr>
-                                @empty
+
+                                {{-- FORELSE YERİNE SAĞLAM IF VE FOREACH YAPISI --}}
+                                @if ($offer->items &&$offer->items->count() > 0)
+                                    @foreach ($offer->items as $index =>$item)
+                                        @php
+                                            // Satır Hesaplamaları
+                                            $rowNet = $item->quantity * $item->unit_price;
+                                            $rowDisc = $rowNet * (($item->discount_rate ?? 0) / 100);
+                                            $rowSub = $rowNet -$rowDisc;
+                                            $rowTax = $rowSub * (($item->tax_rate ?? 20) / 100);
+                                            $rowTotal = $rowSub +$rowTax;
+                                            
+                                            $totalQty +=$item->quantity;
+                                            $totalSubTotal +=$rowSub;
+                                            $totalGrandTotal +=$rowTotal;
+                                        @endphp
+                                        <tr>
+                                            <td class="text-muted small">{{ $index + 1 }}</td>
+                                            <td class="text-muted small">{{ $item->parameter->scopeType->name ?? '-' }}</td>
+                                            <td class="text-muted small text-uppercase">{{ $item->parameter->scopeTable->name ?? 'Analiz' }}</td>
+                                            <td class="text-start ps-2 fw-bold text-dark small">{{ $item->parameter->name ?? '-' }}</td>
+                                            <td class="small">{{ number_format($item->parameter->min_value ?? 0, 2, ',', '.') }}</td>
+                                            
+                                            <td class="text-center fw-bold small">{{ number_format($item->quantity, 0) }}</td>
+                                            <td class="text-end pe-2 fw-bold small">{{ number_format($item->unit_price, 2, ',', '.') }}</td>
+                                            <td class="small fw-bold text-muted">{{ $offer->currency ?? 'TL' }}</td>
+                                            
+                                            <td class="text-center small">%{{ number_format($item->discount_rate ?? 0, 0) }}</td>
+                                            <td class="text-end pe-2 text-danger small">{{ number_format($rowDisc, 2, ',', '.') }}</td>
+                                            
+                                            <td class="text-end pe-2 fw-bold small">{{ number_format($rowSub, 2, ',', '.') }}</td>
+                                            <td class="text-center small">%{{ number_format($item->tax_rate ?? 20, 0) }}</td>
+                                            <td class="text-end pe-2 fw-bold text-primary small">{{ number_format($rowTotal, 2, ',', '.') }}</td>
+                                        </tr>
+                                    @endforeach
+                                @else
                                     <tr>
                                         <td colspan="13" class="py-5 text-muted">Henüz parametre eklenmemiş.</td>
                                     </tr>
-                                @endforelse
+                                @endif
                             </tbody>
-                            @if($offer->items->count() > 0)
+
+                            @if ($offer->items &&$offer->items->count() > 0)
                             <tfoot class="bg-light fw-bold border-top-2">
                                 <tr>
                                     <td colspan="5" class="text-end pe-3 text-uppercase small">Genel Toplam</td>
@@ -336,11 +340,11 @@
                         <ul class="list-group">
                             <li class="list-group-item small">
                                 <strong>Oluşturulma:</strong> {{ $offer->created_at ? $offer->created_at->format('d.m.Y H:i') : '-' }}
-                                @if($offer->creator)
+                                @if ($offer->creator)
                                     <span class="text-muted">- {{ $offer->creator->name }}</span>
                                 @endif
                             </li>
-                            @if($offer->updated_at && $offer->updated_at != $offer->created_at)
+                            @if ($offer->updated_at && $offer->updated_at !=$offer->created_at)
                             <li class="list-group-item small">
                                 <strong>Son Güncelleme:</strong> {{ $offer->updated_at->format('d.m.Y H:i') }}
                             </li>
@@ -358,51 +362,65 @@
                 </div>
 
                 {{-- TEKLİF REVİZE TARİHÇESİ TABI --}}
-<div class="tab-pane fade" id="tabRevisions">
-    <div class="p-3">
-        <div class="table-responsive">
-            <table class="table table-sm table-bordered mb-0 small text-center align-middle">
-                <thead class="bg-light-soft text-dark text-nowrap">
-                    <tr>
-                        <th width="100">Revizyon</th>
-                        <th width="160">İşlem Tarihi</th>
-                        <th width="180">İşlemi Yapan</th>
-                        <th class="text-start ps-3">Revizyon Gerekçesi / Açıklama (ISO 17025)</th>
-                        <th width="140">Eski Sürüm PDF</th> {{-- YENİ BAŞLIK --}}
-                    </tr>
-                </thead>
-                <tbody class="bg-white">
-                    @forelse($offer->revisions as $rev)
-                        <tr>
-                            <td><span class="badge bg-danger px-2 py-1">R{{ $rev->revision_number }}</span></td>
-                            <td class="text-muted">{{ $rev->created_at->format('d.m.Y H:i') }}</td>
-                            <td class="fw-bold text-secondary"><i class="fas fa-user me-1 small"></i>{{ $rev->user->name ?? '-' }}</td>
-                            <td class="text-start ps-3 text-dark fw-bold">{{ $rev->revision_note ?? 'Açıklama belirtilmedi.' }}</td>
-                            
-                            {{-- YENİ SÜTUN: ESKİ PDF İNDİRME BUTONU --}}
-                            <td>
-                                @if($rev->pdf_path)
-                                    <a href="{{ asset('storage/' . $rev->pdf_path) }}" target="_blank" class="btn btn-xs btn-outline-danger shadow-sm fw-bold">
-                                        <i class="fas fa-file-pdf me-1"></i> İNDİR
-                                    </a>
-                                @else
-                                    <span class="text-muted" style="font-size: 0.70rem;">Arşiv Bulunamadı</span>
-                                @endif
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="5" class="py-5 text-muted">
-                                <i class="fas fa-info-circle fa-2x mb-2 d-block opacity-50"></i>
-                                Bu teklife ait henüz bir revizyon geçmişi bulunmamaktadır (İlk sürüm).
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+                <div class="tab-pane fade" id="tabRevisions">
+                    <div class="p-3">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0 small text-center align-middle">
+                                <thead class="bg-light-soft text-dark text-nowrap">
+                                    <tr>
+                                        <th width="100">Revizyon</th>
+                                        <th width="160">İşlem Tarihi</th>
+                                        <th width="180">İşlemi Yapan</th>
+                                        <th class="text-start ps-3">Revizyon Gerekçesi / Açıklama (ISO 17025)</th>
+                                        <th width="140">Eski Sürüm PDF</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="bg-white">
+                                    {{-- FORELSE YERİNE SAĞLAM IF VE FOREACH YAPISI --}}
+                                    @if ($offer->revisions &&$offer->revisions->count() > 0)
+                                        @foreach ($offer->revisions as $rev)
+
+                                            <tr>
+                                                <td><span class="badge bg-danger px-2 py-1">R{{ $rev->revision_number }}</span></td>
+                                                <td class="text-muted">{{ $rev->created_at->format('d.m.Y H:i') }}</td>
+                                                <td class="fw-bold text-secondary"><i class="fas fa-user me-1 small"></i>{{ $rev->user->name ?? '-' }}</td>
+                                                <td class="text-start ps-3 text-dark fw-bold">{{ $rev->revision_note ?? 'Açıklama belirtilmedi.' }}</td>
+                                                
+                                                <td class="text-nowrap">
+                                                    @if ($rev->pdf_path)
+                                                        <a href="{{ asset('storage/' . $rev->pdf_path) }}" target="_blank" class="btn btn-xs btn-outline-danger shadow-sm fw-bold">
+                                                            <i class="fas fa-file-pdf me-1"></i> İNDİR
+                                                        </a>
+                                                    @else
+                                                        <span class="text-muted" style="font-size: 0.70rem;">Arşiv Bulunamadı</span>
+                                                    @endif
+
+                                                    {{-- YENİ EKLENEN İPTAL ET BUTONU (Sadece son revizyonda çıkar) --}}
+                                                    @if ($loop->first)
+                                                        <button type="button" class="btn btn-xs btn-outline-warning shadow-sm fw-bold ms-1" onclick="rollbackRevision({{ $offer->id }}, {{$rev->id }})" title="Bu revizyonu sil ve bir öncekine dön">
+                                                            <i class="fas fa-undo me-1"></i> İPTAL ET
+                                                        </button>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    @else
+                                        <tr>
+                                            <td colspan="5" class="py-5 text-muted">
+                                                <i class="fas fa-info-circle fa-2x mb-2 d-block opacity-50"></i>
+                                                Bu teklife ait henüz bir revizyon geçmişi bulunmamaktadır (İlk sürüm).
+                                            </td>
+                                        </tr>
+                                    @endif
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
         </div>
     </div>
-</div>
 
     {{-- SAĞ ALT FİNANSAL ÖZET --}}
     <div class="row mt-3 justify-content-end pb-5">
@@ -411,7 +429,6 @@
                 <table class="table table-sm table-bordered bg-light mb-0 small fw-bold">
                     <tr>
                         <td class="bg-light-soft text-muted py-2 w-50">Net Tutar</td>
-                        {{-- Net Tutar: Ara Toplam (İskonto Düşülmüş) + İskonto --}}
                         <td class="text-end pe-3 fs-6">{{ number_format(($offer->subtotal ?? 0) + ($offer->discount_total ?? 0), 2, ',', '.') }}</td>
                     </tr>
                     <tr>
@@ -458,15 +475,15 @@
                 <p class="text-muted mb-4 text-center">Lütfen yazdırmak için bir şablon seçin:</p>
                 <div class="row g-3" id="templateList">
                     @php
-                        // Tüm şablonları çekiyoruz.
                         $templates = \App\Models\OfferTemplate::all();
                     @endphp
 
-                    @if($templates->count() > 0)
-                        @foreach($templates as $template)
+                    @if ($templates->count() > 0)
+                        @foreach ($templates as $template)
+
                         <div class="col-md-4 col-sm-6">
                             <div class="template-item" onclick="selectPrintTemplate({{ $template->id }})">
-                                @if($template->type == 'odt')
+                                @if ($template->type == 'odt')
                                     <i class="fas fa-file-word text-primary"></i>
                                 @else
                                     <i class="fas fa-file-pdf text-danger"></i>
@@ -495,9 +512,9 @@
 
 @push('scripts')
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
 <script>
-// Değişkenleri window nesnesine bağlayarak global kapsama alıyoruz
 window.selectedOfferId = null;
 window.selectedDownloadType = 'odt';
 
@@ -510,12 +527,10 @@ $(document).ready(function() {
     };
 });
 
-// Modalı Açma Fonksiyonu (Bootstrap 5 Native - jQuery Çakışmalarından Etkilenmez)
 window.openPrintTemplateModal = function(offerId, type) {
     window.selectedOfferId = offerId;
-    window.selectedDownloadType = type; // 'odt' veya 'pdf'
+    window.selectedDownloadType = type; 
     
-    // Modal başlığını dinamik olarak seçime göre değiştiriyoruz
     let titleElement = document.querySelector('#printTemplateModal .modal-title');
     if (titleElement) {
         if (type === 'pdf') {
@@ -525,7 +540,6 @@ window.openPrintTemplateModal = function(offerId, type) {
         }
     }
     
-    // Bootstrap 5 yerel seçicisi ile modalı tetikliyoruz
     let modalEl = document.getElementById('printTemplateModal');
     if (modalEl) {
         let modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -533,7 +547,6 @@ window.openPrintTemplateModal = function(offerId, type) {
     }
 };
 
-// Şablon Seç ve İndir Fonksiyonu
 window.selectPrintTemplate = function(templateId) {
     if (!window.selectedOfferId) {
         toastr.error('Teklif seçilmedi');
@@ -542,7 +555,6 @@ window.selectPrintTemplate = function(templateId) {
     
     let downloadUrl = '';
     
-    // Basılan butona göre doğru rotayı hazırla
     if (window.selectedDownloadType === 'pdf') {
         downloadUrl = `/admin/offers/${window.selectedOfferId}/print/${templateId}`;
         toastr.info('PDF dosyası LibreOffice ile hazırlanıyor, lütfen 3-5 saniye bekleyin...');
@@ -551,15 +563,31 @@ window.selectPrintTemplate = function(templateId) {
         toastr.success('Teklif dosyası hazırlanıyor, indirme başlayacak...');
     }
     
-    // İndirme işlemini başlat
     window.location.href = downloadUrl;
     
-    // İşlem bitince modalı yerel JS ile kapatıyoruz
     let modalEl = document.getElementById('printTemplateModal');
     if (modalEl) {
         let modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
         modalInstance.hide();
     }
+};
+
+// YENİ EKLENEN: REVİZYON GERİ ALMA FONKSİYONU
+window.rollbackRevision = function(offerId, revisionId) {
+    if (!confirm('Bu revizyonu iptal etmek istediğinize emin misiniz? Teklif numarası bir önceki sürüme (Örn: R2 ise R1) dönecektir.Not: Eğer revizyonda kalem/fiyat değişikliği yaptıysanız, eski fiyatlar otomatik geri gelmez, manuel düzeltmeniz gerekir.')) {
+        return;
+    }
+
+    axios.post(`/admin/offers/${offerId}/rollback-revision/${revisionId}`, {
+        _token: '{{ csrf_token() }}'
+    })
+    .then(res => {
+        toastr.success(res.data.message);
+        setTimeout(() => { location.reload(); }, 1500);
+    })
+    .catch(err => {
+        toastr.error(err.response?.data?.message || 'Geri alma işlemi başarısız oldu!');
+    });
 };
 </script>
 @endpush

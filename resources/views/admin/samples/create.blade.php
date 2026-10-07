@@ -139,9 +139,13 @@
                                         <input class="form-check-input" type="radio" name="printer_type" id="printerV1" value="v1" checked style="cursor:pointer;">
                                         <label class="form-check-label small fw-bold" for="printerV1" style="cursor:pointer;">Standart</label>
                                     </div>
-                                    <div class="form-check form-check-inline mb-0 me-0">
+                                    <div class="form-check form-check-inline mb-0">
                                         <input class="form-check-input" type="radio" name="printer_type" id="printerV2" value="v2" style="cursor:pointer;">
                                         <label class="form-check-label small fw-bold text-primary" for="printerV2" style="cursor:pointer;">GoDEX 4'lü</label>
+                                    </div>
+                                    <div class="form-check form-check-inline mb-0 me-0">
+                                        <input class="form-check-input" type="radio" name="printer_type" id="printerV3" value="v3" style="cursor:pointer;">
+                                        <label class="form-check-label small fw-bold text-success" for="printerV3" style="cursor:pointer;">GoDEX (V3)</label>
                                     </div>
                                 </div>
                                 <button class="btn btn-sm btn-dark shadow-sm w-100" id="btnPrintSelected">
@@ -517,6 +521,10 @@
                         <div class="form-check form-check-inline mb-0">
                             <input class="form-check-input modal-printer-type" type="radio" name="modal_printer_type" id="mPrintV2" value="v2" style="cursor:pointer;">
                             <label class="form-check-label fw-bold text-primary" for="mPrintV2" style="cursor:pointer;">GoDEX 4'lü</label>
+                        </div>
+                        <div class="form-check form-check-inline mb-0 me-0">
+                            <input class="form-check-input modal-printer-type" type="radio" name="modal_printer_type" id="mPrintV3" value="v3" style="cursor:pointer;">
+                            <label class="form-check-label fw-bold text-success" for="mPrintV3" style="cursor:pointer;">GoDEX (V3)</label>
                         </div>
                     </div>
                     <div>
@@ -1034,6 +1042,7 @@ $(document).ready(function() {
 
     $('#checkAllItems').change(function() { $('.item-check').prop('checked', $(this).prop('checked')); });$(document).on('change', '#checkAllSamples', function() { $('.sample-check').prop('checked',$(this).prop('checked')); });
 
+    // ANA SAYFA BARKOD YAZDIRMA BUTONU
     $('#btnPrintSelected').click(function() {
         let selectedSamples = [];
         $('.sample-check:checked').each(function() { selectedSamples.push($(this).val()); });
@@ -1046,7 +1055,13 @@ $(document).ready(function() {
 
         let ids = selectedSamples.join(',');
         let printerType = $('input[name="printer_type"]:checked').val();
-        let url = printerType === 'v2' ? "/admin/samples/print-bulk-v2?ids=" + ids : "/admin/samples/print-bulk?ids=" + ids;
+        
+        let url = "/admin/samples/print-bulk?ids=" + ids; // Varsayılan (v1)
+        if (printerType === 'v3') {
+            url = "/admin/samples/print-bulk-v3?ids=" + ids;
+        } else if (printerType === 'v2') {
+            url = "/admin/samples/print-bulk-v2?ids=" + ids;
+        }
         
         window.open(url, 'TopluYazdir', 'width=1000,height=600,scrollbars=yes');
     });
@@ -1124,6 +1139,7 @@ $(document).ready(function() {
         }
     });
 
+    // MODAL İÇİ BARKOD YAZDIRMA BUTONU
     $('#btnModalPrintSelected').click(function() {
         let selectedIds = [];
         
@@ -1146,7 +1162,14 @@ $(document).ready(function() {
         let printerType = $('input[name="modal_printer_type"]:checked').val();
         let ids = selectedIds.join(',');
         
-        let url = printerType === 'v2' ? "/admin/samples/print-bulk-v2?ids=" + ids : "/admin/samples/print-bulk?ids=" + ids;
+        // --- YENİ V3 DESTEKLİ URL MANTIĞI ---
+        let url = "/admin/samples/print-bulk?ids=" + ids; // Varsayılan (v1)
+        if (printerType === 'v3') {
+            url = "/admin/samples/print-bulk-v3?ids=" + ids;
+        } else if (printerType === 'v2') {
+            url = "/admin/samples/print-bulk-v2?ids=" + ids;
+        }
+        
         window.open(url, 'TopluYazdir', 'width=1000,height=600,scrollbars=yes');
     });
 

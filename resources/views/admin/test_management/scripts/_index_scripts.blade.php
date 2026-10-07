@@ -124,6 +124,94 @@ $(document).ready(function() {
         });
     }
 
+    function normalizeAnalysisText(value) {
+        return String(value || '')
+            .toLocaleLowerCase('tr-TR')
+            .replace(/İ/g, 'i')
+            .replace(/ı/g, 'i')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function analysisMethodMatches(fullText, selectedText) {
+        const full = normalizeAnalysisText(fullText);
+        const selected = normalizeAnalysisText(selectedText);
+
+        if (!full || !selected) return false;
+
+        const methodRegex = /(epa\s*(?:metot\s*)?\d+[a-z]*|ts\s*iso\s*[\d-]+|ts\s*en\s*[\d-]+|metot\s*\d+|sm\s*\d+[a-z]*|cen\/ts\s*[\d-]+)/gi;
+        const fullMethods = full.match(methodRegex) || [];
+        const selectedMethods = selected.match(methodRegex) || [];
+
+        if (selectedMethods.length > 0) {
+            return selectedMethods.some(selectedMethod =>
+                fullMethods.some(fullMethod =>
+                    normalizeAnalysisText(fullMethod) === normalizeAnalysisText(selectedMethod)
+                )
+            );
+        }
+
+        return full.includes(selected);
+    }
+
+    function parseSampleFieldData(sample) {
+        let fieldData = sample && sample.field_data ? sample.field_data : {};
+
+        if (typeof fieldData === 'string') {
+            try {
+                fieldData = JSON.parse(fieldData);
+            } catch (e) {
+                fieldData = {};
+            }
+        }
+
+        if (!fieldData || typeof fieldData !== 'object') fieldData = {};
+
+        const fieldEquipment = fieldData.field_equipment;
+
+        return {
+            raw: fieldData,
+            fieldEquipment: fieldEquipment && typeof fieldEquipment === 'object'
+                ? fieldEquipment
+                : {}
+        };
+    }
+
+    function findOfferItemForSample(sample, offerItems) {
+        const contentStr = sample.analysis_summary || sample.description || '';
+        const normalizedContent = normalizeAnalysisText(contentStr);
+        const fieldData = parseSampleFieldData(sample);
+        const fieldEquipment = fieldData.fieldEquipment;
+        const fieldParameterIds = Object.keys(fieldEquipment).map(id => String(id));
+
+        // En güvenilir eşleştirme: saha kaydındaki ScopeParameter ID'si.
+        let item = offerItems.find(function (offerItem) {
+            return offerItem && offerItem.parameter &&
+                fieldParameterIds.includes(String(offerItem.parameter.id));
+        });
+        if (item) return item;
+
+        // Eski kayıtlar için parametre adına göre eşleştirme.
+        item = offerItems.find(function (offerItem) {
+            return offerItem && offerItem.parameter &&
+                normalizeAnalysisText(offerItem.parameter.name) === normalizedContent;
+        });
+        if (item) return item;
+
+        // EPA 5 gibi analysis_methods içindeki metotlara göre eşleştirme.
+        return offerItems.find(function (offerItem) {
+            if (!offerItem || !offerItem.parameter) return false;
+
+            const parameter = offerItem.parameter;
+            const fullText = [
+                parameter.name || '',
+                parameter.analysis_methods || ''
+            ].join(' ');
+
+            return analysisMethodMatches(fullText, contentStr);
+        }) || null;
+    }
+
     function processRawData(res) {
         let tempData = [];
         uniqueParams = new Set();
@@ -140,10 +228,10 @@ $(document).ready(function() {
         }
 
         samples.forEach(sample => {
-            let contentStr = sample.analysis_summary || sample.description || '';
-            let item = offerItems.find(i => i.parameter && i.parameter.name.trim().toLowerCase() === contentStr.trim().toLowerCase());
+            const contentStr = sample.analysis_summary || sample.description || '';
+            const item = findOfferItemForSample(sample, offerItems);
             
-            if(item && item.parameter) {
+            if (item && item.parameter) {
                 uniqueParams.add(item.parameter.name);
                 
                 let existingOrder = sample.work_orders ? sample.work_orders.find(wo => wo.scope_parameter_id == item.parameter.id) : null;
@@ -187,7 +275,7 @@ $(document).ready(function() {
                     } catch(e) {}
                     
                     let fieldEq = fieldDataObj.field_equipment || {};
-                    let sahaJsonStr = fieldEq[item.parameter.id];
+                    let sahaJsonStr = fieldEq[String(item.parameter.id)] || fieldEq[item.parameter.id];
                     
                     // Sahadan gelen bir JSON (Filtre ölçümü) verisi varsa
                     if (sahaJsonStr) {

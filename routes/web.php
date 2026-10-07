@@ -479,6 +479,9 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
             Route::get('offers/{offer}/print/{template}', [OfferTemplateController::class, 'exportPdf'])->name('offers.print');
             Route::get('offers/{offer}/download-odt/{template}', [OfferTemplateController::class, 'downloadProposal'])->name('offers.download-odt');
             Route::get('offers/{offer}/export/excel', [OfferController::class, 'exportExcel'])->name('offers.export.excel');
+            
+            // YENİ EKLENEN: Teklif revizyonunu geri alma (İptal Etme) rotası
+            Route::post('offers/{offer}/rollback-revision/{revision}', [OfferController::class, 'rollbackRevision'])->name('offers.rollback-revision');
         });
 
         // --- NUMUNE İŞLEMLERİ ---
@@ -491,6 +494,7 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
             Route::get('/print-bulk', 'printBulk')->name('print-bulk');
             Route::get('/search-parameters', 'searchParameters')->name('search-parameters');
             Route::get('/print-bulk-v2', 'printBulkV2')->name('print-bulk-v2');
+            Route::get('/print-bulk-v3', 'printBulkV3')->name('print-bulk-v3');
             Route::post('/store-delivery-plan', 'storeDeliveryPlan')->name('store-delivery-plan');
             Route::get('/print-delivery/{plan_id}', 'printDelivery')->name('print-delivery');
             

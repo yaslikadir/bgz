@@ -48,13 +48,32 @@
                                         <span class="input-group-text bg-light fw-bold">Filtre No</span>
                                         <input type="text" name="filters[{{$i}}][filter_no]" id="f_input_{{$i}}" class="form-control border-primary fw-bold text-dark" placeholder="No Yaz...">
                                         <button class="btn btn-outline-primary dropdown-toggle fw-bold" type="button" data-bs-toggle="dropdown" tabindex="-1">Eskilerden Seç</button>
-                                        <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="max-height: 200px; overflow-y: auto;">
+                                        <ul class="dropdown-menu dropdown-menu-end shadow-sm rf-dropdown-menu" style="max-height: 260px; overflow-y: auto; min-width: 230px;">
+                                            <li class="px-2 pb-2 rf-search-wrapper">
+                                                <input type="search"
+                                                       class="form-control form-control-sm rf-search"
+                                                       placeholder="Filtre no ara..."
+                                                       autocomplete="off"
+                                                       data-target="#f_input_{{$i}}">
+                                            </li>
+                                            <li class="rf-empty-search d-none">
+                                                <span class="dropdown-item text-muted small">Eşleşen filtre bulunamadı.</span>
+                                            </li>
                                             @if(isset($reusableFilters) && count($reusableFilters) > 0)
                                                 @foreach($reusableFilters as $rf)
-                                                    <li><a class="dropdown-item rf-picker" href="#" data-target="#f_input_{{$i}}" data-val="{{ $rf }}"><i class="fas fa-history text-muted me-2"></i>{{ $rf }}</a></li>
+                                                    <li class="rf-option">
+                                                        <a class="dropdown-item rf-picker"
+                                                           href="#"
+                                                           data-target="#f_input_{{$i}}"
+                                                           data-val="{{ $rf }}">
+                                                            <i class="fas fa-history text-muted me-2"></i>{{ $rf }}
+                                                        </a>
+                                                    </li>
                                                 @endforeach
                                             @else
-                                                <li><span class="dropdown-item text-muted small">Kayıtlı eski filtre yok</span></li>
+                                                <li class="rf-no-data">
+                                                    <span class="dropdown-item text-muted small">Kayıtlı eski filtre yok</span>
+                                                </li>
                                             @endif
                                         </ul>
                                     </div>

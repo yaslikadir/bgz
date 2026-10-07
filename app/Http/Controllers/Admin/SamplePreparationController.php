@@ -621,7 +621,7 @@ class SamplePreparationController extends Controller
     public function fieldEquipmentBarcode(Request $request, $offer_id)
     {
         $barcode = trim((string) $request->input('barcode', ''));
-        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 1000);
         $parameterId = trim((string) $request->input('parameter_id', ''));
         $columnBarcode = trim((string) $request->input('column_barcode', ''));
         $columnParameter = trim((string) $request->input('column_parameter', ''));
@@ -634,8 +634,14 @@ class SamplePreparationController extends Controller
         $items = collect(optional($offerForItems)->items ?? []);
         
         $filteredItems = $items->filter(function ($item) {
-            $pName = optional($item->parameter)->name ?? '';
-            return preg_match('/toz|partikül|epa|ağır metal/ui', $pName);
+            $parameter = $item->parameter;
+            $pName = (string) (optional($parameter)->name ?? '');
+            $methods = (string) (optional($parameter)->analysis_methods ?? '');
+            $combined = $pName . ' ' . $methods;
+
+            // Hedef bilgi parametre adında veya analiz metotları alanında bulunabilir.
+            // Örnek: "Toz" + "... EPA 5 EPA 17".
+            return preg_match('/toz|partikül|epa|ağır metal/ui', $combined);
         });
 
         $samplesQuery = \App\Models\Sample::query()
@@ -656,11 +662,14 @@ class SamplePreparationController extends Controller
             });
         }
 
-        $allSamples = $samplesQuery->with(['offer.items.parameter', 'workOrders'])->get();
+        // 1. GÜNCELLEME: Tüm ilişkileri (WorkOrders ve alt parametreler) dahil ediyoruz
+        $allSamples = $samplesQuery->with(['offer.items.parameter', 'workOrders.method', 'workOrders.parameter'])->get();
 
         $offer = $allSamples->first()->offer ?? $offerForItems;
 
         $extractedMethods = [];
+        
+        // --- ADIM 1: TEKLİF KALEMLERİNDEN PARAMETRELERİ ÇEK (Eski Mantık) ---
         foreach ($filteredItems as $item) {
             $pName = (string) optional($item->parameter)->name;
             $methodsStr = (string) optional($item->parameter)->analysis_methods;
@@ -679,6 +688,50 @@ class SamplePreparationController extends Controller
                 $cleanName = trim(preg_replace('/-.*/', '', $cleanName));
                 if(!empty($cleanName)) {
                     $extractedMethods[$cleanName] = $cleanName;
+                }
+            }
+        }
+
+        // --- ADIM 2: EKSİK OLAN KISIM BURASIYDI! İŞ EMİRLERİNDEN (WORK ORDERS) PARAMETRELERİ ÇEKİP DROPDOWN'A EKLİYORUZ ---
+        foreach ($allSamples as $sample) {
+            if ($sample->workOrders && $sample->workOrders->count() > 0) {
+                foreach ($sample->workOrders as $wo) {
+                    $parameter = $wo->parameter;
+                    $pName = (string) (
+                        $wo->param_name
+                        ?? $wo->parameter_name
+                        ?? optional($parameter)->name
+                        ?? ''
+                    );
+
+                    $methodsStr = trim(implode(' ', array_filter([
+                        $wo->method_name ?? null,
+                        optional($wo->method)->code ?? null,
+                        optional($wo->method)->name ?? null,
+                        optional($parameter)->analysis_methods ?? null,
+                    ])));
+
+                    $combined = $pName . ' ' . $methodsStr;
+
+                    // Metot adı param_name yerine method_name veya ilişkili
+                    // parametrenin analysis_methods alanında tutulabilir.
+                    if (!preg_match('/toz|partikül|epa|ağır metal/ui', $combined)) {
+                        continue;
+                    }
+
+                    preg_match_all('/(EPA\s*(?:Metot\s*)?\d+[A-Za-z]*|TS\s*ISO\s*\d+|TS\s*EN\s*[\d\-]+|Metot\s*\d+|SM\s*\d+[A-Z]*|CEN\/TS\s*\d+)/ui', $combined, $matches);
+
+                    if (!empty($matches[0])) {
+                        foreach ($matches[0] as $match) {
+                            $cleanMatch = mb_strtoupper(preg_replace('/\s+/', ' ', trim($match)), 'UTF-8');
+                            $extractedMethods[$cleanMatch] = $cleanMatch;
+                        }
+                    } else {
+                        $cleanName = trim(preg_replace('/-.*/', '', preg_replace('/—.*/', '', $pName)));
+                        if(!empty($cleanName)) {
+                            $extractedMethods[$cleanName] = $cleanName;
+                        }
+                    }
                 }
             }
         }
@@ -703,32 +756,11 @@ class SamplePreparationController extends Controller
             return empty($matches[0]) && $normalizeMethodToken($value) === $selected;
         };
 
+        // --- ADIM 3: NUMUNELERİ TABLO İÇİN HAZIRLAMA (WORK ORDER BAZLI) ---
         $payloadSamples = [];
 
         foreach ($allSamples as $sample) {
             $summary = trim((string) ($sample->analysis_summary ?? $sample->description ?? ''));
-            
-            $matchedItems = $filteredItems->filter(function ($item) use ($summary, $parameterId, $matchesSelectedMethod, $normalizeMethodToken) {
-                $methods = (string) optional($item->parameter)->analysis_methods;
-                $parameterName = (string) optional($item->parameter)->name;
-                $fullParamString = $parameterName . ' ' . $methods;
-                
-                if ($parameterId !== '') {
-                    return $normalizeMethodToken($parameterName) === $normalizeMethodToken($parameterId)
-                        || $matchesSelectedMethod($fullParamString, $parameterId);
-                }
-
-                if ($summary === '') return true;
-                
-                return stripos($summary, $methods) !== false
-                    || stripos($summary, $parameterName) !== false
-                    || stripos($methods, $summary) !== false
-                    || stripos($parameterName, $summary) !== false;
-            });
-
-            if ($parameterId === '' && $matchedItems->isEmpty() && $filteredItems->count() === 1) {
-                $matchedItems = $filteredItems;
-            }
 
             $fieldData = $sample->field_data;
             if (is_string($fieldData)) {
@@ -740,26 +772,128 @@ class SamplePreparationController extends Controller
                 : [];
 
             $workOrders = [];
-            foreach ($matchedItems as $item) {
-                $parameter = $item->parameter;
-                $paramId = $item->scope_parameter_id ?? optional($parameter)->id;
-                if (!$paramId) continue;
 
-                $savedValue = $savedFields[(string) $paramId] ?? '{}';
-                if (is_array($savedValue)) {
-                    $savedValue = json_encode($savedValue, JSON_UNESCAPED_UNICODE);
+            // Eğer numuneye ait iş emri (Work Order) varsa doğrudan onu listele
+            if ($sample->workOrders && $sample->workOrders->count() > 0) {
+                foreach ($sample->workOrders as $wo) {
+                    $parameter = $wo->parameter;
+                    $pName = (string) (
+                        $wo->param_name
+                        ?? $wo->parameter_name
+                        ?? optional($parameter)->name
+                        ?? ''
+                    );
+
+                    $woMethodText = trim(implode(' ', array_filter([
+                        $wo->method_name ?? null,
+                        optional($wo->method)->code ?? null,
+                        optional($wo->method)->name ?? null,
+                        optional($parameter)->analysis_methods ?? null,
+                    ])));
+
+                    $workOrderSearchText = $pName . ' ' . $woMethodText;
+
+                    if (!preg_match('/toz|partikül|epa|ağır metal/ui', $workOrderSearchText)) {
+                        continue;
+                    }
+
+                    $fullParamString = $workOrderSearchText;
+                    
+                    // Modal içindeki dropdown'dan parametre seçildiyse eşleşmeyi kontrol et
+                    if ($parameterId !== '') {
+                        if ($normalizeMethodToken($pName) !== $normalizeMethodToken($parameterId) && 
+                            !$matchesSelectedMethod($fullParamString, $parameterId)) {
+                            continue;
+                        }
+                    }
+
+                    $paramId = $wo->param_id ?? $wo->parameter_id ?? $wo->scope_parameter_id ?? optional($parameter)->id;
+                    if (!$paramId) continue;
+
+                    $savedValue = $savedFields[(string) $paramId] ?? '{}';
+                    if (is_array($savedValue)) {
+                        $savedValue = json_encode($savedValue, JSON_UNESCAPED_UNICODE);
+                    }
+
+                    $workOrders[] = [
+                        'wo_id' => $wo->id,
+                        'offer_item_id' => null,
+                        'param_id' => $paramId,
+                        'param_name' => trim($pName),
+                        'method_id' => $wo->method_id ?? $wo->analysis_method_id ?? $wo->method_used ?? optional($wo->method)->id,
+                        'method_name' => $wo->method_name ?? (optional($wo->method)->code . ' - ' . optional($wo->method)->name),
+                        'result_value' => $savedValue ?: '{}',
+                        'storage_type' => 'sample.field_data',
+                    ];
+                }
+            } else {
+                // İş emri yoksa teklif kalemlerinden eşleşme ara.
+                // EPA 5, "... EPA 5 EPA 17" gibi uzun bir metot listesinin
+                // içindeki ayrı bir token olarak değerlendirilir.
+                $matchedItems = $filteredItems->filter(function ($item) use (
+                    $summary,
+                    $parameterId,
+                    $matchesSelectedMethod,
+                    $normalizeMethodToken
+                ) {
+                    $parameter = $item->parameter;
+                    $methods = (string) optional($parameter)->analysis_methods;
+                    $parameterName = (string) optional($parameter)->name;
+                    $fullParamString = trim($parameterName . ' ' . $methods);
+
+                    if ($parameterId !== '') {
+                        return $normalizeMethodToken($parameterName)
+                                === $normalizeMethodToken($parameterId)
+                            || $matchesSelectedMethod(
+                                $fullParamString,
+                                $parameterId
+                            );
+                    }
+
+                    if ($summary === '') {
+                        return true;
+                    }
+
+                    // Standart EPA/TS/SM/CEN metotları için token eşleşmesi.
+                    if ($matchesSelectedMethod($fullParamString, $summary)) {
+                        return true;
+                    }
+
+                    // Eski ve standart dışı kayıtlar için normalize edilmiş
+                    // metin eşleşmesini koru.
+                    $summaryNormalized = $normalizeMethodToken($summary);
+                    $fullNormalized = $normalizeMethodToken($fullParamString);
+                    $parameterNormalized = $normalizeMethodToken($parameterName);
+
+                    return str_contains($fullNormalized, $summaryNormalized)
+                        || str_contains($parameterNormalized, $summaryNormalized);
+                });
+
+                if ($parameterId === '' && $matchedItems->isEmpty() && $filteredItems->count() === 1) {
+                    $matchedItems = $filteredItems;
                 }
 
-                $workOrders[] = [
-                    'wo_id' => null, 
-                    'offer_item_id' => $item->id,
-                    'param_id' => $paramId,
-                    'param_name' => $summary !== '' ? $summary : (optional($parameter)->name ?? ''),
-                    'method_id' => null,
-                    'method_name' => optional($parameter)->analysis_methods ?? '',
-                    'result_value' => $savedValue ?: '{}',
-                    'storage_type' => 'sample.field_data',
-                ];
+                foreach ($matchedItems as $item) {
+                    $parameter = $item->parameter;
+                    $paramId = $item->scope_parameter_id ?? optional($parameter)->id;
+                    if (!$paramId) continue;
+
+                    $savedValue = $savedFields[(string) $paramId] ?? '{}';
+                    if (is_array($savedValue)) {
+                        $savedValue = json_encode($savedValue, JSON_UNESCAPED_UNICODE);
+                    }
+
+                    $workOrders[] = [
+                        'wo_id' => null, 
+                        'offer_item_id' => $item->id,
+                        'param_id' => $paramId,
+                        'param_name' => $summary !== '' ? $summary : (optional($parameter)->name ?? ''),
+                        'method_id' => null,
+                        'method_name' => optional($parameter)->analysis_methods ?? '',
+                        'result_value' => $savedValue ?: '{}',
+                        'storage_type' => 'sample.field_data',
+                    ];
+                }
             }
 
             if (!empty($workOrders)) {
@@ -818,6 +952,303 @@ class SamplePreparationController extends Controller
             ],
         ]);
     }
+
+    public function saveFilterStock(Request $request)
+{
+    $validated = $request->validate([
+        'method_id' => [
+            'required',
+            'integer',
+            'exists:analysis_methods,id',
+        ],
+
+        'tartim_tarihi' => [
+            'nullable',
+            'date',
+        ],
+
+        'tartimi_yapan' => [
+            'nullable',
+            'string',
+            'max:255',
+        ],
+
+        'filters' => [
+            'required',
+            'array',
+        ],
+
+        'filters.*.filter_no' => [
+            'nullable',
+            'string',
+            'max:100',
+        ],
+
+        'filters.*.nem_ilk' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.sicaklik_ilk' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.t1_ilk' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.t2_ilk' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.t3_ilk' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.ortalama_ilk' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.nem_kapsul' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.sicaklik_kapsul' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.t1_kapsul' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.t2_kapsul' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.t3_kapsul' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+
+        'filters.*.ortalama_kapsul' => [
+            'nullable',
+            'string',
+            'max:50',
+        ],
+    ]);
+
+    try {
+        $savedCount = 0;
+        $skippedFilters = [];
+
+        \Illuminate\Support\Facades\DB::transaction(function () use (
+            $validated,
+            &$savedCount,
+            &$skippedFilters
+        ) {
+            /*
+            |--------------------------------------------------------------------------
+            | Virgüllü sayıları veritabanına uygun hale getirir.
+            | Örnek: 0,09545 -> 0.09545
+            |--------------------------------------------------------------------------
+            */
+            $toDecimal = static function ($value) {
+                if ($value === null || trim((string) $value) === '') {
+                    return null;
+                }
+
+                return str_replace(',', '.', trim((string) $value));
+            };
+
+            foreach (($validated['filters'] ?? []) as $filter) {
+                $filterNo = trim((string) ($filter['filter_no'] ?? ''));
+
+                /*
+                |--------------------------------------------------------------------------
+                | Filtre numarası boş olan kutular kaydedilmez.
+                |--------------------------------------------------------------------------
+                */
+                if ($filterNo === '') {
+                    continue;
+                }
+
+                /*
+                |--------------------------------------------------------------------------
+                | Aynı filtre numarasına ait boşta bekleyen kayıt varsa
+                | tekrar stok oluşturulmaz.
+                |
+                | is_used değerleri:
+                | 0 = Depoda boşta
+                | 1 = Kullanılmış / analiz bitti
+                | 2 = Sahada kullanımda
+                |--------------------------------------------------------------------------
+                */
+                $alreadyAvailable = \App\Models\FilterStock::where(
+                    'filter_no',
+                    $filterNo
+                )
+                    ->where('is_used', 0)
+                    ->exists();
+
+                if ($alreadyAvailable) {
+                    $skippedFilters[] = $filterNo;
+                    continue;
+                }
+
+                /*
+                |--------------------------------------------------------------------------
+                | Yeni filtre stok kaydı oluşturulur.
+                |--------------------------------------------------------------------------
+                */
+                \App\Models\FilterStock::create([
+                    'filter_no' => $filterNo,
+
+                    'method_id' => $validated['method_id'],
+
+                    'is_used' => 0,
+
+                    'tartim_tarihi' => $validated['tartim_tarihi']
+                        ?? now()->toDateString(),
+
+                    'tartimi_yapan' => $validated['tartimi_yapan'] ?? null,
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | İlk tartım alanları
+                    |--------------------------------------------------------------------------
+                    */
+                    'nem_ilk' => $toDecimal($filter['nem_ilk'] ?? null),
+
+                    'sicaklik_ilk' => $toDecimal(
+                        $filter['sicaklik_ilk'] ?? null
+                    ),
+
+                    't1_ilk' => $toDecimal($filter['t1_ilk'] ?? null),
+
+                    't2_ilk' => $toDecimal($filter['t2_ilk'] ?? null),
+
+                    't3_ilk' => $toDecimal($filter['t3_ilk'] ?? null),
+
+                    'ortalama_ilk' => $toDecimal(
+                        $filter['ortalama_ilk'] ?? null
+                    ),
+
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Kapsül ilk tartım alanları
+                    |--------------------------------------------------------------------------
+                    */
+                    'nem_kapsul' => $toDecimal(
+                        $filter['nem_kapsul'] ?? null
+                    ),
+
+                    'sicaklik_kapsul' => $toDecimal(
+                        $filter['sicaklik_kapsul'] ?? null
+                    ),
+
+                    't1_kapsul' => $toDecimal(
+                        $filter['t1_kapsul'] ?? null
+                    ),
+
+                    't2_kapsul' => $toDecimal(
+                        $filter['t2_kapsul'] ?? null
+                    ),
+
+                    't3_kapsul' => $toDecimal(
+                        $filter['t3_kapsul'] ?? null
+                    ),
+
+                    'ortalama_kapsul' => $toDecimal(
+                        $filter['ortalama_kapsul'] ?? null
+                    ),
+                ]);
+
+                $savedCount++;
+            }
+        });
+
+        /*
+        |--------------------------------------------------------------------------
+        | Hiçbir yeni kayıt oluşturulmadıysa
+        |--------------------------------------------------------------------------
+        */
+        if ($savedCount === 0) {
+            $message = 'Kaydedilecek yeni filtre bulunamadı.';
+
+            if (!empty($skippedFilters)) {
+                $message .= ' Şu filtreler zaten boşta stokta mevcut: '
+                    . implode(', ', $skippedFilters);
+            }
+
+            return response()->json([
+                'status' => 'error',
+                'message' => $message,
+                'saved_count' => 0,
+                'skipped_filters' => $skippedFilters,
+            ], 422);
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | Başarılı kayıt cevabı
+        |--------------------------------------------------------------------------
+        */
+        $message = $savedCount
+            . ' adet filtre başarıyla stoğa eklendi.';
+
+        if (!empty($skippedFilters)) {
+            $message .= ' Zaten boşta bulunan filtreler atlandı: '
+                . implode(', ', $skippedFilters);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $message,
+            'saved_count' => $savedCount,
+            'skipped_filters' => $skippedFilters,
+        ]);
+    } catch (\Throwable $e) {
+        /*
+        |--------------------------------------------------------------------------
+        | Hata loglama
+        |--------------------------------------------------------------------------
+        */
+        \Illuminate\Support\Facades\Log::error(
+            'Filtre stok kaydetme hatası',
+            [
+                'message' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]
+        );
+
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Filtre stokları kaydedilemedi: '
+                . $e->getMessage(),
+        ], 500);
+    }
+}
+
 
     public function saveFieldEquipment(Request $request)
     {
@@ -956,99 +1387,127 @@ if (is_array($stockData)) {
         }
     }
 
-    public function filterStockIndex()
-    {
-        $stocks = \App\Models\FilterStock::orderBy('id', 'desc')->paginate(200);
-        $methods = \App\Models\AnalysisMethod::where('status', 'Published')->orderBy('code')->get();
-        
-        $availableStocksQuery = \App\Models\FilterStock::where('is_used', false);
-        $totalAvailable = ceil((clone $availableStocksQuery)->count() / 4); 
-        
-        // 1. Stokta Kullanılmaya Hazır (Boşta) Bekleyenler
-$availableStocksQuery = \App\Models\FilterStock::where('is_used', 0); 
-$inStockFilterNos = (clone $availableStocksQuery)->pluck('filter_no')->toArray();
-
-// 2. Geçmişte Kullanılmış (Tamamen Bitmiş: is_used = 1) ve Şu An Stokta OLMAYAN Filtreler
-// SADECE 2. ölçümü bitmiş olanlar (1) "Eskilerden Seç" listesine gelebilir, sahadakiler (2) gelemez!
-$reusableFilters = \App\Models\FilterStock::where('is_used', 1) 
-    ->whereNotIn('filter_no', $inStockFilterNos)
-    ->select('filter_no')
-    ->distinct()
-    ->orderBy('filter_no')
-    ->pluck('filter_no');
-        
-        $methodStats = (clone $availableStocksQuery)
-            ->selectRaw('method_id, count(*) as count')
-            ->groupBy('method_id')
-            ->pluck('count', 'method_id');
-            
-        $methodStatsData = [];
-        foreach($methods as $method) {
-            $count = $methodStats->get($method->id, 0);
-            if($count > 0) {
-                 $methodStatsData[] = [
-                     'code' => $method->code,
-                     'name' => $method->name,
-                     'baca_count' => ceil($count / 4) 
-                 ];
-            }
-        }
-        
-        // DİKKAT: compact içine 'reusableFilters' eklendi!
-        return view('admin.sample_preparations.filter_stock.index', compact('stocks', 'methods', 'totalAvailable', 'methodStatsData', 'reusableFilters'));
-    }
-
-    public function saveFilterStock(Request $request)
+    public function filterStockIndex(Request $request)
 {
-    $method_id = $request->input('method_id');
-    $tartim_tarihi = $request->input('tartim_tarihi');
-    $tartimi_yapan = $request->input('tartimi_yapan');
-    
-    $filters = $request->input('filters', []);
-    $savedCount = 0;
+    /*
+    |--------------------------------------------------------------------------
+    | Filtre stok kayıtları
+    |--------------------------------------------------------------------------
+    | filter_no parametresi gönderilirse sadece ilgili filtreler aranır.
+    | Örnek:
+    | /admin/sample-preparations/filtre-stok?filter_no=524
+    |--------------------------------------------------------------------------
+    */
+    $stockQuery = \App\Models\FilterStock::query();
 
-    foreach ($filters as $f) {
-        if (empty($f['filter_no'])) {
-            continue;
-        }
+    if ($request->filled('filter_no')) {
+        $filterNo = trim((string) $request->input('filter_no'));
 
-        // KONTROL: Filtre şu an stokta boşta bekliyor mu?
-        $exists = \App\Models\FilterStock::where('filter_no', $f['filter_no'])->where('is_used', false)->exists();
-        if ($exists) {
-            return response()->json(['status' => 'error', 'message' => "{$f['filter_no']} numaralı filtre şu an STOKTA kullanım bekliyor! (Önce sahada kullanmalısınız)"]);
-        }
-
-        // KAYIT: Veritabanı kısıtlaması kalktığı için artık eski geçmişi ezmeden yeni satır olarak kaydedecek
-        \App\Models\FilterStock::create([
-            'filter_no' => $f['filter_no'],
-            'method_id' => $method_id,
-            'tartim_tarihi' => $tartim_tarihi,
-            'tartimi_yapan' => $tartimi_yapan,
-            'is_used' => 0, // Filtreyi yeniden kullanıma soktuğumuz için durumunu stokta (0) yapıyoruz
-            
-            'nem_ilk' => !empty($f['nem_ilk']) ? str_replace(',', '.', $f['nem_ilk']) : null,
-            'sicaklik_ilk' => !empty($f['sicaklik_ilk']) ? str_replace(',', '.', $f['sicaklik_ilk']) : null,
-            't1_ilk' => !empty($f['t1_ilk']) ? str_replace(',', '.', $f['t1_ilk']) : null,
-            't2_ilk' => !empty($f['t2_ilk']) ? str_replace(',', '.', $f['t2_ilk']) : null,
-            't3_ilk' => !empty($f['t3_ilk']) ? str_replace(',', '.', $f['t3_ilk']) : null,
-            'ortalama_ilk' => !empty($f['ortalama_ilk']) ? str_replace(',', '.', $f['ortalama_ilk']) : null,
-            'nem_kapsul' => !empty($f['nem_kapsul']) ? str_replace(',', '.', $f['nem_kapsul']) : null,
-            'sicaklik_kapsul' => !empty($f['sicaklik_kapsul']) ? str_replace(',', '.', $f['sicaklik_kapsul']) : null,
-            't1_kapsul' => !empty($f['t1_kapsul']) ? str_replace(',', '.', $f['t1_kapsul']) : null,
-            't2_kapsul' => !empty($f['t2_kapsul']) ? str_replace(',', '.', $f['t2_kapsul']) : null,
-            't3_kapsul' => !empty($f['t3_kapsul']) ? str_replace(',', '.', $f['t3_kapsul']) : null,
-            'ortalama_kapsul' => !empty($f['ortalama_kapsul']) ? str_replace(',', '.', $f['ortalama_kapsul']) : null,
-        ]);
-
-        $savedCount++;
+        $stockQuery->where(
+            'filter_no',
+            'like',
+            '%' . $filterNo . '%'
+        );
     }
 
-    if ($savedCount == 0) {
-        return response()->json(['status' => 'error', 'message' => 'Lütfen en az bir Filtre No giriniz!']);
+    /*
+    |--------------------------------------------------------------------------
+    | Sayfalı stok listesi
+    |--------------------------------------------------------------------------
+    | Eski kodda sadece en yeni 200 kayıt geliyordu.
+    | 524 numaralı filtre ID 37 olduğu için ilk sayfada görünmüyordu.
+    |--------------------------------------------------------------------------
+    */
+    $stocks = $stockQuery
+        ->orderByDesc('id')
+        ->paginate(200)
+        ->withQueryString();
+
+    /*
+    |--------------------------------------------------------------------------
+    | Analiz metotları
+    |--------------------------------------------------------------------------
+    */
+    $methods = \App\Models\AnalysisMethod::where('status', 'Published')
+        ->orderBy('code')
+        ->get();
+
+    /*
+    |--------------------------------------------------------------------------
+    | Kullanıma hazır filtre istatistikleri
+    |--------------------------------------------------------------------------
+    */
+    $availableStocksQuery = \App\Models\FilterStock::where('is_used', 0);
+
+    $totalAvailable = ceil(
+        (clone $availableStocksQuery)->count() / 4
+    );
+
+    /*
+    |--------------------------------------------------------------------------
+    | Stokta boşta bulunan filtre numaraları
+    |--------------------------------------------------------------------------
+    */
+    $inStockFilterNos = (clone $availableStocksQuery)
+        ->pluck('filter_no')
+        ->toArray();
+
+    /*
+    |--------------------------------------------------------------------------
+    | Daha önce kullanılmış ve yeniden kullanılabilecek filtreler
+    |--------------------------------------------------------------------------
+    | is_used = 1:
+    | Tamamlanmış/kullanılmış filtre
+    |
+    | is_used = 2:
+    | Sahada kullanımda olan filtre
+    |
+    | Sadece is_used = 1 olanlar yeniden kullanım listesine alınır.
+    |--------------------------------------------------------------------------
+    */
+    $reusableFilters = \App\Models\FilterStock::where('is_used', 1)
+        ->whereNotIn('filter_no', $inStockFilterNos)
+        ->select('filter_no')
+        ->distinct()
+        ->orderBy('filter_no')
+        ->pluck('filter_no');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Metot bazlı stok istatistikleri
+    |--------------------------------------------------------------------------
+    */
+    $methodStats = (clone $availableStocksQuery)
+        ->selectRaw('method_id, count(*) as count')
+        ->groupBy('method_id')
+        ->pluck('count', 'method_id');
+
+    $methodStatsData = [];
+
+    foreach ($methods as $method) {
+        $count = $methodStats->get($method->id, 0);
+
+        if ($count > 0) {
+            $methodStatsData[] = [
+                'code' => $method->code,
+                'name' => $method->name,
+                'baca_count' => ceil($count / 4),
+            ];
+        }
     }
 
-    return response()->json(['status' => 'success', 'message' => "{$savedCount} adet filtre başarıyla stoklandı!"]);
+    return view(
+        'admin.sample_preparations.filter_stock.index',
+        compact(
+            'stocks',
+            'methods',
+            'totalAvailable',
+            'methodStatsData',
+            'reusableFilters'
+        )
+    );
 }
+
 
     public function getAvailableFilters(Request $request)
     {

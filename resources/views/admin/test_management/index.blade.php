@@ -34,22 +34,100 @@
 @endpush
 
 @php
-    $statNotStarted = 0; $statInProgress = 0; $statCompleted = 0;
+    $statNotStarted = 0;
+    $statInProgress = 0;
+    $statCompleted = 0;
+
     foreach($offersForAnalysis as $offer) {
-        $totalParams = 0; $enteredParams = 0; $validSamplesCount = 0; 
+        $totalParams = 0;
+        $enteredParams = 0;
+        $validSamplesCount = 0;
+
         foreach($offer->samples as $sample) {
-            if (!in_array($sample->global_status, ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı'])) continue;
-            $validSamplesCount++; $totalParams++; 
+            if (!in_array($sample->global_status, [
+                'Analize Hazır',
+                'Analiz Aşamasında',
+                'Analiz Tamamlandı'
+            ])) {
+                continue;
+            }
+
+            $validSamplesCount++;
+            $totalParams++;
+
+            // 1) Analiz Görevleri ekranında kaydedilmiş sonuç kontrolü.
+            $hasAnalysisResult = false;
+
             foreach($sample->workOrders as $wo) {
-                if ($wo->result && !empty($wo->result->result_value)) { $enteredParams++; break; }
+                if ($wo->result && !empty($wo->result->result_value)) {
+                    $hasAnalysisResult = true;
+                    break;
+                }
+            }
+
+            // 2) Saha Filtre Ata ekranından kaydedilmiş field_data kontrolü.
+            // Saha sonuçları henüz AnalysisResult tablosuna aktarılmadan önce
+            // samples.field_data.field_equipment altında tutulur.
+            $hasFieldEquipmentResult = false;
+            $fieldData = $sample->field_data;
+
+            if (is_string($fieldData)) {
+                $fieldData = json_decode($fieldData, true) ?: [];
+            }
+
+            if (is_array($fieldData)) {
+                $fieldEquipment = $fieldData['field_equipment'] ?? [];
+
+                if (is_array($fieldEquipment) && !empty($fieldEquipment)) {
+                    foreach($fieldEquipment as $fieldEquipmentValue) {
+                        if (is_array($fieldEquipmentValue)) {
+                            $nonEmptyValues = collect($fieldEquipmentValue)
+                                ->filter(function($value, $key) {
+                                    // Sadece gerçek ölçüm/filtre alanlarını değerlendir.
+                                    // ID gibi teknik alanlar tek başına sonuç sayılmaz.
+                                    if (in_array($key, ['filter_stock_id'], true)) {
+                                        return false;
+                                    }
+
+                                    return $value !== null
+                                        && trim((string) $value) !== '';
+                                });
+
+                            if ($nonEmptyValues->isNotEmpty()) {
+                                $hasFieldEquipmentResult = true;
+                                break;
+                            }
+                        } elseif ($fieldEquipmentValue !== null
+                            && trim((string) $fieldEquipmentValue) !== '') {
+                            $hasFieldEquipmentResult = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($hasAnalysisResult || $hasFieldEquipmentResult) {
+                $enteredParams++;
             }
         }
-        $offer->valid_samples_count = $validSamplesCount; 
+
+        $offer->valid_samples_count = $validSamplesCount;
         $offer->total_params = $totalParams;
-        $offer->progress_percent = $totalParams > 0 ? round(($enteredParams / $totalParams) * 100) : 0;
-        if ($totalParams == 0 || $enteredParams == 0) { $offer->calc_status = 'Başlamadı'; $statNotStarted++; } 
-        elseif ($enteredParams < $totalParams) { $offer->calc_status = 'Devam Ediyor'; $statInProgress++; } 
-        else { $offer->calc_status = 'Tamamlandı'; $statCompleted++; }
+        $offer->entered_params = $enteredParams;
+        $offer->progress_percent = $totalParams > 0
+            ? round(($enteredParams / $totalParams) * 100)
+            : 0;
+
+        if ($totalParams == 0 || $enteredParams == 0) {
+            $offer->calc_status = 'Başlamadı';
+            $statNotStarted++;
+        } elseif ($enteredParams < $totalParams) {
+            $offer->calc_status = 'Devam Ediyor';
+            $statInProgress++;
+        } else {
+            $offer->calc_status = 'Tamamlandı';
+            $statCompleted++;
+        }
     }
 @endphp
 

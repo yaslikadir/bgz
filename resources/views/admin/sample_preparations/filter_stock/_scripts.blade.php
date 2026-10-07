@@ -382,13 +382,58 @@ $(document).ready(function() {
     });
 
     // =========================================================================
-    // YENİ EKLEME: DROPDOWN'DAN SEÇİLENİ INPUT'A YAZDIRMA
+    // ESKİ FİLTRE DROPDOWN: ARAMA VE SEÇİM
     // =========================================================================
+
+    // Dropdown içindeki arama kutusuna tıklayınca menünün kapanmasını engelle.
+    $(document).on('click', '.rf-search-wrapper, .rf-search', function(e) {
+        e.stopPropagation();
+    });
+
+    // Yazılan metne göre filtre numaralarını anında daralt.
+    $(document).on('input', '.rf-search', function() {
+        const searchText = String($(this).val() || '').toLocaleLowerCase('tr-TR').trim();
+        const menu = $(this).closest('.rf-dropdown-menu');
+        let visibleCount = 0;
+
+        menu.find('.rf-option').each(function() {
+            const filterNo = String($(this).find('.rf-picker').data('val') || '')
+                .toLocaleLowerCase('tr-TR');
+            const visible = searchText === '' || filterNo.includes(searchText);
+
+            $(this).toggleClass('d-none', !visible);
+            if (visible) visibleCount++;
+        });
+
+        menu.find('.rf-empty-search').toggleClass(
+            'd-none',
+            visibleCount > 0 || searchText === ''
+        );
+    });
+
+    // Filtre seçilince ilgili input alanına yaz ve aramayı temizle.
     $(document).on('click', '.rf-picker', function(e) {
         e.preventDefault();
-        let target = $(this).data('target');
-        let val = $(this).data('val');
-        $(target).val(val); // Yazı alanını otomatik doldur
+
+        const target = $(this).data('target');
+        const val = $(this).data('val');
+        const menu = $(this).closest('.rf-dropdown-menu');
+
+        $(target).val(val).trigger('change');
+        menu.find('.rf-search').val('');
+        menu.find('.rf-option').removeClass('d-none');
+        menu.find('.rf-empty-search').addClass('d-none');
+    });
+
+    // Her dropdown açıldığında arama alanını temizle ve imleci oraya getir.
+    $(document).on('shown.bs.dropdown', '.filter-block .dropdown-toggle', function() {
+        const menu = $(this).next('.rf-dropdown-menu');
+        const search = menu.find('.rf-search');
+
+        search.val('');
+        menu.find('.rf-option').removeClass('d-none');
+        menu.find('.rf-empty-search').addClass('d-none');
+        setTimeout(() => search.trigger('focus'), 50);
     });
     
     // Tekil Liste Görünümü için Yeni DataTables

@@ -419,6 +419,23 @@ class SampleController extends Controller
         return view('admin.samples.print_bulk_v2', compact('chunks'));
     }
 
+    // YENİ CİHAZ (GoDEX 4'lü Etiket) V3 GRID SİSTEMLİ
+    public function printBulkV3(Request $request)
+    {
+        if (!$request->has('ids')) {
+            abort(404);
+        }
+
+        $ids = explode(',', $request->ids);
+        $samples = \App\Models\Sample::with('offer.customer')
+                         ->whereIn('id', $ids)
+                         ->get();
+
+        $chunks = $samples->chunk(4);
+
+        return view('admin.samples.print_bulk_v3', compact('chunks'));
+    }
+
     /**
      * AJAX: Numune Statüsünü Dinamik Olarak Güncelle (Raporlama Sayfası İçin)
      */

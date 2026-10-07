@@ -449,4 +449,59 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
         $clean = str_replace('.', '', $price); 
         return str_replace(',', '.', $clean); 
     }
+
+    /**
+     * Son revizyonu iptal eder ve bir önceki numaraya/duruma geri döndürür.
+     */
+    public function rollbackRevision(Request $request, Offer $offer, $revisionId)
+    {
+        try {
+            DB::beginTransaction();
+
+            // Sadece en sonuncu revizyonu buluyoruz
+            $latestRevision = $offer->revisions()->first(); // latest() ilişkide tanımlı olduğu için ilk kayıt en sonuncudur
+
+            if (!$latestRevision || $latestRevision->id != $revisionId) {
+                return response()->json(['success' => false, 'message' => 'Sadece en son yapılan revizyon iptal edilebilir!'], 400);
+            }
+
+            // 1. Yeni Revizyon Numarasını Belirle (Örn: 2 ise 1 olacak)
+            $newRevisionNumber = $offer->revision_number - 1;
+            if ($newRevisionNumber < 0) {
+                $newRevisionNumber = 0;
+            }
+            
+            // 2. Yeni Teklif Numarasını Üret (TK-2026-0001-R2 -> TK-2026-0001-R1 veya TK-2026-0001)
+            $baseOfferNo = preg_replace('/-R\d+$/', '', $offer->offer_no);
+            $newOfferNo = $newRevisionNumber > 0 ? $baseOfferNo . '-R' . $newRevisionNumber : $baseOfferNo;
+
+            // 3. Bir önceki revizyonun notunu bul (Eğer R2'yi siliyorsak, R1'in notunu aktif etmeliyiz)
+            $previousRevision = $offer->revisions()->where('id', '!=', $latestRevision->id)->first();
+            $newRevisionNote = $previousRevision ? $previousRevision->revision_note : null;
+
+            // 4. Ana Teklifi Güncelle
+            $offer->update([
+                'offer_no' => $newOfferNo,
+                'revision_number' => $newRevisionNumber,
+                'revision_note' => $newRevisionNote
+            ]);
+
+            // 5. ODT/PDF Arşiv dosyasını sunucudan sil (İsteğe bağlı, diskte yer kaplamaması için)
+            if ($latestRevision->pdf_path && \Storage::disk('public')->exists($latestRevision->pdf_path)) {
+                \Storage::disk('public')->delete($latestRevision->pdf_path);
+            }
+
+            // 6. Tarihçe satırını sil
+            $latestRevision->delete();
+
+            DB::commit();
+
+            return response()->json(['success' => true, 'message' => 'Revizyon başarıyla geri alındı ve teklif numarası güncellendi.']);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            Log::error('Revizyon İptal Hatası: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Hata: ' . $e->getMessage()], 500);
+        }
+    }
 }
