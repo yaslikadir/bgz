@@ -32,7 +32,7 @@ class SampleManagementController extends Controller
         $samples = Sample::orderBy('created_at', 'desc')->paginate(10);
         
         // HIZ OPTİMİZASYONU: Zaman filtresi
-        $recentSamples = Sample::with(['offer.customer', 'storageLocation'])
+        $recentSamples = Sample::with(['offer.customer', 'storageLocation', 'acceptor:id,name'])
             ->whereNotNull('accepted_at')
             ->where('accepted_at', '>=', now()->subMonths(3)) 
             ->orderBy('accepted_at', 'desc')
@@ -56,8 +56,9 @@ class SampleManagementController extends Controller
         $activeOffers = Offer::with('customer')
             ->whereIn('id', $completedPlanOfferIds)
             ->whereHas('samples', function($query) {
-                $query->where('status', '!=', 'Kabul Edildi')
-                      ->orWhereNull('status');
+                $query->where('status', 'Pending')
+                      ->whereNull('accepted_at')
+                      ->whereNull('lab_accepted_at');
             })
             ->orderBy('offer_no', 'desc')
             ->get();
@@ -66,8 +67,9 @@ class SampleManagementController extends Controller
         $allPendingOffers = Offer::with('customer')
             ->whereIn('id', $allPlannedOfferIds) 
             ->whereHas('samples', function($query) {
-                $query->where('status', '!=', 'Kabul Edildi')
-                      ->orWhereNull('status');
+                $query->where('status', 'Pending')
+                      ->whereNull('accepted_at')
+                      ->whereNull('lab_accepted_at');
             })
             ->orderBy('offer_no', 'desc')
             ->get();
@@ -293,13 +295,23 @@ class SampleManagementController extends Controller
         ]);
 
         try {
-            $sample = Sample::findOrFail($request->sample_id);
-            $sample->update([
-                'status' => 'Kabul Edildi',
-                'storage_location_id' => $request->storage_location_id,
-                'accepted_at' => now(),
-                'acceptor_id' => auth()->id()
-            ]);
+            $updated = Sample::whereKey($request->sample_id)
+                ->where('status', 'Pending')
+                ->whereNull('accepted_at')
+                ->whereNull('lab_accepted_at')
+                ->update([
+                    'status' => 'Kabul Edildi',
+                    'storage_location_id' => $request->storage_location_id,
+                    'accepted_at' => now(),
+                    'acceptor_id' => auth()->id()
+                ]);
+
+            if (!$updated) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Bu numune artık kabul beklemiyor; hiçbir kayıt değiştirilmedi.'
+                ]);
+            }
 
             return response()->json([
                 'status' => 'success', 
@@ -360,10 +372,9 @@ class SampleManagementController extends Controller
                 'offer.items.parameter.subParameters'      
             ])
             ->where('samples.offer_id', $offerId)
-            ->where(function($query) {
-                $query->where('samples.status', '!=', 'Kabul Edildi')
-                      ->orWhereNull('samples.status'); 
-            })
+            ->where('samples.status', 'Pending')
+            ->whereNull('samples.accepted_at')
+            ->whereNull('samples.lab_accepted_at')
             ->get();
 
             if ($samples->isEmpty()) {
@@ -400,6 +411,7 @@ class SampleManagementController extends Controller
             $locationId = $request->storage_location_id;
             $userId = auth()->id();
             $adv = $request->advanced_options ?? []; 
+            $acceptedCount = 0;
 
             foreach ($request->samples as $sampleData) {
                 $acceptedAt = !empty($sampleData['accepted_at']) ? Carbon::parse($sampleData['accepted_at']) : now();
@@ -434,11 +446,23 @@ class SampleManagementController extends Controller
                     'pre_treatments' => $adv['pre_treatments'] ?? null,
                 ];
 
-                Sample::where('id', $sampleData['id'])->update($updateData);
+                $acceptedCount += Sample::where('id', $sampleData['id'])
+                    ->where('status', 'Pending')
+                    ->whereNull('accepted_at')
+                    ->whereNull('lab_accepted_at')
+                    ->update($updateData);
             }
 
             DB::commit();
-            return response()->json(['status' => 'success', 'message' => count($request->samples) . ' adet numune başarıyla kabul edildi.']);
+            $skippedCount = count($request->samples) - $acceptedCount;
+            $message = $acceptedCount . ' adet numune başarıyla kabul edildi.';
+            if ($skippedCount > 0) {
+                $message .= ' ' . $skippedCount . ' kayıt artık kabul beklemediği için değiştirilmeden atlandı.';
+            }
+            return response()->json([
+                'status' => $acceptedCount > 0 ? 'success' : 'error',
+                'message' => $message
+            ]);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -455,7 +479,9 @@ class SampleManagementController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Sistemde böyle bir barkod bulunamadı.']);
         }
 
-        if ($sample->status === 'Kabul Edildi') {
+        if ($sample->status !== 'Pending'
+            || $sample->accepted_at !== null
+            || $sample->lab_accepted_at !== null) {
             return response()->json(['status' => 'error', 'message' => "Bu numune zaten kabul edilmiş. (Kabul Tarihi: {$sample->accepted_at})"]);
         }
 
@@ -479,7 +505,7 @@ class SampleManagementController extends Controller
     public function getSampleDetails($id)
     {
         try {
-            $sample = Sample::with(['offer.customer', 'storageLocation'])->find($id);
+            $sample = Sample::with(['offer.customer', 'storageLocation', 'acceptor:id,name'])->find($id);
 
             if(!$sample) {
                 return response()->json(['status' => 'error', 'message' => 'Numune bulunamadı.']);

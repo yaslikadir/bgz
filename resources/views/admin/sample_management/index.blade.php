@@ -272,6 +272,7 @@
                                         <th>Teklif No</th>
                                         <th>Müşteri Bilgisi</th>
                                         <th class="text-center">Kabul Edilen Numune</th>
+                                        <th>Kabul Eden / Kaydı Yapan</th>
                                         <th class="text-center">Son Kabul Tarihi</th>
                                         <th width="150" class="text-center">İşlem</th>
                                     </tr>
@@ -286,11 +287,15 @@
                                             $offer = $firstSample->offer;
                                             $customerName = $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmeyen Müşteri';
                                             $lastAccepted = $samples->max('accepted_at');
+                                            $acceptorNames = $samples->map(function($sample) {
+                                                return $sample->acceptor->name ?? null;
+                                            })->filter()->unique()->values();
                                         @endphp
                                     <tr data-date="{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('Y-m-d') : '' }}">
                                         <td class="fw-bold text-primary fs-5 align-middle">{{ $offer->offer_no ?? '-' }}</td>
                                         <td class="fw-bold text-danger align-middle"><i class="fas fa-building me-1"></i> {{ $customerName }}</td>
                                         <td class="text-center align-middle"><span class="badge bg-dark fs-6">{{ $samples->count() }} Numune</span></td>
+                                        <td class="align-middle">{{ $acceptorNames->isNotEmpty() ? $acceptorNames->implode(', ') : 'Kullanıcı bilgisi yok' }}</td>
                                         <td class="text-center text-muted align-middle">{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('d.m.Y H:i') : '-' }}</td>
                                         <td class="text-center align-middle">
                                             {{-- HIZLANDIRILMIŞ DİNAMİK MODAL ÇAĞRISI --}}
@@ -335,6 +340,7 @@
                                 <th>Açıklama / İçerik</th>
                                 <th width="120">Depo Yeri</th>
                                 <th width="130">Kabul Tarihi</th>
+                                <th width="170">Kabul Eden / Kaydı Yapan</th>
                                 <th width="100" class="text-center">İşlem</th>
                             </tr>
                         </thead>
@@ -846,6 +852,8 @@ $(document).ready(function() {
             let desc = s.description ? s.description.substring(0,60) : '-';
             let locCode = s.storage_location ? (s.storage_location.code || '') : '';
             let locName = s.storage_location ? (s.storage_location.name || '-') : '-';
+            let acceptorName = s.acceptor && s.acceptor.name ? s.acceptor.name : 'Kullanıcı bilgisi yok';
+            let safeAcceptorName = $('<div>').text(acceptorName).html();
             
             // Tarihi TR formatına çevirme
             let dateStr = '-';
@@ -864,6 +872,7 @@ $(document).ready(function() {
                         <div class="small ms-1 text-muted">${locName}</div>
                     </td>
                     <td class="text-muted small">${dateStr}</td>
+                    <td class="fw-semibold">${safeAcceptorName}</td>
                     <td class="text-center">
                         <div class="btn-group btn-group-sm shadow-sm">
                             <button type="button" class="btn btn-info text-white btn-view-details" data-id="${s.id}" title="Görüntüle"><i class="fas fa-eye"></i></button>
@@ -897,8 +906,11 @@ $(document).ready(function() {
             success: function(res) {
                 if(res.status === 'success') {
                     let d = res.data; $('#modalBarcode').text(d.barcode);
+                    let acceptorName = d.acceptor && d.acceptor.name ? d.acceptor.name : 'Kullanıcı bilgisi yok';
+                    let safeAcceptorName = $('<div>').text(acceptorName).html();
                     let html = `
                         <div class="row g-3">
+                            <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-user-check text-muted me-1"></i> Kabul Eden / Kaydı Yapan:</strong> ${safeAcceptorName}</div>
                             <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-map-marker-alt text-muted me-1"></i> Alındığı Yer:</strong> ${d.sampling_location || '-'}</div>
                             <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-box text-muted me-1"></i> Ambalaj Tipi:</strong> ${d.packaging_type || '-'}</div>
                             <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-lock text-muted me-1"></i> Mühür No:</strong> ${d.seal_number || '-'}</div>

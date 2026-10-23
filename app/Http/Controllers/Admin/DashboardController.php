@@ -14,6 +14,7 @@ use App\Models\Offer;
 use App\Models\OfferItem;
 use App\Models\Sample;
 use App\Models\SampleAnalysis;
+use App\Models\AnalysisWorkOrder;
 use App\Models\Material;
 use App\Models\Inventory;
 use App\Models\StockMovement;
@@ -96,7 +97,7 @@ class DashboardController extends Controller
             ->map(function ($sample) {
                 // İlişkilerde de kalkanı aşmak için withoutGlobalScopes() eklenebilir
                 $totalAnalyses = $sample->workOrders()->withoutGlobalScopes()->count();
-                $completedAnalyses = $sample->workOrders()->withoutGlobalScopes()->where('status', 'completed')->count();
+                $completedAnalyses = $sample->workOrders()->withoutGlobalScopes()->whereIn('status', ['Completed', 'completed'])->count();
                 $sample->analysis_progress = $totalAnalyses > 0 
                     ? round(($completedAnalyses / $totalAnalyses) * 100) 
                     : 0;
@@ -289,11 +290,12 @@ class DashboardController extends Controller
             $date = Carbon::now()->subMonths($i);
             $months[] = $date->translatedFormat('M');
             
-            // Grafiklerdeki Eloquent çağrılarını da ezdik
-            $monthlyCompleted[] = SampleAnalysis::withoutGlobalScopes()
+            // Analiz tamamlanma durumu iş emrinde tutulur; analysis_results.status
+            // sonuç kaydı oluşturulurken varsayılan olarak 'pending' kalabilir.
+            $monthlyCompleted[] = AnalysisWorkOrder::withoutGlobalScopes()
                 ->whereMonth('completed_at', $date->month)
                 ->whereYear('completed_at', $date->year)
-                ->where('status', 'completed')
+                ->whereIn('status', ['Completed', 'completed'])
                 ->count();
             
             $monthlyStarted[] = SampleAnalysis::withoutGlobalScopes()
