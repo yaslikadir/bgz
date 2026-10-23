@@ -324,18 +324,23 @@
                             <td class="text-end pe-3 fs-6 text-danger" id="txtDiscount">0,00</td>
                         </tr>
                         <tr>
-                            <td class="bg-light-soft text-muted py-2 text-primary border-top-2">Ara Toplam</td>
+                            <td class="bg-light-soft text-muted py-2 text-primary border-top-2">Ara Toplam (İndirim Sonrası)</td>
                             <td class="text-end pe-3 fs-6 text-primary" id="txtSubTotal">0,00</td>
                         </tr>
                         <tr>
-                            <td class="bg-light-soft text-muted py-2 text-danger">Belge İndirimi</td>
+                            <td class="bg-light-soft text-muted py-2 text-danger">İskonto %</td>
                             <td class="text-end pe-3 py-0">
-                                <input type="number" step="any" name="document_discount" class="form-control form-control-sm text-end border-0 bg-white fw-bold text-danger" value="{{ $offer->document_discount ?? 0 }}" id="doc_discount">
+                                <div class="input-group input-group-sm">
+                                    <input type="number" min="0" max="100" step="0.01" name="document_discount_rate" class="form-control text-end fw-bold text-danger" value="{{ $offer->document_discount_rate ?? 0 }}" id="doc_discount_rate">
+                                    <span class="input-group-text">%</span>
+                                </div>
                             </td>
                         </tr>
                         <tr>
-                            <td class="bg-light-soft text-muted py-2">İndirimli Toplam</td>
-                            <td class="text-end pe-3 fs-6" id="txtDiscountedTotal">0,00</td>
+                            <td class="bg-light-soft text-muted py-2 text-danger">İskonto Tutar</td>
+                            <td class="text-end pe-3 py-0">
+                                <input type="number" min="0" step="0.01" name="document_discount" class="form-control form-control-sm text-end border-0 bg-white fw-bold text-danger" value="{{ $offer->document_discount ?? 0 }}" id="doc_discount">
+                            </td>
                         </tr>
                         <tr>
                             <td class="bg-light-soft text-muted py-2">KDV Tutar</td>
@@ -503,11 +508,12 @@ $(document).ready(function() {
     });
 
     // --- HESAPLAMA MANTIĞI ---
-    $(document).on('input', '.qty, .price, .disc_rate, .tax_rate, #doc_discount', function() { calculateTotals(); });
+    $(document).on('input', '.qty, .price, .disc_rate, .tax_rate, #doc_discount_rate, #doc_discount', function() { calculateTotals(); });
 
     function calculateTotals() {
         let net = 0, discTotal = 0, subTotal = 0, taxTotal = 0, grandTotal = 0, totalQty = 0;
         let docDisc = parseFloat($('#doc_discount').val()) || 0;
+        let docDiscRate = Math.min(100, Math.max(0, parseFloat($('#doc_discount_rate').val()) || 0));
 
         $('.line-row').each(function() {
             let q = parseFloat($(this).find('.qty').val()) || 0;
@@ -534,16 +540,22 @@ $(document).ready(function() {
         });
 
         // Belge İndirimi Hesapları
-        let discountedTotal = subTotal - docDisc;
-        let finalGrandTotal = grandTotal - docDisc;
+        // Belge iskontosu satır iskontolarından sonra kalan KDV hariç matraha uygulanır.
+        let percentDisc = subTotal * (docDiscRate / 100);
+        let totalDocumentDiscount = Math.min(subTotal, percentDisc + docDisc);
+        let discountedTotal = Math.max(0, subTotal - totalDocumentDiscount);
+        // Matrah azaldığında KDV de aynı oranda azalır.
+        let adjustedTaxTotal = subTotal > 0 ? taxTotal * (discountedTotal / subTotal) : 0;
+        let finalGrandTotal = discountedTotal + adjustedTaxTotal;
+        let totalDiscount = discTotal + totalDocumentDiscount;
 
         const format = (v) => v.toLocaleString('tr-TR', {minimumFractionDigits:2});
         
         $('#txtNetTotal').text(format(net));
-        $('#txtDiscount').text(format(discTotal));
-        $('#txtSubTotal, #footerSubTotal').text(format(subTotal));
-        $('#txtDiscountedTotal').text(format(discountedTotal));
-        $('#txtTaxTotal').text(format(taxTotal));
+        $('#txtDiscount').text(format(totalDiscount));
+        $('#txtSubTotal').text(format(discountedTotal));
+        $('#footerSubTotal').text(format(subTotal));
+        $('#txtTaxTotal').text(format(adjustedTaxTotal));
         $('#txtGrandTotal, #footerGrandTotal').text(format(finalGrandTotal));
         $('#footerQty').text(totalQty);
     }
@@ -565,6 +577,7 @@ $(document).ready(function() {
         
         let safeDocDisc = parseFloat($('#doc_discount').val()) || 0;
         formData.set('document_discount', safeDocDisc);
+        formData.set('document_discount_rate', parseFloat($('#doc_discount_rate').val()) || 0);
 
         $('.line-row').each(function(i) {
             formData.append(`items[${i}][id]`, $(this).data('item-id') || '');

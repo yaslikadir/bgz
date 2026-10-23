@@ -23,6 +23,7 @@ class Offer extends Model
         'subject',
         'offer_date',
         'document_discount',
+        'document_discount_rate',
         'valid_until',
         'reminder_date',
         'payment_method',

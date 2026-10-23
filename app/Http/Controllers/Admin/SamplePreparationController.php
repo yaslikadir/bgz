@@ -618,6 +618,38 @@ class SamplePreparationController extends Controller
         ]);
     }
 
+    /**
+     * Return the newest valid field-equipment JSON while preserving legacy data.
+     */
+    private function resolveFieldEquipmentSavedValue($workOrderValue, $legacyValue): string
+    {
+        foreach ([$workOrderValue, $legacyValue] as $candidate) {
+            if (is_string($candidate)) {
+                if (trim($candidate) === '') {
+                    continue;
+                }
+
+                $candidate = json_decode($candidate, true);
+                if (json_last_error() !== JSON_ERROR_NONE) {
+                    continue;
+                }
+            } elseif (is_object($candidate)) {
+                $candidate = (array) $candidate;
+            }
+
+            // Ignore empty/non-JSON analysis values; old weighing data may still
+            // be present in samples.field_data and must remain visible.
+            if (is_array($candidate) && $candidate !== []) {
+                return json_encode(
+                    $candidate,
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                ) ?: '{}';
+            }
+        }
+
+        return '{}';
+    }
+
     public function fieldEquipmentBarcode(Request $request, $offer_id)
     {
         $barcode = trim((string) $request->input('barcode', ''));
@@ -663,7 +695,12 @@ class SamplePreparationController extends Controller
         }
 
         // 1. GÜNCELLEME: Tüm ilişkileri (WorkOrders ve alt parametreler) dahil ediyoruz
-        $allSamples = $samplesQuery->with(['offer.items.parameter', 'workOrders.method', 'workOrders.parameter'])->get();
+        $allSamples = $samplesQuery->with([
+            'offer.items.parameter',
+            'workOrders.method',
+            'workOrders.parameter',
+            'workOrders.result',
+        ])->get();
 
         $offer = $allSamples->first()->offer ?? $offerForItems;
 
@@ -810,10 +847,10 @@ class SamplePreparationController extends Controller
                     $paramId = $wo->param_id ?? $wo->parameter_id ?? $wo->scope_parameter_id ?? optional($parameter)->id;
                     if (!$paramId) continue;
 
-                    $savedValue = $savedFields[(string) $paramId] ?? '{}';
-                    if (is_array($savedValue)) {
-                        $savedValue = json_encode($savedValue, JSON_UNESCAPED_UNICODE);
-                    }
+                    $savedValue = $this->resolveFieldEquipmentSavedValue(
+                        optional($wo->result)->result_value ?? $wo->result_value ?? null,
+                        $savedFields[(string) $paramId] ?? null
+                    );
 
                     $workOrders[] = [
                         'wo_id' => $wo->id,
@@ -1057,12 +1094,15 @@ class SamplePreparationController extends Controller
         ],
     ]);
 
+    $stockGroupId = (string) \Illuminate\Support\Str::uuid();
+
     try {
         $savedCount = 0;
         $skippedFilters = [];
 
         \Illuminate\Support\Facades\DB::transaction(function () use (
             $validated,
+            $stockGroupId,
             &$savedCount,
             &$skippedFilters
         ) {
@@ -1122,6 +1162,7 @@ class SamplePreparationController extends Controller
                 */
                 \App\Models\FilterStock::create([
                     'filter_no' => $filterNo,
+                    'stock_group_id' => $stockGroupId,
 
                     'method_id' => $validated['method_id'],
 
@@ -1250,6 +1291,56 @@ class SamplePreparationController extends Controller
 }
 
 
+    private function syncFilterStockStatusFromFieldEquipmentData($jsonValue, \App\Models\Sample $sample, array &$stockWarnings): void
+    {
+        $parsed = is_string($jsonValue) ? json_decode($jsonValue, true) : $jsonValue;
+        $stockData = $parsed;
+
+        if (is_array($parsed) && isset($parsed[0]['data']) && is_array($parsed[0]['data'])) {
+            $stockData = $parsed[0]['data'];
+        }
+
+        if (!is_array($stockData)) {
+            return;
+        }
+
+        $filterNo = trim((string) ($stockData['filtre_no'] ?? ''));
+        $stockId = filter_var($stockData['filter_stock_id'] ?? null, FILTER_VALIDATE_INT);
+        $stock = null;
+
+        if ($stockId) {
+            $stock = \App\Models\FilterStock::find($stockId);
+            if (
+                $stock
+                && $filterNo !== ''
+                && trim((string) $stock->filter_no) !== $filterNo
+            ) {
+                $stock = null;
+            }
+        }
+
+        // Stale/legacy IDs must not block a match by the visible filter number.
+        if (!$stock && $filterNo !== '') {
+            $stock = \App\Models\FilterStock::where('filter_no', $filterNo)
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        if ($stock) {
+            $hasSecondMeasurement = !empty($stockData['filtre_son'])
+                || !empty($stockData['yikama_son']);
+            $stock->is_used = $hasSecondMeasurement ? 1 : 2;
+            $stock->save();
+            return;
+        }
+
+        if ($filterNo !== '' || $stockId) {
+            $identifier = $filterNo !== '' ? "Filtre {$filterNo}" : "Stok ID {$stockId}";
+            $sampleLabel = $sample->barcode ?: ('#' . $sample->id);
+            $stockWarnings[] = "{$identifier} (numune {$sampleLabel})";
+        }
+    }
+
     public function saveFieldEquipment(Request $request)
     {
         $results = $request->input('results', []);
@@ -1264,8 +1355,9 @@ class SamplePreparationController extends Controller
         try {
             $savedCount = 0;
             $unmatched = [];
+            $stockWarnings = [];
 
-            \Illuminate\Support\Facades\DB::transaction(function () use ($results, &$savedCount, &$unmatched) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($results, &$savedCount, &$unmatched, &$stockWarnings) {
                 foreach ($results as $sampleId => $params) {
                     $sample = \App\Models\Sample::with('workOrders.result')->find($sampleId);
 
@@ -1309,6 +1401,11 @@ class SamplePreparationController extends Controller
                                 ? $fieldData
                                 : json_encode($fieldData, JSON_UNESCAPED_UNICODE);
                             $sample->save();
+                            $this->syncFilterStockStatusFromFieldEquipmentData(
+                                $jsonVal,
+                                $sample,
+                                $stockWarnings
+                            );
                             $savedCount++;
                             continue;
                         }
@@ -1320,40 +1417,13 @@ class SamplePreparationController extends Controller
                         }
 
                         $result->result_value = $jsonVal;
+                        $result->recorded_by = \Illuminate\Support\Facades\Auth::id();
                         $workOrder->result()->save($result);
-
-                        $parsed = json_decode($jsonVal, true);
-                        $stockData = $parsed;
-
-                        if (is_array($parsed) && isset($parsed[0]['data'])) {
-                            $stockData = $parsed[0]['data'];
-                        }
-
-                        // YENİ KOD: Benzersiz ID (filter_stock_id) üzerinden stok durumunu belirleme!
-if (is_array($stockData)) {
-    $fs = null;
-    if (!empty($stockData['filter_stock_id'])) {
-        // Öncelik: Modal'dan stok seçilmişse kesin ID vardır
-        // NOT: is_used 0 (boşta) veya 2 (sahada) ise bul, çünkü 2. ölçümü girmek için tekrar açılmış olabilir
-        $fs = \App\Models\FilterStock::where('id', $stockData['filter_stock_id'])
-            ->whereIn('is_used', [0, 2])
-            ->first();
-    } elseif (!empty($stockData['filtre_no'])) {
-        $fNo = trim((string)$stockData['filtre_no']);
-        $fs = \App\Models\FilterStock::where('filter_no', $fNo)
-            ->whereIn('is_used', [0, 2])
-            ->orderBy('id', 'desc')
-            ->first();
-    }
-    
-    // Filtreyi bulduysak durumunu belirle
-    if ($fs) {
-        $hasSecondMeasurement = !empty($stockData['filtre_son']) || !empty($stockData['yikama_son']);
-        // 2. Ölçüm varsa 1 (Bitti/Kırmızı), Yoksa 2 (Sahada/Turuncu) yap
-        $fs->is_used = $hasSecondMeasurement ? 1 : 2;
-        $fs->save();
-    }
-}
+                        $this->syncFilterStockStatusFromFieldEquipmentData(
+                            $jsonVal,
+                            $sample,
+                            $stockWarnings
+                        );
 
                         $savedCount++;
                     }
@@ -1372,11 +1442,16 @@ if (is_array($stockData)) {
             if (!empty($unmatched)) {
                 $message .= ' Uyarı: ' . count($unmatched) . ' kayıt eşleşmedi ve atlandı.';
             }
+            $stockWarnings = array_values(array_unique($stockWarnings));
+            if (!empty($stockWarnings)) {
+                $message .= ' Stok kaydı bulunamadı: ' . implode(', ', $stockWarnings);
+            }
 
             return response()->json([
                 'status' => 'success',
                 'saved_count' => $savedCount,
                 'unmatched' => $unmatched,
+                'stock_warnings' => $stockWarnings,
                 'message' => $message
             ]);
         } catch (\Throwable $e) {
@@ -1403,11 +1478,7 @@ if (is_array($stockData)) {
     if ($request->filled('filter_no')) {
         $filterNo = trim((string) $request->input('filter_no'));
 
-        $stockQuery->where(
-            'filter_no',
-            'like',
-            '%' . $filterNo . '%'
-        );
+        $stockQuery->where('filter_no', $filterNo);
     }
 
     /*
@@ -1422,6 +1493,33 @@ if (is_array($stockData)) {
         ->orderByDesc('id')
         ->paginate(200)
         ->withQueryString();
+
+    // A group can cross the 200-row page boundary. Load complete groups for the
+    // grouped table, while keeping the independent flat table paginated.
+    $pageRows = $stocks->getCollection();
+    $pageGroupIds = $pageRows->pluck('stock_group_id')->filter()->unique()->values()->all();
+    $legacyGroupTimes = $pageRows
+        ->filter(fn ($stock) => empty($stock->stock_group_id))
+        ->map(fn ($stock) => \Carbon\Carbon::parse($stock->created_at)->format('Y-m-d H:i:s'))
+        ->unique()->values()->all();
+    $groupStocks = collect();
+    if (!empty($pageGroupIds) || !empty($legacyGroupTimes)) {
+        $groupStocks = \App\Models\FilterStock::query()
+            ->where(function ($query) use ($pageGroupIds, $legacyGroupTimes) {
+                if (!empty($pageGroupIds)) {
+                    $query->whereIn('stock_group_id', $pageGroupIds);
+                }
+                if (!empty($legacyGroupTimes)) {
+                    $legacyClause = function ($legacyQuery) use ($legacyGroupTimes) {
+                        $legacyQuery->whereNull('stock_group_id')
+                            ->whereIn('created_at', $legacyGroupTimes);
+                    };
+                    empty($pageGroupIds) ? $query->where($legacyClause) : $query->orWhere($legacyClause);
+                }
+            })
+            ->orderByDesc('id')
+            ->get();
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -1469,8 +1567,9 @@ if (is_array($stockData)) {
         ->whereNotIn('filter_no', $inStockFilterNos)
         ->select('filter_no')
         ->distinct()
-        ->orderBy('filter_no')
-        ->pluck('filter_no');
+        ->pluck('filter_no')
+        ->sort(fn ($a, $b) => strnatcasecmp((string) $a, (string) $b))
+        ->values();
 
     /*
     |--------------------------------------------------------------------------
@@ -1503,7 +1602,8 @@ if (is_array($stockData)) {
             'methods',
             'totalAvailable',
             'methodStatsData',
-            'reusableFilters'
+            'reusableFilters',
+            'groupStocks'
         )
     );
 }
@@ -1518,7 +1618,7 @@ if (is_array($stockData)) {
                 $query->where('method_id', $request->method_id);
             }
             if ($request->filled('q')) {
-                $query->where('filter_no', 'like', '%' . $request->q . '%');
+                $query->where('filter_no', trim((string) $request->q));
             }
 
             $stocks = $query->orderBy('id', 'desc')->limit(1000)->get();
@@ -1591,22 +1691,33 @@ if (is_array($stockData)) {
 
     public function deleteFilterStockGroup(\Illuminate\Http\Request $request)
     {
+        $validated = $request->validate([
+            'group_id' => ['nullable', 'string', 'max:36'],
+            'time' => ['required_without:group_id', 'date_format:Y-m-d H:i:s'],
+        ]);
+
         try {
-            $time = $request->input('time'); 
-            $stocks = \App\Models\FilterStock::where('created_at', $time)->get();
-            
+            $query = \App\Models\FilterStock::query();
+            if (!empty($validated['group_id'])) {
+                $query->where('stock_group_id', $validated['group_id']);
+            } else {
+                // Legacy batches have no group ID; do not pull in newer UUID groups.
+                $query->whereNull('stock_group_id')->where('created_at', $validated['time']);
+            }
+
+            $stocks = $query->get();
             if ($stocks->isEmpty()) {
                 return response()->json(['status' => 'error', 'message' => 'Silinecek kayıt bulunamadı.']);
             }
 
-            if ($stocks->where('is_used', true)->count() > 0) {
-                return response()->json(['status' => 'error', 'message' => 'Hata: Bu takımdaki bazı filtreler sahada kullanılmış! Silme işlemi reddedildi.']);
+            if ($stocks->contains(fn ($stock) => (int) $stock->is_used !== 0)) {
+                return response()->json(['status' => 'error', 'message' => 'Hata: Bu takımdaki bazı filtreler kullanımda veya kullanılmış! Silme işlemi reddedildi.']);
             }
 
-            \App\Models\FilterStock::where('created_at', $time)->delete();
-
+            $query->delete();
             return response()->json(['status' => 'success', 'message' => 'Baca takımı komple stoktan silindi!']);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Filtre stok grubu silinemedi', ['message' => $e->getMessage()]);
             return response()->json(['status' => 'error', 'message' => 'Silme işlemi sırasında bir hata oluştu.']);
         }
     }

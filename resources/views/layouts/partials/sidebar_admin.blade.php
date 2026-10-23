@@ -78,6 +78,101 @@ body.dark-mode .sidenav .profile-card {
     box-shadow: 0 0 10px rgba(0,0,0,0.2);
 }
 
+.profile-image-trigger {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    cursor: zoom-in;
+}
+
+.profile-photo-overlay[hidden] {
+    display: none !important;
+}
+
+.profile-photo-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 64px 24px 76px;
+    background: rgba(8, 12, 20, 0.88);
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+
+.profile-photo-overlay.is-open {
+    opacity: 1;
+}
+
+.profile-photo-dialog {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    max-width: min(92vw, 1100px);
+    max-height: 100%;
+}
+
+.profile-photo-large {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(88vw, 1000px);
+    max-height: 78vh;
+    object-fit: contain;
+    border: 4px solid rgba(255,255,255,0.95);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 24px 80px rgba(0,0,0,0.55);
+}
+
+.profile-photo-close {
+    position: fixed;
+    top: 20px;
+    right: 24px;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 14px;
+    color: #fff;
+    font-size: 1.5rem;
+    line-height: 1;
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.45);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.profile-photo-close:hover,
+.profile-photo-close:focus-visible {
+    color: #111827;
+    background: #fff;
+}
+
+.profile-photo-close-bottom {
+    position: static;
+    min-height: 40px;
+    margin-top: 16px;
+    font-size: 0.95rem;
+}
+
+body.profile-photo-open {
+    overflow: hidden;
+}
+
+@media (max-width: 575.98px) {
+    .profile-photo-overlay { padding: 64px 12px 72px; }
+    .profile-photo-large { max-width: 94vw; max-height: 76vh; }
+    .profile-photo-close { top: 12px; right: 12px; }
+}
+
 /* Sabit Sidebar */
 .sidenav {
     position: fixed !important;
@@ -288,7 +383,9 @@ body.dark-mode .sidenav .profile-card {
         {{-- PROFIL KARTI --}}
         <div class="profile-card d-flex align-items-center">
             <div class="profile-image-wrapper me-3">
-                <img class="profile-image rounded-circle" src="{{ Auth::user()->profile_photo ? asset(Auth::user()->profile_photo) : asset('assets/img/illustrations/profiles/profile-1.png') }}" alt="Profil Resmi" />
+                <button type="button" class="profile-image-trigger border-0 bg-transparent p-0" id="openProfilePhoto" aria-label="Profil fotoğrafını büyüt">
+                    <img class="profile-image rounded-circle" src="{{ Auth::user()->profile_photo ? asset(Auth::user()->profile_photo) : asset('assets/img/illustrations/profiles/profile-1.png') }}" alt="Profil Resmi" />
+                </button>
             </div>
             <div class="d-flex flex-column">
                 <span class="welcome-text">Hoşgeldin</span>
@@ -467,3 +564,54 @@ body.dark-mode .sidenav .profile-card {
         </div>
     </div>
 </nav>
+
+<div class="profile-photo-overlay" id="profilePhotoModal" hidden aria-hidden="true">
+    <button type="button" class="profile-photo-close" id="closeProfilePhoto" aria-label="Fotoğraf penceresini kapat">&times;</button>
+    <div class="profile-photo-dialog" role="dialog" aria-modal="true" aria-labelledby="profilePhotoModalLabel">
+        <h2 class="visually-hidden" id="profilePhotoModalLabel">Profil fotoğrafı</h2>
+        <img class="profile-photo-large" id="profilePhotoLarge" src="{{ Auth::user()->profile_photo ? asset(Auth::user()->profile_photo) : asset('assets/img/illustrations/profiles/profile-1.png') }}" alt="Büyütülmüş profil fotoğrafı">
+        <button type="button" class="profile-photo-close profile-photo-close-bottom" data-close-profile-photo>Kapat</button>
+    </div>
+</div>
+
+<script>
+(() => {
+    const trigger = document.getElementById('openProfilePhoto');
+    const overlay = document.getElementById('profilePhotoModal');
+    const closeButton = document.getElementById('closeProfilePhoto');
+    if (!trigger || !overlay || !closeButton || overlay.dataset.bound === 'true') return;
+    overlay.dataset.bound = 'true';
+    let closeTimer = null;
+
+    const close = () => {
+        if (overlay.hidden) return;
+        overlay.classList.remove('is-open');
+        overlay.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('profile-photo-open');
+        closeTimer = window.setTimeout(() => { overlay.hidden = true; }, 180);
+        trigger.focus();
+    };
+
+    trigger.addEventListener('click', () => {
+        // Sidebar/ancestors may have transforms; placing the overlay under body
+        // keeps fixed positioning centered in the viewport.
+        if (overlay.parentElement !== document.body) document.body.appendChild(overlay);
+        if (closeTimer) window.clearTimeout(closeTimer);
+        closeTimer = null;
+        overlay.hidden = false;
+        overlay.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('profile-photo-open');
+        requestAnimationFrame(() => overlay.classList.add('is-open'));
+        closeButton.focus();
+    });
+
+    closeButton.addEventListener('click', close);
+    overlay.querySelectorAll('[data-close-profile-photo]').forEach(button => button.addEventListener('click', close));
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) close();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !overlay.hidden) close();
+    });
+})();
+</script>

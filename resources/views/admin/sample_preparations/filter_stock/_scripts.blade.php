@@ -235,6 +235,7 @@ $(document).ready(function() {
 
     $(document).on('click', '.btn-delete-group', function(e) {
         e.stopPropagation(); 
+        let groupId = $(this).data('group-id');
         let time = $(this).data('time');
         if (confirm('Bu baca takımındaki TÜM FİLTRELERİ kalıcı olarak silmek istediğinize emin misiniz?')) {
             let btn = $(this);
@@ -244,7 +245,9 @@ $(document).ready(function() {
             $.ajax({
                 url: "{{ url('admin/sample-preparations/filtre-stok/sil-grup') }}",
                 type: "DELETE",
-                data: { _token: "{{ csrf_token() }}", time: time },
+                data: groupId
+                    ? { _token: "{{ csrf_token() }}", group_id: groupId }
+                    : { _token: "{{ csrf_token() }}", time: time },
                 success: function(res) {
                     if (res.status === 'success') {
                         toastr.success(res.message);
@@ -313,12 +316,13 @@ $(document).ready(function() {
 
         // JSON'dan gelen alt filtreleri döngüyle modal tablosuna ekle
         items.forEach((item, index) => {
-            let badgeClass = item.is_used ? 'bg-danger' : 'bg-success';
-            let iconClass = item.is_used ? 'fa-lock' : 'fa-box';
-            let statusText = item.is_used ? 'Kullanıldı' : 'Stokta';
+            const status = Number(item.is_used) || 0;
+            const badgeClass = status === 0 ? 'bg-success' : (status === 2 ? 'bg-warning text-dark' : 'bg-danger');
+            const iconClass = status === 0 ? 'fa-box' : (status === 2 ? 'fa-running' : 'fa-lock');
+            const statusText = status === 0 ? 'Stokta' : (status === 2 ? 'Sahada (Kullanımda)' : 'Analizi Bitti');
             
             let actionBtns = '';
-            if (!item.is_used) {
+            if (status === 0) {
                 actionBtns = `
                     <button class="btn btn-sm btn-warning text-dark fw-bold btn-edit-stock shadow-sm py-0" data-id="${item.id}" title="Düzenle"><i class="fas fa-edit"></i></button>
                     <button class="btn btn-sm btn-danger fw-bold btn-delete-stock shadow-sm ms-1 py-0" data-id="${item.id}" title="Sil"><i class="fas fa-trash"></i></button>

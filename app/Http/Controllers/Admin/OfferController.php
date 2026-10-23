@@ -83,6 +83,8 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
             'customer_id' => 'required|exists:customers,id',
             'offer_date'  => 'required|date',
             'request_no'  => 'nullable|string',
+            'document_discount_rate' => 'nullable|numeric|min:0|max:100',
+            'document_discount' => 'nullable|numeric|min:0',
         ]);
 
         try {
@@ -119,7 +121,8 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
                 // FİNANSAL ALANLAR (Belge İndirimi Eklendi)
                 'subtotal'          => $this->normalizePrice($request->subtotal),
                 'discount_total'    => $this->normalizePrice($request->discount_total),
-                'document_discount' => $this->normalizePrice($request->document_discount), // <--- YENİ EKLENEN
+                'document_discount' => $this->normalizePrice($request->document_discount),
+                'document_discount_rate' => $this->normalizePrice($request->document_discount_rate),
                 'tax_total'         => $this->normalizePrice($request->tax_total),
                 'grand_total'       => $this->normalizePrice($request->grand_total),
             ]);
@@ -199,6 +202,8 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
         $request->validate([
             'customer_id' => 'required|exists:customers,id',
             'offer_date'  => 'required|date',
+            'document_discount_rate' => 'nullable|numeric|min:0|max:100',
+            'document_discount' => 'nullable|numeric|min:0',
         ]);
 
         try {
@@ -312,6 +317,7 @@ $offerNo = "TK-{$year}-" . str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
                 'subtotal'          => $this->normalizePrice($request->subtotal),
                 'discount_total'    => $this->normalizePrice($request->discount_total),
                 'document_discount' => $this->normalizePrice($request->document_discount),
+                'document_discount_rate' => $this->normalizePrice($request->document_discount_rate),
                 'tax_total'         => $this->normalizePrice($request->tax_total),
                 'grand_total'       => $this->normalizePrice($request->grand_total),
             ]);

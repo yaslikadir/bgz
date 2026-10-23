@@ -223,6 +223,40 @@
         </div>
     </div>
 
+    {{-- GENEL İSKONTO ÖZETİ --}}
+    @php
+        $summaryNet = 0;
+        $summaryLineDiscount = 0;
+        $summaryTaxBeforeDocumentDiscount = 0;
+        foreach ($offer->items as $summaryItem) {
+            $itemNet = (float) $summaryItem->quantity * (float) $summaryItem->unit_price;
+            $itemDiscount = $itemNet * ((float) ($summaryItem->discount_rate ?? 0) / 100);
+            $itemSubtotal = $itemNet - $itemDiscount;
+            $summaryNet += $itemNet;
+            $summaryLineDiscount += $itemDiscount;
+            $summaryTaxBeforeDocumentDiscount += $itemSubtotal * ((float) ($summaryItem->tax_rate ?? 20) / 100);
+        }
+        $summaryBase = max(0, $summaryNet - $summaryLineDiscount);
+        $summaryDocumentDiscount = min($summaryBase, (float) ($offer->document_discount ?? 0) + ($summaryBase * (float) ($offer->document_discount_rate ?? 0) / 100));
+        $summarySubtotal = max(0, $summaryBase - $summaryDocumentDiscount);
+        $summaryTotalDiscount = $summaryLineDiscount + $summaryDocumentDiscount;
+        $summaryTax = $summaryBase > 0 ? $summaryTaxBeforeDocumentDiscount * ($summarySubtotal / $summaryBase) : 0;
+        $summaryGrandTotal = $summarySubtotal + $summaryTax;
+    @endphp
+    <div class="row mt-3 justify-content-end">
+        <div class="col-md-4">
+            <div class="table-responsive shadow-sm border rounded overflow-hidden">
+                <table class="table table-sm table-bordered bg-light mb-0 small fw-bold">
+                    <tr><td class="text-muted">Net Tutar</td><td class="text-end">{{ number_format($summaryNet, 2, ',', '.') }} {{ $offer->currency ?? 'TL' }}</td></tr>
+                    <tr><td class="text-muted">Toplam İskonto Tutarı</td><td class="text-end text-danger">{{ number_format($summaryTotalDiscount, 2, ',', '.') }} {{ $offer->currency ?? 'TL' }}</td></tr>
+                    <tr><td class="text-muted">Ara Toplam (İndirim Sonrası)</td><td class="text-end text-primary">{{ number_format($summarySubtotal, 2, ',', '.') }} {{ $offer->currency ?? 'TL' }}</td></tr>
+                    <tr><td class="text-muted">KDV Tutarı</td><td class="text-end">{{ number_format($summaryTax, 2, ',', '.') }} {{ $offer->currency ?? 'TL' }}</td></tr>
+                    <tr class="bg-warning-soft"><td class="text-primary">Teklif Toplamı</td><td class="text-end fs-5 text-primary">{{ number_format($summaryGrandTotal, 2, ',', '.') }} {{ $offer->currency ?? 'TL' }}</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
     {{-- PARAMETRE GRID TABLOSU --}}
     <div class="card shadow-none border mt-3">
         <div class="card-header bg-dark p-0 border-bottom-0">

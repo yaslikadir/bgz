@@ -6,7 +6,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
-const SINGLE_BARCODE_BUILD = '2026-08-17-vdom-architecture-01'; 
+const SINGLE_BARCODE_BUILD = '2026-10-15-stock-status-match-01';
 console.info('[Tartım] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
 
 // GLOBAL SANAL VERİ DEPOSU (Sayfayı dondurmamak için tüm veriler HTML'de değil burada yaşar)
@@ -15,7 +15,9 @@ window.tartimData = [];
 $(document).ready(function() {
     function showMsg(type, msg) {
         if (typeof toastr !== 'undefined') {
-            type === 'success' ? toastr.success(msg) : toastr.error(msg);
+            if (type === 'success') toastr.success(msg);
+            else if (type === 'warning' && typeof toastr.warning === 'function') toastr.warning(msg);
+            else toastr.error(msg);
         } else {
             alert(msg);
         }
@@ -353,6 +355,13 @@ $(document).ready(function() {
         }
 
         let item = window.tartimData[idx];
+        if (
+            key === 'filtre_no'
+            && String(item.parsed.filtre_no || '').trim() !== String(val || '').trim()
+        ) {
+            // Filtre no elle değiştiyse daha önce seçilen stok ID'si artık güvenilir değil.
+            item.parsed.filter_stock_id = '';
+        }
         item.parsed[key] = val; // Hafızayı anında güncelle (Sayfa değişse de silinmez)
 
         // Eğer ortalama gerektiren bir değerse hemen hesapla
@@ -478,25 +487,68 @@ $(document).ready(function() {
             results[sId][pId] = finalJsonStr;
         });
 
-        const resultParamCount = Object.values(results).reduce((total, params) => total + Object.keys(params || {}).length, 0);
-        if (resultParamCount === 0) {
+        const entries = [];
+        Object.keys(results).forEach(sampleId => {
+            Object.keys(results[sampleId] || {}).forEach(paramId => {
+                entries.push({ sampleId, paramId, value: results[sampleId][paramId] });
+            });
+        });
+        if (entries.length === 0) {
             btn.prop('disabled', false).html(origHtml); showMsg('error', 'Kaydedilecek veri bulunamadı.'); return;
         }
 
-        $.ajax({
-            url: "/admin/sample-preparations/saha-ekipman-hazirlik/kaydet",
-            type: "POST",
-            data: { _token: "{{ csrf_token() }}", results: results },
-            success: function(res) {
-                if(res.status === 'success') {
-                    showMsg('success', res.message || 'Veriler kaydedildi.');
-                    $('#modalFilterResultInfo').text('Kayıt tamamlandı. Listeniz güncelleniyor...');
-                    loadBarcodePage(); 
-                } else { showMsg('error', res.message || 'Kayıt yapılamadı.'); }
-            },
-            error: function(xhr) { showMsg('error', 'Sunucu Hatası Oluştu.'); },
-            complete: function() { btn.prop('disabled', false).html(origHtml); }
-        });
+        // Büyük tekliflerde POST gövdesinin PHP/web sunucusu sınırlarına takılmasını önle.
+        const chunkSize = 25;
+        let savedCount = 0;
+        let stockWarnings = [];
+        (async function saveInChunks() {
+            for (let start = 0; start < entries.length; start += chunkSize) {
+                const chunk = entries.slice(start, start + chunkSize);
+                const chunkResults = {};
+                chunk.forEach(entry => {
+                    if (!chunkResults[entry.sampleId]) chunkResults[entry.sampleId] = {};
+                    chunkResults[entry.sampleId][entry.paramId] = entry.value;
+                });
+
+                btn.html(`<i class="fas fa-spinner fa-spin"></i> Kaydediliyor ${Math.min(start + chunk.length, entries.length)}/${entries.length}...`);
+                try {
+                    const res = await $.ajax({
+                        url: "/admin/sample-preparations/saha-ekipman-hazirlik/kaydet",
+                        type: "POST",
+                        data: { _token: "{{ csrf_token() }}", results: chunkResults }
+                    });
+                    if (!res || res.status !== 'success') throw new Error(res?.message || 'Sunucu kayıt onayı vermedi.');
+                    const chunkSaved = Number(res.saved_count) || 0;
+                    savedCount += chunkSaved;
+                    if (Array.isArray(res.stock_warnings)) {
+                        stockWarnings.push(...res.stock_warnings);
+                    }
+                    if (chunkSaved !== chunk.length) {
+                        throw new Error(`${chunkSaved}/${chunk.length} kayıt sunucu tarafından eşleştirildi.`);
+                    }
+                } catch (xhr) {
+                    const detail = xhr?.responseJSON?.message || xhr?.message || 'Sunucu isteği başarısız oldu.';
+                    showMsg('error', `${savedCount}/${entries.length} parametre kaydedildi. Kalan kayıtlar için tekrar Kaydet’e basın. Hata: ${detail}`);
+                    $('#modalFilterResultInfo').text(`${savedCount}/${entries.length} kayıt tamamlandı; kalanlar bekliyor.`);
+                    btn.prop('disabled', false).html(origHtml);
+                    return;
+                }
+            }
+
+            stockWarnings = [...new Set(stockWarnings)];
+            if (stockWarnings.length > 0) {
+                showMsg(
+                    'warning',
+                    `${savedCount} tartım kaydedildi; stok durumu eşleşmeyen kayıtlar: ${stockWarnings.join(', ')}`
+                );
+                $('#modalFilterResultInfo').text('Tartımlar kaydedildi; stok eşleşme uyarıları var.');
+            } else {
+                showMsg('success', `${savedCount} tartım parametresi kaydedildi.`);
+                $('#modalFilterResultInfo').text('Kayıt tamamlandı. Listeniz güncelleniyor...');
+            }
+            btn.prop('disabled', false).html(origHtml);
+            loadBarcodePage();
+        })();
     });
 
     $(document).on('click', '.btn-print', function() {

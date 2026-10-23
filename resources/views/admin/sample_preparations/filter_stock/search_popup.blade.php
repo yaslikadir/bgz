@@ -139,14 +139,9 @@ $(function () {
 
             let matchesSearch = true;
             if (search) {
-                // YENİ: Sadece Filtre Nosu Birebir Aynıysa (Exact Match) veya Metot adında geçiyorsa getir!
-                if (filterNo === search) {
-                    matchesSearch = true;
-                } else if (stockMethod.includes(search)) {
-                    matchesSearch = true;
-                } else {
-                    matchesSearch = false;
-                }
+                const numericFilterSearch = /^\d+$/.test(search);
+                matchesSearch = filterNo === search
+                    || (!numericFilterSearch && stockMethod.includes(search));
             }
 
             return matchesMethod && matchesSearch;

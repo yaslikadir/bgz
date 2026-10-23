@@ -200,18 +200,22 @@
                             </thead>
                             <tbody>
                                 @php
-                                    $groupedStocks = $stocks->groupBy(function ($item) {
-                                        return $item->created_at->format('Y-m-d H:i:s');
+                                    $groupedStocks = $groupStocks->groupBy(function ($item) {
+                                        return $item->stock_group_id
+                                            ? 'group:' . $item->stock_group_id
+                                            : 'legacy:' . $item->created_at->format('Y-m-d H:i:s');
                                     });
-                                    $bacaCounter = $groupedStocks->count();
                                 @endphp
 
                                 @foreach($groupedStocks as $time => $group)
                                     @php
-                                        $totalUsed = $group->where('is_used', true)->count();
                                         $totalItems = $group->count();
                                         $firstItem = $group->first();
-                                        $allUsed = ($totalUsed === $totalItems);
+                                        $groupId = $firstItem->stock_group_id;
+                                        $bacaNo = $groupId
+                                            ? strtoupper(substr(str_replace('-', '', $groupId), 0, 8))
+                                            : 'LEG-' . $firstItem->id;
+                                        $legacyGroupTime = $groupId ? '' : \Carbon\Carbon::parse($firstItem->created_at)->format('Y-m-d H:i:s');
                                         $groupFilterNumbers = $group->pluck('filter_no')->implode(' ');
                                         $methodObj = $methods->where('id', $firstItem->method_id)->first();
                                         $methodCode = $methodObj ? $methodObj->code : '';
@@ -224,24 +228,26 @@
                                                 'is_used' => $stock->is_used,
                                             ];
                                         });
-                                        $totalFinished = $group->where('is_used', 1)->count();
-                                        $totalInField = $group->where('is_used', 2)->count();
+                                        $totalFinished = $group->filter(fn ($stock) => (int) $stock->is_used === 1)->count();
+                                        $totalInField = $group->filter(fn ($stock) => (int) $stock->is_used === 2)->count();
                                         $totalActioned = $totalFinished + $totalInField;
                                     @endphp
 
                                     <tr class="group-header border-bottom border-primary border-opacity-25"
-                                        data-baca="{{ $bacaCounter }}"
+                                        data-baca="{{ $bacaNo }}"
+                                        data-group-id="{{ $groupId ?? '' }}"
+                                        data-time="{{ $legacyGroupTime }}"
                                         data-items='@json($modalData)'>
                                         <td class="text-center text-primary" title="Detayları Gör">
                                             <i class="fas fa-search-plus fa-lg"></i>
                                         </td>
                                         <td class="fw-bold text-dark">
                                             <i class="fas fa-cubes text-primary me-2"></i>
-                                            Baca Takımı #{{ $bacaCounter }}
+                                            Baca Takımı #{{ $bacaNo }}
                                             <br>
                                             <small class="text-muted ms-4" style="font-size: 0.75rem;">
                                                 <i class="fas fa-clock me-1"></i>
-                                                Sisteme Kayıt: {{ \Carbon\Carbon::parse($time)->format('d.m.Y H:i:s') }}
+                                                Sisteme Kayıt: {{ \Carbon\Carbon::parse($firstItem->created_at)->format('d.m.Y H:i:s') }}
                                             </small>
                                             <span class="d-none">{{ $groupFilterNumbers }} {{ $methodCode }}</span>
                                         </td>
@@ -265,13 +271,14 @@
                                                 <span class="badge bg-warning text-dark">
                                                     <i class="fas fa-running"></i> Kullanımda
                                                 </span>
-                                                <span class="d-none">stokta</span>
+                                                <span class="d-none">kullanildi</span>
                                             @endif
                                         </td>
                                         <td class="text-center">
-                                            @if(!$allUsed)
+                                            @if($totalActioned === 0)
                                                 <button class="btn btn-sm btn-outline-danger fw-bold btn-delete-group shadow-sm"
-                                                        data-time="{{ $time }}"
+                                                        data-group-id="{{ $groupId ?? '' }}"
+                                                        data-time="{{ $legacyGroupTime }}"
                                                         title="Bu Bacayı Komple Sil">
                                                     <i class="fas fa-trash-alt"></i> Komple Sil
                                                 </button>
@@ -285,7 +292,6 @@
                                         </td>
                                     </tr>
 
-                                    @php $bacaCounter--; @endphp
                                 @endforeach
                             </tbody>
                         </table>
