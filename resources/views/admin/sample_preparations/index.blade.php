@@ -302,12 +302,16 @@
                             
                             <div class="col-md-3">
                                 <label class="form-label small fw-bold">İşlem Metodu (Opsiyonel)</label>
-                                <select name="method_used" class="form-select select2-modal">
+                                <select name="method_used" id="prepMethodSelect" class="form-select select2-modal">
                                     <option value="">Seçiniz / Manuel</option>
                                     @foreach($methods as $m)
                                         <option value="{{ $m->code }} - {{ $m->name }}">{{ $m->code }} - {{ $m->name }}</option>
                                     @endforeach
                                 </select>
+                                <button type="button" id="btnSelectByMethod" class="btn btn-sm btn-outline-primary w-100 mt-2" disabled>
+                                    <i class="fas fa-check-double me-1"></i> Metoda Uyanları Seç
+                                </button>
+                                <small id="prepMethodMatchHint" class="form-text text-muted">Metot seçtikten sonra eşleşen numuneleri tek tuşla seçebilirsiniz.</small>
                             </div>
 
                             <div class="col-12 mt-4">
@@ -437,7 +441,10 @@
                         
                         {{-- ALT BİLGİ VE SAYFALAMA BUTONLARI --}}
                         <div class="d-flex justify-content-between align-items-center mt-3">
-                            <div class="small text-muted fw-bold" id="prepPageInfo">0 kayıttan 0 - 0 arası gösteriliyor</div>
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="small text-muted fw-bold" id="prepPageInfo">0 kayıttan 0 - 0 arası gösteriliyor</div>
+                                <span class="badge bg-primary" id="prepSelectedCount">0 / 0 seçili</span>
+                            </div>
                             <div class="btn-group btn-group-sm">
                                 <button type="button" class="btn btn-outline-secondary fw-bold" id="prepBtnPrev"><i class="fas fa-chevron-left me-1"></i> Önceki</button>
                                 <button type="button" class="btn btn-outline-secondary fw-bold" id="prepBtnNext">Sonraki <i class="fas fa-chevron-right ms-1"></i></button>
@@ -660,9 +667,13 @@ $(document).ready(function() {
     // HERHANGİ BİR TETİKLEYİCİDE (Miktar, Birim, Checkbox) HESAPLAMAYI GÜNCELLE
     $(document).on('input', '.material-quantity', updateChemicalPreviews);
     $(document).on('change', '.usage-unit-select', updateChemicalPreviews);
-    $(document).on('change', '.modal-sample-cb', updateChemicalPreviews);
+    $(document).on('change', '.modal-sample-cb', function() {
+        updatePrepSelectionSummary();
+        updateChemicalPreviews();
+    });
     $(document).on('change', '#modalCheckAll', function() {
         $('.modal-sample-cb').prop('checked', $(this).is(':checked'));
+        updatePrepSelectionSummary();
         updateChemicalPreviews();
     });
 
@@ -763,10 +774,16 @@ $(document).ready(function() {
     let prepCurrentPage = 1;
     let prepPageSize = 10;
     let prepFilteredRows = [];
+    let prepSamplesLoaded = false;
 
     $('.btn-open-bulk-modal').on('click', function() {
         let offerId = $(this).data('id');
         let offerNo = $(this).data('no');
+        prepSamplesLoaded = false;
+        $('#btnSelectByMethod').prop('disabled', true);
+        $('#prepSelectedCount').text('0 / 0 seçili');
+        $('#modalCheckAll').prop('checked', false).prop('indeterminate', false);
+        $('#prepPageInfo').text('0 kayıttan 0 - 0 arası gösteriliyor');
         
         $('#modalOfferNo').text(offerNo);
         $('#modalBulkBody').html('<tr><td colspan="4" class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x text-primary"></i><br>Numuneler yükleniyor...</td></tr>');
@@ -803,7 +820,7 @@ $(document).ready(function() {
                                 <input type="checkbox" name="sample_ids[]" value="${s.id}" class="form-check-input modal-sample-cb" checked style="transform: scale(1.2); cursor:pointer;">
                             </td>
                             <td class="fw-bold font-monospace text-primary">${s.barcode}</td>
-                            <td class="small fw-bold text-dark lh-sm">${paramName}</td>
+                            <td class="small fw-bold text-dark lh-sm prep-parameter-cell">${paramName}</td>
                             <td class="small text-danger fw-bold lh-sm" title="${subParamsHtml}">
                                 <div style="max-height:40px; overflow:hidden; text-overflow:ellipsis;">${subParamsHtml}</div>
                             </td>
@@ -814,9 +831,12 @@ $(document).ready(function() {
                         </tr>`;
                     });
                     $('#modalBulkBody').html(html);
-                    $('#modalCheckAll').prop('checked', true);
+                    prepSamplesLoaded = true;
+                    $('#modalCheckAll').prop('checked', true).prop('indeterminate', false);
+                    $('#btnSelectByMethod').prop('disabled', !$('#prepMethodSelect').val());
                     
                     renderPrepTable();
+                    updatePrepSelectionSummary();
                     updateChemicalPreviews(); // Modal açılınca numuneler yüklendiği için hesabı güncelle
                 } else {
                     $('#modalBulkBody').html(`<tr><td colspan="4" class="text-center py-5 text-danger fw-bold">${res.message}</td></tr>`);
@@ -866,6 +886,62 @@ $(document).ready(function() {
         $('#prepBtnPrev').prop('disabled', prepCurrentPage === 1);
         $('#prepBtnNext').prop('disabled', prepCurrentPage === totalPages || totalPages === 0);
     }
+
+    function updatePrepSelectionSummary() {
+        const total = $('#modalBulkBody .modal-sample-cb').length;
+        const selected = $('#modalBulkBody .modal-sample-cb:checked').length;
+        $('#prepSelectedCount').text(`${selected} / ${total} seçili`);
+        $('#modalCheckAll')
+            .prop('checked', total > 0 && selected === total)
+            .prop('indeterminate', selected > 0 && selected < total);
+    }
+
+    function normalizePrepMatchToken(value) {
+        return String(value || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '');
+    }
+
+    $('#prepMethodSelect').on('change', function() {
+        const hasMethod = Boolean($(this).val());
+        $('#btnSelectByMethod').prop('disabled', !hasMethod || !prepSamplesLoaded);
+        $('#prepMethodMatchHint').text(hasMethod
+            ? 'Butona basınca eşleşenler seçilir; diğerlerinin seçimi kaldırılır.'
+            : 'Metot seçtikten sonra eşleşen numuneleri tek tuşla seçebilirsiniz.');
+    });
+
+    $('#btnSelectByMethod').on('click', function() {
+        const methodValue = String($('#prepMethodSelect').val() || '').trim();
+        if (!methodValue || !prepSamplesLoaded) {
+            toastr.warning('Önce bir işlem metodu seçip numunelerin yüklenmesini bekleyin.');
+            return;
+        }
+
+        const methodTokens = methodValue.split(/\s+-\s+/)
+            .map(normalizePrepMatchToken)
+            .filter(token => token.length >= 4);
+        const matchingCheckboxes = [];
+
+        $('#modalBulkBody tr.prep-modal-row').each(function() {
+            const parameter = normalizePrepMatchToken($(this).find('.prep-parameter-cell').text());
+            const matches = parameter && methodTokens.some(token => parameter === token || parameter.includes(token));
+            if (matches) matchingCheckboxes.push($(this).find('.modal-sample-cb').get(0));
+        });
+
+        if (matchingCheckboxes.length === 0) {
+            toastr.warning('Seçili metotla eşleşen numune bulunamadı. Mevcut seçimleriniz değiştirilmedi.');
+            return;
+        }
+
+        $('#modalBulkBody .modal-sample-cb').prop('checked', false);
+        $(matchingCheckboxes).prop('checked', true);
+        $('#modalCheckAll').prop('indeterminate', false);
+        updatePrepSelectionSummary();
+        updateChemicalPreviews();
+        toastr.success(`${matchingCheckboxes.length} numune seçildi; eşleşmeyenlerin seçimi kaldırıldı.`);
+    });
 
     $('#prepSampleSearch').on('keyup', function() {
         prepCurrentPage = 1; 

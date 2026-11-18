@@ -437,6 +437,51 @@ class SamplePreparationController extends Controller
         }
     }
 
+    /**
+     * A date, operator name, or assigned filter alone is not a weighing result.
+     * Only real measurement fields may mark a field-equipment row complete.
+     */
+    private function hasFieldEquipmentMeasurements($value): bool
+    {
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                return false;
+            }
+        } elseif (is_object($value)) {
+            $value = (array) $value;
+        }
+
+        if (!is_array($value)) {
+            return false;
+        }
+
+        if (isset($value[0]['data']) && is_array($value[0]['data'])) {
+            $value = $value[0]['data'];
+        } elseif (isset($value['data']) && is_array($value['data'])) {
+            $value = $value['data'];
+        }
+
+        $measurementKeys = [
+            't1_ilk', 't2_ilk', 't3_ilk', 'ortalama_ilk', 'filtre_ilk',
+            't1_son', 't2_son', 't3_son', 'ortalama_son', 'filtre_son',
+            't1_kapsul', 't2_kapsul', 't3_kapsul', 'ortalama_kapsul', 'yikama_ilk',
+            't1_kapsul_son', 't2_kapsul_son', 't3_kapsul_son', 'ortalama_kapsul_son', 'yikama_son',
+        ];
+
+        foreach ($measurementKeys as $key) {
+            if (!array_key_exists($key, $value) || $value[$key] === null) {
+                continue;
+            }
+
+            if (is_scalar($value[$key]) && trim((string) $value[$key]) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function fieldEquipmentIndex()
     {
         $allOffers = \App\Models\Offer::with([
@@ -490,21 +535,33 @@ class SamplePreparationController extends Controller
                             }
                         }
 
-                        $workOrders = $sample->workOrders ?? []; 
+                        $workOrders = $sample->workOrders ?? [];
+                        $sampleFieldData = $sample->field_data;
+                        if (is_string($sampleFieldData)) {
+                            $sampleFieldData = json_decode($sampleFieldData, true) ?: [];
+                        }
+                        $savedFieldEquipment = is_array($sampleFieldData)
+                            ? ($sampleFieldData['field_equipment'] ?? [])
+                            : [];
+
                         foreach ($workOrders as $wo) {
                             $pName = $wo->param_name ?? ($wo->parameter->name ?? '');
                             if (preg_match('/toz|partikül|epa|ağır metal/ui', $pName)) {
                                 $totalWeighingParams++;
 
-                                $resVal = $wo->result->result_value ?? $wo->result_value ?? null;
-                                if (!empty($resVal) && $resVal !== '[]' && $resVal !== '{}') {
+                                $paramId = $wo->param_id ?? $wo->parameter_id ?? $wo->scope_parameter_id ?? optional($wo->parameter)->id;
+                                $resultValue = $wo->result->result_value ?? $wo->result_value ?? null;
+                                $legacyValue = $paramId ? ($savedFieldEquipment[(string) $paramId] ?? null) : null;
+                                $resVal = $this->resolveFieldEquipmentSavedValue($resultValue, $legacyValue);
+
+                                if ($this->hasFieldEquipmentMeasurements($resVal)) {
                                     $filledWeighingParams++;
-                                    
-                                    $parsedRes = is_string($resVal) ? json_decode($resVal, true) : $resVal;
-                                    $stockDataRes = isset($parsedRes[0]['data']) ? $parsedRes[0]['data'] : $parsedRes;
-                                    if (is_array($stockDataRes) && !empty($stockDataRes['filtre_no'])) {
-                                        $usedFilterNumbers[] = $stockDataRes['filtre_no'];
-                                    }
+                                }
+
+                                $parsedRes = json_decode($resVal, true);
+                                $stockDataRes = isset($parsedRes[0]['data']) ? $parsedRes[0]['data'] : $parsedRes;
+                                if (is_array($stockDataRes) && !empty($stockDataRes['filtre_no'])) {
+                                    $usedFilterNumbers[] = $stockDataRes['filtre_no'];
                                 }
                             }
                         }
@@ -527,6 +584,323 @@ class SamplePreparationController extends Controller
         $offers = $filteredOffers;
 
         return view('admin.sample_preparations.field_equipment.index', compact('offers'));
+    }
+
+    public function fieldEquipmentReportOfferSuggestions(Request $request)
+    {
+        $query = trim((string) $request->query('q', ''));
+        if (mb_strlen($query) < 2) {
+            return response()->json([]);
+        }
+
+        $escapedQuery = addcslashes($query, '%_\\');
+        $offers = Offer::query()
+            ->select(['id', 'offer_no'])
+            ->where('offer_no', 'like', '%' . $escapedQuery . '%')
+            ->orderByRaw('CASE WHEN offer_no = ? THEN 0 WHEN offer_no LIKE ? THEN 1 ELSE 2 END', [$query, '%' . $escapedQuery])
+            ->orderBy('offer_no')
+            ->limit(15)
+            ->get();
+
+        return response()->json($offers->map(fn ($offer) => [
+            'id' => (int) $offer->id,
+            'offer_no' => (string) $offer->offer_no,
+        ])->values());
+    }
+
+    public function fieldEquipmentReport(Request $request)
+    {
+        $offerSearch = trim((string) $request->query('offer_no', ''));
+        $barcodeSearch = trim((string) $request->query('barcode', ''));
+        $parameterSearch = trim((string) $request->query('parameter', ''));
+        $apSearch = trim((string) $request->query('ap_filter', ''));
+        $statusFilter = (string) $request->query('status', 'all');
+        $allowedStatuses = ['incomplete', 'missing', 'partial', 'complete', 'all'];
+        if (!in_array($statusFilter, $allowedStatuses, true)) {
+            $statusFilter = 'all';
+        }
+
+        $reportRows = collect();
+        $statusCounts = ['missing' => 0, 'partial' => 0, 'complete' => 0];
+        $apOptions = collect();
+        $tooBroad = false;
+        $offerSearchActive = mb_strlen($offerSearch) >= 3;
+        $barcodeSearchActive = mb_strlen($barcodeSearch) >= 4;
+        $shortSearchProvided = ($offerSearch !== '' && !$offerSearchActive)
+            || ($barcodeSearch !== '' && !$barcodeSearchActive);
+        $searched = ($offerSearchActive || $barcodeSearchActive) && !$shortSearchProvided;
+        $matchedOffers = collect();
+
+        // Partial offer fragments (e.g. 995) are supported; broad matches are capped.
+        if ($searched && $offerSearchActive) {
+            $offerQuery = Offer::query()
+                ->select(['id', 'offer_no'])
+                ->orderBy('offer_no');
+            if (Offer::where('offer_no', $offerSearch)->exists()) {
+                $offerQuery->where('offer_no', $offerSearch);
+            } else {
+                $offerQuery->where('offer_no', 'like', '%' . addcslashes($offerSearch, '%_\\') . '%');
+            }
+            $matchedOffers = $offerQuery->limit(11)->get();
+
+            // Make users narrow broad fragments (e.g. just a year) before loading detail rows.
+            if ($matchedOffers->count() > 10) {
+                $tooBroad = true;
+            }
+        }
+
+        if ($searched && !$tooBroad) {
+            $samplesQuery = Sample::query()
+                ->with([
+                    'offer:id,offer_no',
+                    'workOrders.parameter:id,name,analysis_methods',
+                    'workOrders.method:id,code,name',
+                    'workOrders.result:id,analysis_work_order_id,result_value',
+                    'offer.items.parameter:id,name,analysis_methods',
+                ]);
+            if ($offerSearchActive) {
+                $samplesQuery->whereIn('offer_id', $matchedOffers->pluck('id'));
+            }
+            if ($barcodeSearchActive) {
+                if (substr_count($barcodeSearch, '-') >= 4) {
+                    $samplesQuery->where('barcode', $barcodeSearch);
+                } else {
+                    $samplesQuery->where('barcode', 'like', '%' . addcslashes($barcodeSearch, '%_\\') . '%');
+                }
+            }
+            $samples = $samplesQuery
+                ->orderBy('offer_id')
+                ->orderBy('barcode')
+                ->get();
+
+            $measurementData = function ($value): array {
+                if (is_string($value)) {
+                    $value = json_decode($value, true);
+                } elseif (is_object($value)) {
+                    $value = (array) $value;
+                }
+                if (!is_array($value)) {
+                    return [];
+                }
+                if (isset($value[0]['data']) && is_array($value[0]['data'])) {
+                    return $value[0]['data'];
+                }
+                if (isset($value['data']) && is_array($value['data'])) {
+                    return $value['data'];
+                }
+                return $value;
+            };
+
+            $extractApTags = static function (string $value): array {
+                preg_match_all('/(EPA\s*(?:Metot\s*)?\d+[A-Za-z]*|TS\s*ISO\s*\d+|TS\s*EN\s*[\d\-]+|Metot\s*\d+|SM\s*\d+[A-Z]*|CEN\/TS\s*\d+)/ui', $value, $matches);
+                return collect($matches[0] ?? [])
+                    ->map(fn ($tag) => mb_strtoupper(preg_replace('/\s+/', ' ', trim($tag)), 'UTF-8'))
+                    ->unique()
+                    ->values()
+                    ->all();
+            };
+
+            $makeReportRow = function ($sample, string $parameterName, $parameterId, $workOrderStatus, $resultValue, bool $isEpa40, array $apTags = []) use ($measurementData) {
+                $fieldData = $sample->field_data;
+                if (is_string($fieldData)) {
+                    $fieldData = json_decode($fieldData, true) ?: [];
+                }
+                $savedFields = is_array($fieldData) ? ($fieldData['field_equipment'] ?? []) : [];
+                $legacyValue = $parameterId ? ($savedFields[(string) $parameterId] ?? null) : null;
+                $resolvedValue = $this->resolveFieldEquipmentSavedValue($resultValue, $legacyValue);
+                $values = $measurementData($resolvedValue);
+
+                $requiredFields = ['filtre_ilk', 'filtre_son'];
+                $fieldLabels = [
+                    'filtre_ilk' => 'İlk tartım ortalaması',
+                    'filtre_son' => 'Son tartım ortalaması',
+                ];
+                if (!$isEpa40) {
+                    $requiredFields[] = 'yikama_ilk';
+                    $requiredFields[] = 'yikama_son';
+                    $fieldLabels['yikama_ilk'] = 'Kapsül ilk tartım ortalaması';
+                    $fieldLabels['yikama_son'] = 'Kapsül son tartım ortalaması';
+                }
+
+                $missing = [];
+                foreach ($requiredFields as $key) {
+                    $value = $values[$key] ?? null;
+                    if (!is_scalar($value) || trim((string) $value) === '') {
+                        $missing[] = $fieldLabels[$key];
+                    }
+                }
+
+                $hasAnyMeasurement = $this->hasFieldEquipmentMeasurements($resolvedValue);
+                $state = empty($missing) ? 'complete' : ($hasAnyMeasurement ? 'partial' : 'missing');
+
+                return [
+                    'offer_id' => (int) $sample->offer_id,
+                    'offer_no' => (string) ($sample->offer->offer_no ?? ''),
+                    'barcode' => (string) ($sample->barcode ?? ''),
+                    'parameter' => $parameterName,
+                    'parameter_id' => $parameterId,
+                    'ap_tags' => $apTags,
+                    'is_epa40' => $isEpa40,
+                    'work_order_status' => (string) ($workOrderStatus ?? 'İş emri yok'),
+                    'state' => $state,
+                    'missing' => $missing,
+                    'filter_no' => (string) ($values['filtre_no'] ?? ''),
+                    'first' => array_intersect_key($values, array_flip(['nem_ilk', 'sicaklik_ilk', 't1_ilk', 't2_ilk', 't3_ilk', 'filtre_ilk', 'tarih_ilk'])),
+                    'last' => array_intersect_key($values, array_flip(['nem_son', 'sicaklik_son', 't1_son', 't2_son', 't3_son', 'filtre_son', 'tarih_son'])),
+                    'capsule_first' => array_intersect_key($values, array_flip(['nem_kapsul', 'sicaklik_kapsul', 't1_kapsul', 't2_kapsul', 't3_kapsul', 'yikama_ilk', 'tarih_kapsul'])),
+                    'capsule_last' => array_intersect_key($values, array_flip(['nem_kapsul_son', 'sicaklik_kapsul_son', 't1_kapsul_son', 't2_kapsul_son', 't3_kapsul_son', 'yikama_son', 'tarih_kapsul_son'])),
+                    'date_map' => [
+                        'ilk' => $values['tarih_ilk'] ?? null,
+                        'son' => $values['tarih_son'] ?? null,
+                        'kapsul_ilk' => $values['tarih_kapsul'] ?? null,
+                        'kapsul_son' => $values['tarih_kapsul_son'] ?? null,
+                    ],
+                    'differences' => [],
+                    'dates' => array_filter([
+                        $values['tarih_ilk'] ?? null,
+                        $values['tarih_son'] ?? null,
+                        $values['tarih_kapsul'] ?? null,
+                        $values['tarih_kapsul_son'] ?? null,
+                    ]),
+                    'operator' => (string) ($values['tartimi_yapan'] ?? ''),
+                ];
+            };
+
+            foreach ($samples as $sample) {
+                $coveredParameterIds = [];
+                foreach ($sample->workOrders as $workOrder) {
+                    $parameter = $workOrder->parameter;
+                    $method = $workOrder->method;
+                    $parameterName = trim((string) (
+                        $workOrder->param_name
+                        ?? $workOrder->parameter_name
+                        ?? optional($parameter)->name
+                        ?? ''
+                    ));
+                    $searchText = $parameterName . ' ' . trim(implode(' ', array_filter([
+                        optional($method)->code,
+                        optional($method)->name,
+                        optional($parameter)->analysis_methods,
+                    ])));
+
+                    if (!preg_match('/toz|partikül|epa|ağır metal|emisyon/ui', $searchText)) {
+                        continue;
+                    }
+
+                    $parameterId = $workOrder->scope_parameter_id ?? optional($parameter)->id;
+                    if ($parameterId) {
+                        $coveredParameterIds[(string) $parameterId] = true;
+                    }
+                    $assignedMethodText = trim(implode(' ', array_filter([
+                        $workOrder->method_name ?? null,
+                        optional($method)->code,
+                        optional($method)->name,
+                    ])));
+                    $apTags = $extractApTags($assignedMethodText);
+                    if (empty($apTags)) {
+                        $apTags = $extractApTags((string) ($sample->analysis_summary ?? ''))
+                            ?: $extractApTags($searchText);
+                    }
+                    $reportRows->push($makeReportRow(
+                        $sample,
+                        $parameterName !== '' ? $parameterName : 'Emisyon parametresi',
+                        $parameterId,
+                        $workOrder->status,
+                        optional($workOrder->result)->result_value ?? null,
+                        (bool) preg_match('/epa\s*[- ]?40/ui', $searchText) || in_array('EPA 40', $apTags, true),
+                        $apTags
+                    ));
+                }
+
+                // Fall back to offer parameters only when no work orders exist.
+                if ($sample->workOrders->isEmpty()) {
+                    foreach ($sample->offer->items ?? [] as $offerItem) {
+                        $parameter = $offerItem->parameter;
+                        $parameterId = optional($parameter)->id;
+                        $parameterName = trim((string) (optional($parameter)->name ?? ''));
+                        $searchText = $parameterName . ' ' . (string) (optional($parameter)->analysis_methods ?? '');
+                        if (!preg_match('/toz|partikül|epa|ağır metal|emisyon/ui', $searchText)) {
+                            continue;
+                        }
+                        $summaryTags = $extractApTags((string) ($sample->analysis_summary ?? ''));
+                        $offerMethodTags = $extractApTags($searchText);
+                        if (!empty($summaryTags) && !empty($offerMethodTags)
+                            && empty(array_intersect($summaryTags, $offerMethodTags))) {
+                            continue;
+                        }
+                        $apTags = $summaryTags ?: $offerMethodTags;
+                        $reportRows->push($makeReportRow(
+                            $sample,
+                            $parameterName !== '' ? $parameterName : 'Emisyon parametresi',
+                            $parameterId,
+                            'İş emri yok',
+                            null,
+                            (bool) preg_match('/epa\s*[- ]?40/ui', $searchText) || in_array('EPA 40', $apTags, true),
+                            $apTags
+                        ));
+                    }
+                }
+            }
+        }
+
+        $parameterOptions = $reportRows->pluck('parameter')
+            ->filter(fn ($name) => is_string($name) && trim($name) !== '')
+            ->unique()
+            ->sort()
+            ->values();
+        $apOptions = $reportRows->flatMap(fn (array $row) => $row['ap_tags'] ?? [])
+            ->filter(fn ($tag) => is_string($tag) && trim($tag) !== '')
+            ->unique()
+            ->sort()
+            ->values();
+        if ($parameterSearch !== '' && !$parameterOptions->contains($parameterSearch)) {
+            $parameterSearch = '';
+        }
+        if ($apSearch !== '' && !$apOptions->contains($apSearch)) {
+            $apSearch = '';
+        }
+
+        $parameterRows = $reportRows->filter(function (array $row) use ($parameterSearch, $apSearch) {
+            $parameterMatches = $parameterSearch === '' || $row['parameter'] === $parameterSearch;
+            $apMatches = $apSearch === '' || in_array($apSearch, $row['ap_tags'] ?? [], true);
+            return $parameterMatches && $apMatches;
+        })->values();
+
+        $statusCounts = ['missing' => 0, 'partial' => 0, 'complete' => 0];
+        foreach ($parameterRows as $row) {
+            $statusCounts[$row['state']]++;
+        }
+
+        $visibleRows = $parameterRows->filter(function (array $row) use ($statusFilter) {
+            if ($statusFilter === 'all') return true;
+            if ($statusFilter === 'incomplete') return $row['state'] !== 'complete';
+            return $row['state'] === $statusFilter;
+        })->values();
+
+        $perPage = 50;
+        $currentPage = max(1, (int) $request->query('page', 1));
+        $reportRows = new \Illuminate\Pagination\LengthAwarePaginator(
+            $visibleRows->forPage($currentPage, $perPage)->values(),
+            $visibleRows->count(),
+            $perPage,
+            $currentPage,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
+        return view('admin.sample_preparations.field_equipment.report', [
+            'reportRows' => $reportRows,
+            'statusCounts' => $statusCounts,
+            'offerSearch' => $offerSearch,
+            'barcodeSearch' => $barcodeSearch,
+            'parameterSearch' => $parameterSearch,
+            'parameterOptions' => $parameterOptions,
+            'apSearch' => $apSearch,
+            'apOptions' => $apOptions,
+            'statusFilter' => $statusFilter,
+            'searched' => $searched,
+            'shortSearchProvided' => $shortSearchProvided,
+            'tooBroad' => $tooBroad,
+        ]);
     }
 
     public function filterSearchPopup(Request $request)
@@ -556,6 +930,13 @@ class SamplePreparationController extends Controller
 
         foreach ($offer->samples ?? [] as $sample) {
             $targetWorkOrders = [];
+            $sampleFieldData = $sample->field_data;
+            if (is_string($sampleFieldData)) {
+                $sampleFieldData = json_decode($sampleFieldData, true) ?: [];
+            }
+            $savedFieldEquipment = is_array($sampleFieldData)
+                ? ($sampleFieldData['field_equipment'] ?? [])
+                : [];
 
             foreach ($sample->workOrders ?? [] as $wo) {
                 $parameter = $wo->parameter;
@@ -589,9 +970,10 @@ class SamplePreparationController extends Controller
                     'param_name' => trim($paramName),
                     'method_id' => $methodId,
                     'method_name' => trim($methodName, ' -'),
-                    'result_value' => optional($result)->result_value
-                        ?? $wo->result_value
-                        ?? '{}',
+                    'result_value' => $this->resolveFieldEquipmentSavedValue(
+                        optional($result)->result_value ?? $wo->result_value ?? null,
+                        $savedFieldEquipment[(string) $paramId] ?? null
+                    ),
                 ];
             }
 
@@ -623,7 +1005,10 @@ class SamplePreparationController extends Controller
      */
     private function resolveFieldEquipmentSavedValue($workOrderValue, $legacyValue): string
     {
-        foreach ([$workOrderValue, $legacyValue] as $candidate) {
+        $decodedCandidates = [];
+
+        // samples.field_data.field_equipment is the canonical write target; prefer it over stale AnalysisResult JSON.
+        foreach ([$legacyValue, $workOrderValue] as $candidate) {
             if (is_string($candidate)) {
                 if (trim($candidate) === '') {
                     continue;
@@ -637,17 +1022,21 @@ class SamplePreparationController extends Controller
                 $candidate = (array) $candidate;
             }
 
-            // Ignore empty/non-JSON analysis values; old weighing data may still
-            // be present in samples.field_data and must remain visible.
             if (is_array($candidate) && $candidate !== []) {
-                return json_encode(
-                    $candidate,
-                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-                ) ?: '{}';
+                $decodedCandidates[] = $candidate;
+                if ($this->hasFieldEquipmentMeasurements($candidate)) {
+                    return json_encode(
+                        $candidate,
+                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                    ) ?: '{}';
+                }
             }
         }
 
-        return '{}';
+        // Keep metadata-only values visible if no actual measurements exist.
+        return isset($decodedCandidates[0])
+            ? (json_encode($decodedCandidates[0], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}')
+            : '{}';
     }
 
     public function fieldEquipmentBarcode(Request $request, $offer_id)
@@ -879,12 +1268,21 @@ class SamplePreparationController extends Controller
                     $fullParamString = trim($parameterName . ' ' . $methods);
 
                     if ($parameterId !== '') {
-                        return $normalizeMethodToken($parameterName)
-                                === $normalizeMethodToken($parameterId)
-                            || $matchesSelectedMethod(
-                                $fullParamString,
-                                $parameterId
-                            );
+                        if ($normalizeMethodToken($parameterName) === $normalizeMethodToken($parameterId)) {
+                            return true;
+                        }
+
+                        $summaryHasExplicitMethod = preg_match(
+                            '/(EPA\s*(?:Metot\s*)?\d+[A-Za-z]*|TS\s*ISO\s*\d+|TS\s*EN\s*[\d\-]+|Metot\s*\d+|SM\s*\d+[A-Z]*|CEN\/TS\s*\d+)/ui',
+                            $summary
+                        ) === 1;
+
+                        if ($summaryHasExplicitMethod) {
+                            return $matchesSelectedMethod($fullParamString, $parameterId)
+                                && $matchesSelectedMethod($summary, $parameterId);
+                        }
+
+                        return $matchesSelectedMethod($fullParamString, $parameterId);
                     }
 
                     if ($summary === '') {
@@ -1291,7 +1689,7 @@ class SamplePreparationController extends Controller
 }
 
 
-    private function syncFilterStockStatusFromFieldEquipmentData($jsonValue, \App\Models\Sample $sample, array &$stockWarnings): void
+    private function syncFilterStockStatusFromFieldEquipmentData($jsonValue, \App\Models\Sample $sample, array &$stockWarnings, $previousJsonValue = null): void
     {
         $parsed = is_string($jsonValue) ? json_decode($jsonValue, true) : $jsonValue;
         $stockData = $parsed;
@@ -1301,6 +1699,20 @@ class SamplePreparationController extends Controller
         }
 
         if (!is_array($stockData)) {
+            return;
+        }
+
+        $previousParsed = is_string($previousJsonValue)
+            ? json_decode($previousJsonValue, true)
+            : $previousJsonValue;
+        if (is_array($previousParsed) && isset($previousParsed[0]['data']) && is_array($previousParsed[0]['data'])) {
+            $previousParsed = $previousParsed[0]['data'];
+        }
+        $previousStockData = is_array($previousParsed) ? $previousParsed : [];
+
+        // Historical/manual entry must not reassign or mutate a live stock row,
+        // even if the manually typed number matches a filter currently in stock.
+        if (!empty($stockData['manual_filter_entry'])) {
             return;
         }
 
@@ -1319,18 +1731,81 @@ class SamplePreparationController extends Controller
             }
         }
 
-        // Stale/legacy IDs must not block a match by the visible filter number.
+        // Stale/legacy IDs may fall back to the visible number only if it is
+        // unique; never guess the newest row when duplicate filter numbers exist.
         if (!$stock && $filterNo !== '') {
-            $stock = \App\Models\FilterStock::where('filter_no', $filterNo)
-                ->orderByDesc('id')
-                ->first();
+            $matches = \App\Models\FilterStock::where('filter_no', $filterNo)
+                ->limit(2)
+                ->get();
+            if ($matches->count() === 1) {
+                $stock = $matches->first();
+            } elseif ($matches->count() > 1) {
+                $sampleLabel = $sample->barcode ?: ('#' . $sample->id);
+                $stockWarnings[] = "Filtre {$filterNo} (numune {$sampleLabel}): aynı numarayla birden fazla stok kaydı var; hiçbir stok kaydı değiştirilmedi";
+                return;
+            }
         }
 
         if ($stock) {
+            // Keep the stock card's weighing values in sync with the sample form.
+            // Update only measurement columns; never modify filter number, group,
+            // assignment or status as part of this data correction.
+            $stockForWeighingUpdate = null;
+            if ($stockId && (int) $stock->id === (int) $stockId) {
+                $stockForWeighingUpdate = $stock;
+            } elseif (!$stockId && $filterNo !== '') {
+                // Legacy rows may not have stored filter_stock_id. Update by
+                // filter number only when it identifies exactly one stock row.
+                $matches = \App\Models\FilterStock::where('filter_no', $filterNo)
+                    ->limit(2)
+                    ->get();
+                if ($matches->count() === 1) {
+                    $stockForWeighingUpdate = $matches->first();
+                }
+            }
+
+            if ($stockForWeighingUpdate) {
+                $fieldToStockColumn = [
+                    'nem_ilk' => 'nem_ilk',
+                    'sicaklik_ilk' => 'sicaklik_ilk',
+                    't1_ilk' => 't1_ilk',
+                    't2_ilk' => 't2_ilk',
+                    't3_ilk' => 't3_ilk',
+                    'filtre_ilk' => 'ortalama_ilk',
+                    'nem_kapsul' => 'nem_kapsul',
+                    'sicaklik_kapsul' => 'sicaklik_kapsul',
+                    't1_kapsul' => 't1_kapsul',
+                    't2_kapsul' => 't2_kapsul',
+                    't3_kapsul' => 't3_kapsul',
+                    'yikama_ilk' => 'ortalama_kapsul',
+                ];
+
+                foreach ($fieldToStockColumn as $fieldKey => $column) {
+                    if (array_key_exists($fieldKey, $stockData)) {
+                        $value = $stockData[$fieldKey];
+                        $stockForWeighingUpdate->{$column} = is_string($value)
+                            ? str_replace(',', '.', trim($value))
+                            : $value;
+                    }
+                }
+                $stockForWeighingUpdate->save();
+            }
+
             $hasSecondMeasurement = !empty($stockData['filtre_son'])
                 || !empty($stockData['yikama_son']);
-            $stock->is_used = $hasSecondMeasurement ? 1 : 2;
-            $stock->save();
+            $hadSecondMeasurement = !empty($previousStockData['filtre_son'])
+                || !empty($previousStockData['yikama_son']);
+            // Lifecycle moves forward only: available -> in use -> completed.
+            // Existing in-use/completed filters keep their status during data
+            // corrections. Completion changes only when second weighing is
+            // newly entered, not when an existing value is edited.
+            if ((int) $stock->is_used === 0) {
+                $stock->is_used = 2;
+                $stock->save();
+            } elseif ((int) $stock->is_used === 2 && !$hadSecondMeasurement && $hasSecondMeasurement) {
+                $stock->is_used = 1;
+                $stock->save();
+            }
             return;
         }
 
@@ -1349,6 +1824,27 @@ class SamplePreparationController extends Controller
             return response()->json([
                 'status' => 'error',
                 'message' => 'Kaydedilecek veri bulunamadı.'
+            ], 422);
+        }
+
+        $invalidRows = [];
+        foreach ($results as $sampleId => $params) {
+            if (!is_array($params)) {
+                $invalidRows[] = "Numune #{$sampleId}";
+                continue;
+            }
+            foreach ($params as $paramId => $jsonValue) {
+                if (!$this->hasFieldEquipmentMeasurements($jsonValue)) {
+                    $invalidRows[] = "Numune #{$sampleId} / parametre {$paramId}";
+                }
+            }
+        }
+
+        if ($invalidRows) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gerçek tartım değeri olmayan satırlar kaydedilmedi. En az bir tartım değeri girin.',
+                'invalid_rows' => array_slice($invalidRows, 0, 20),
             ], 422);
         }
 
@@ -1384,45 +1880,31 @@ class SamplePreparationController extends Controller
                                 ->contains(fn ($id) => (string) $id === (string) $paramId);
                         });
 
-                        if (!$workOrder) {
-                            $fieldData = $sample->field_data;
-                            if (is_string($fieldData)) {
-                                $fieldData = json_decode($fieldData, true) ?: [];
-                            }
-                            $fieldData = is_array($fieldData) ? $fieldData : [];
-                            $fieldData['field_equipment'] = is_array($fieldData['field_equipment'] ?? null)
-                                ? $fieldData['field_equipment']
-                                : [];
-                            $fieldData['field_equipment'][(string) $paramId] = $jsonVal;
-
-                            $casts = method_exists($sample, 'getCasts') ? $sample->getCasts() : [];
-                            $fieldDataCast = $casts['field_data'] ?? null;
-                            $sample->field_data = in_array($fieldDataCast, ['array', 'json', 'object'], true)
-                                ? $fieldData
-                                : json_encode($fieldData, JSON_UNESCAPED_UNICODE);
-                            $sample->save();
-                            $this->syncFilterStockStatusFromFieldEquipmentData(
-                                $jsonVal,
-                                $sample,
-                                $stockWarnings
-                            );
-                            $savedCount++;
-                            continue;
+                        // Keep field-equipment JSON separate from AnalysisResult.result_value.
+                        // The latter stores the analyst's actual numeric/text result.
+                        $fieldData = $sample->field_data;
+                        if (is_string($fieldData)) {
+                            $fieldData = json_decode($fieldData, true) ?: [];
                         }
+                        $fieldData = is_array($fieldData) ? $fieldData : [];
+                        $fieldData['field_equipment'] = is_array($fieldData['field_equipment'] ?? null)
+                            ? $fieldData['field_equipment']
+                            : [];
+                        $previousJsonValue = $fieldData['field_equipment'][(string) $paramId] ?? null;
+                        $fieldData['field_equipment'][(string) $paramId] = $jsonVal;
 
-                        $result = $workOrder->result;
+                        $casts = method_exists($sample, 'getCasts') ? $sample->getCasts() : [];
+                        $fieldDataCast = $casts['field_data'] ?? null;
+                        $sample->field_data = in_array($fieldDataCast, ['array', 'json', 'object'], true)
+                            ? $fieldData
+                            : json_encode($fieldData, JSON_UNESCAPED_UNICODE);
+                        $sample->save();
 
-                        if (!$result) {
-                            $result = $workOrder->result()->make();
-                        }
-
-                        $result->result_value = $jsonVal;
-                        $result->recorded_by = \Illuminate\Support\Facades\Auth::id();
-                        $workOrder->result()->save($result);
                         $this->syncFilterStockStatusFromFieldEquipmentData(
                             $jsonVal,
                             $sample,
-                            $stockWarnings
+                            $stockWarnings,
+                            $previousJsonValue
                         );
 
                         $savedCount++;
@@ -1543,36 +2025,6 @@ class SamplePreparationController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | Stokta boşta bulunan filtre numaraları
-    |--------------------------------------------------------------------------
-    */
-    $inStockFilterNos = (clone $availableStocksQuery)
-        ->pluck('filter_no')
-        ->toArray();
-
-    /*
-    |--------------------------------------------------------------------------
-    | Daha önce kullanılmış ve yeniden kullanılabilecek filtreler
-    |--------------------------------------------------------------------------
-    | is_used = 1:
-    | Tamamlanmış/kullanılmış filtre
-    |
-    | is_used = 2:
-    | Sahada kullanımda olan filtre
-    |
-    | Sadece is_used = 1 olanlar yeniden kullanım listesine alınır.
-    |--------------------------------------------------------------------------
-    */
-    $reusableFilters = \App\Models\FilterStock::where('is_used', 1)
-        ->whereNotIn('filter_no', $inStockFilterNos)
-        ->select('filter_no')
-        ->distinct()
-        ->pluck('filter_no')
-        ->sort(fn ($a, $b) => strnatcasecmp((string) $a, (string) $b))
-        ->values();
-
-    /*
-    |--------------------------------------------------------------------------
     | Metot bazlı stok istatistikleri
     |--------------------------------------------------------------------------
     */
@@ -1602,11 +2054,38 @@ class SamplePreparationController extends Controller
             'methods',
             'totalAvailable',
             'methodStatsData',
-            'reusableFilters',
             'groupStocks'
         )
     );
 }
+
+
+    public function searchReusableFilterNumbers(Request $request)
+    {
+        $search = trim((string) $request->query('q', ''));
+        if (mb_strlen($search) < 2) {
+            return response()->json([]);
+        }
+
+        $escapedSearch = addcslashes($search, '%_\\');
+        $filterNumbers = \Illuminate\Support\Facades\DB::table('filter_stocks as used')
+            ->select('used.filter_no')
+            ->where('used.is_used', 1)
+            ->whereNotNull('used.filter_no')
+            ->where('used.filter_no', 'like', '%' . $escapedSearch . '%')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('filter_stocks as available')
+                    ->whereColumn('available.filter_no', 'used.filter_no')
+                    ->where('available.is_used', 0);
+            })
+            ->distinct()
+            ->orderBy('used.filter_no')
+            ->limit(30)
+            ->pluck('used.filter_no');
+
+        return response()->json($filterNumbers->values());
+    }
 
 
     public function getAvailableFilters(Request $request)

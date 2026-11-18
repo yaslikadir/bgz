@@ -32,10 +32,17 @@ class SampleManagementController extends Controller
         $samples = Sample::orderBy('created_at', 'desc')->paginate(10);
         
         // HIZ OPTİMİZASYONU: Zaman filtresi
-        $recentSamples = Sample::with(['offer.customer', 'storageLocation', 'acceptor:id,name'])
-            ->whereNotNull('accepted_at')
-            ->where('accepted_at', '>=', now()->subMonths(3)) 
-            ->orderBy('accepted_at', 'desc')
+        $historyCutoff = now()->subMonths(3);
+        $recentSamples = Sample::select([
+                'id', 'offer_id', 'barcode', 'analysis_summary', 'description',
+                'accepted_at', 'lab_accepted_at', 'acceptor_id', 'lab_accepted_by'
+            ])
+            ->with(['offer.customer', 'acceptor:id,name', 'labAcceptor:id,name'])
+            ->where(function ($query) use ($historyCutoff) {
+                $query->where('accepted_at', '>=', $historyCutoff)
+                    ->orWhere('lab_accepted_at', '>=', $historyCutoff);
+            })
+            ->orderByRaw('COALESCE(lab_accepted_at, accepted_at) DESC')
             ->get();
         
         // Aktif depo lokasyonları
@@ -81,6 +88,180 @@ class SampleManagementController extends Controller
         $allScopeParameters = \App\Models\ScopeParameter::orderBy('name', 'asc')->get();
 
         return view('admin.sample_management.index', compact('samples', 'recentSamples', 'locations', 'activeOffers', 'allPendingOffers', 'personnels', 'allScopeParameters'));
+    }
+
+    /**
+     * Teklifin tüm zamanlara ait mevcut numune durumunu gösterir.
+     * Rota, mevcut admin middleware'leri ve teklif için view yetkisi ile korunmalıdır.
+     * Sayaçlar geçmiş olay günlüğü değil, mevcut Sample alanlarının anlık özetidir.
+     */
+    public function offerDashboard(Request $request, Offer $offer)
+    {
+        // Buton gizlense bile doğrudan URL erişimi ayrıca yetkilendirilir.
+        \Illuminate\Support\Facades\Gate::authorize('view', $offer);
+
+        $validated = $request->validate([
+            'barcode' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:pending,accepted,await_lab,lab_received,completed,needs_review'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'export' => ['nullable', 'in:xlsx'],
+        ]);
+
+        $offer->load('customer');
+        $filters = [
+            'barcode' => trim($validated['barcode'] ?? ''),
+            'status' => $validated['status'] ?? '',
+        ];
+
+        // Tutarsız tarih/statü kombinasyonları. Aynı ifade hem sayaçta hem
+        // filtrede kullanılır; NULL statü de açıkça kapsanır.
+        $reviewCondition = "((status = ? AND (accepted_at IS NOT NULL OR lab_accepted_at IS NOT NULL))
+            OR (lab_accepted_at IS NOT NULL AND accepted_at IS NULL)
+            OR (accepted_at IS NULL AND lab_accepted_at IS NULL AND (status IS NULL OR status <> ?)))";
+
+        // Sample Eloquent sorgusu SoftDeletes kapsamını korur. Planlarla JOIN
+        // yapılmaz: birden çok plan kaydının sayıları çarpması önlenir.
+        $baseQuery = Sample::query()->where('offer_id', $offer->getKey());
+        $summary = (clone $baseQuery)->selectRaw("COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN barcode IS NOT NULL AND TRIM(barcode) <> '' THEN 1 ELSE 0 END), 0) AS barcoded,
+            COALESCE(SUM(CASE WHEN status = ? AND accepted_at IS NULL AND lab_accepted_at IS NULL THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN accepted_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS accepted,
+            COALESCE(SUM(CASE WHEN accepted_at IS NOT NULL AND lab_accepted_at IS NULL THEN 1 ELSE 0 END), 0) AS await_lab,
+            COALESCE(SUM(CASE WHEN lab_accepted_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS lab_received,
+            COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS completed,
+            COALESCE(SUM(CASE WHEN {$reviewCondition} THEN 1 ELSE 0 END), 0) AS needs_review",
+            ['Pending', 'Tamamlandı', 'Pending', 'Pending'])
+            ->first();
+
+        $stats = [];
+        foreach (['total', 'barcoded', 'pending', 'accepted', 'await_lab', 'lab_received', 'completed', 'needs_review'] as $key) {
+            $stats[$key] = (int) ($summary->{$key} ?? 0);
+        }
+        $stats['acceptance_rate'] = $stats['total'] > 0
+            ? round(100 * $stats['accepted'] / $stats['total'], 1)
+            : 0;
+
+        // Ölçüm planı sayıları numune adedi değildir; ayrı gösterilir.
+        $statusRows = MeasurementPlan::query()
+            ->where('offer_id', $offer->getKey())
+            ->selectRaw('status, COUNT(*) AS aggregate_count')
+            ->groupBy('status')
+            ->orderBy('status')
+            ->get();
+        $plans = ['total' => 0, 'planned' => 0, 'completed' => 0, 'other' => 0, 'statuses' => []];
+        foreach ($statusRows as $row) {
+            $count = (int) $row->aggregate_count;
+            $status = $row->status;
+            $plans['total'] += $count;
+            if ($status === 'Planlandı') {
+                $plans['planned'] += $count;
+            } elseif ($status === 'Tamamlandı') {
+                $plans['completed'] += $count;
+            } else {
+                $plans['other'] += $count;
+            }
+            $plans['statuses'][] = ['status' => $status ?: 'Belirtilmemiş', 'count' => $count];
+        }
+
+        $samplesQuery = (clone $baseQuery)->with([
+            'storageLocation:id,code,name', 'acceptor:id,name', 'labAcceptor:id,name',
+        ]);
+        if ($filters['barcode'] !== '') {
+            // Kullanıcının % ve _ karakterleri literal aranır; bağlama kullanılır.
+            $term = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filters['barcode']);
+            $samplesQuery->whereRaw("barcode LIKE ? ESCAPE '!'", ['%' . $term . '%']);
+        }
+        switch ($filters['status']) {
+            case 'pending':
+                $samplesQuery->where('status', 'Pending')->whereNull('accepted_at')->whereNull('lab_accepted_at');
+                break;
+            case 'accepted':
+                $samplesQuery->whereNotNull('accepted_at');
+                break;
+            case 'await_lab':
+                $samplesQuery->whereNotNull('accepted_at')->whereNull('lab_accepted_at');
+                break;
+            case 'lab_received':
+                $samplesQuery->whereNotNull('lab_accepted_at');
+                break;
+            case 'completed':
+                $samplesQuery->where('status', 'Tamamlandı');
+                break;
+            case 'needs_review':
+                $samplesQuery->whereRaw($reviewCondition, ['Pending', 'Pending']);
+                break;
+        }
+
+        $samplesQuery->orderBy('barcode')->orderBy('id');
+        if (($validated['export'] ?? '') === 'xlsx') {
+            return $this->downloadOfferSamplesXlsx($offer, $samplesQuery);
+        }
+
+        $samples = $samplesQuery->paginate(50)->appends($filters);
+
+        return view('admin.sample_management.offer_dashboard', compact('offer', 'stats', 'plans', 'samples', 'filters'));
+    }
+
+    /**
+     * Geçmiş kabul detaylarını küçük sayfalar halinde döndürür.
+     */
+    public function getHistorySamples(Request $request, $offer_id)
+    {
+        $validated = $request->validate([
+            'barcode' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $historyCutoff = now()->subMonths(3);
+        $barcode = trim($validated['barcode'] ?? '');
+        $perPage = 50;
+
+        $samples = Sample::query()
+            ->select([
+                'id', 'offer_id', 'barcode', 'analysis_summary', 'description',
+                'storage_location_id', 'accepted_at', 'lab_accepted_at',
+                'acceptor_id', 'lab_accepted_by'
+            ])
+            ->with(['storageLocation:id,code,name', 'acceptor:id,name', 'labAcceptor:id,name'])
+            ->where('offer_id', $offer_id)
+            ->where(function ($query) use ($historyCutoff) {
+                $query->where('accepted_at', '>=', $historyCutoff)
+                    ->orWhere('lab_accepted_at', '>=', $historyCutoff);
+            })
+            ->when($barcode !== '', function ($query) use ($barcode) {
+                $query->where('barcode', 'LIKE', '%' . $barcode . '%');
+            })
+            ->orderByRaw('COALESCE(lab_accepted_at, accepted_at) DESC')
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        $data = $samples->getCollection()->map(function ($sample) {
+            return [
+                'id' => $sample->id,
+                'barcode' => $sample->barcode,
+                'analysis_summary' => $sample->analysis_summary,
+                'description' => $sample->description,
+                'storage_location' => $sample->storageLocation ? [
+                    'code' => $sample->storageLocation->code,
+                    'name' => $sample->storageLocation->name,
+                ] : null,
+                'accepted_at' => $sample->accepted_at,
+                'lab_accepted_at' => $sample->lab_accepted_at,
+                'acceptor' => $sample->acceptor ? ['name' => $sample->acceptor->name] : null,
+                'lab_acceptor' => $sample->labAcceptor ? ['name' => $sample->labAcceptor->name] : null,
+            ];
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $data,
+            'meta' => [
+                'current_page' => $samples->currentPage(),
+                'last_page' => $samples->lastPage(),
+                'per_page' => $samples->perPage(),
+                'total' => $samples->total(),
+            ],
+        ]);
     }
 
     /**
@@ -505,7 +686,7 @@ class SampleManagementController extends Controller
     public function getSampleDetails($id)
     {
         try {
-            $sample = Sample::with(['offer.customer', 'storageLocation', 'acceptor:id,name'])->find($id);
+            $sample = Sample::with(['offer.customer', 'storageLocation', 'acceptor:id,name', 'labAcceptor:id,name'])->find($id);
 
             if(!$sample) {
                 return response()->json(['status' => 'error', 'message' => 'Numune bulunamadı.']);
@@ -593,6 +774,240 @@ class SampleManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json(['status' => 'error', 'message' => 'Güncelleme hatası: ' . $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Teklif ekranındaki tüm filtrelenmiş numuneleri gerçek XLSX dosyası olarak indirir.
+     * Sayfalama uygulanmaz; satırlar 500'lük sorgu parçalarıyla okunur.
+     */
+    private function downloadOfferSamplesXlsx(Offer $offer, $samplesQuery)
+    {
+        $extraFieldLabels = [
+            'packaging_type' => 'Ambalaj tipi',
+            'arrival_type' => 'Geliş şekli',
+            'sampling_location' => 'Alındığı yer',
+            'sampling_start_date' => 'Alış başlangıç tarihi',
+            'sampling_end_date' => 'Alış bitiş tarihi',
+            'transport_method' => 'Taşıma koşulu',
+            'is_protected' => 'Korumalı',
+            'environment_temp' => 'Ortam sıcaklığı',
+            'seal_number' => 'Mühür numarası',
+            'total_volume' => 'Toplam hacim',
+            'lab_acceptance_note' => 'Lab teslim notu',
+        ];
+
+        $headers = [
+            'Teklif No', 'Numune ID', 'Barkod', 'Analiz özeti', 'Açıklama',
+            'Kayıt durumu', 'Genel durum', 'Numune kabul tarihi', 'Kabul eden',
+            'Laboratuvar teslim tarihi', 'Teslim alan', 'Depo konum kodu', 'Depo konumu',
+        ];
+        $headers = array_merge($headers, array_values($extraFieldLabels));
+
+        $toText = static function ($value): string {
+            if ($value instanceof \DateTimeInterface) {
+                return $value->format('d.m.Y H:i');
+            }
+            if (is_bool($value)) {
+                return $value ? 'Evet' : 'Hayır';
+            }
+            if ($value === null || (!is_scalar($value) && !$value instanceof \Stringable)) {
+                return '';
+            }
+            return (string) $value;
+        };
+
+        $formatDate = static function ($value): string {
+            if ($value === null || $value === '') {
+                return '';
+            }
+            if ($value instanceof \DateTimeInterface) {
+                return $value->format('d.m.Y H:i');
+            }
+            if (!is_scalar($value) || trim((string) $value) === '') {
+                return '';
+            }
+            try {
+                return (new \DateTimeImmutable((string) $value))->format('d.m.Y H:i');
+            } catch (\Throwable $exception) {
+                return (string) $value;
+            }
+        };
+
+        $rowXml = function (array $values, int $rowNumber, bool $isHeader = false) use ($toText): string {
+            $xml = '<row r="' . $rowNumber . '">';
+            foreach ($values as $index => $value) {
+                $columnNumber = $index + 1;
+                $columnName = '';
+                while ($columnNumber > 0) {
+                    $remainder = ($columnNumber - 1) % 26;
+                    $columnName = chr(65 + $remainder) . $columnName;
+                    $columnNumber = intdiv($columnNumber - 1, 26);
+                }
+
+                $text = $toText($value);
+                // XML 1.0 izin vermediği kontrol karakterlerini temizle.
+                $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $text) ?? '';
+                $escaped = htmlspecialchars($text, ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE, 'UTF-8');
+                $style = $isHeader ? ' s="1"' : '';
+                $xml .= '<c r="' . $columnName . $rowNumber . '" t="inlineStr"' . $style . '><is><t xml:space="preserve">'
+                    . $escaped . '</t></is></c>';
+            }
+            return $xml . '</row>';
+        };
+
+        $rowNumber = 1;
+        $rowsXml = $rowXml($headers, $rowNumber++, true);
+        $offerNumber = $offer->offer_no ?: '#' . $offer->getKey();
+
+        $samplesQuery->chunk(500, function ($batch) use (&$rowsXml, &$rowNumber, $rowXml, $extraFieldLabels, $offerNumber, $formatDate) {
+            foreach ($batch as $sample) {
+                $attributes = $sample->getAttributes();
+                $values = [
+                    $offerNumber,
+                    $sample->getKey(),
+                    $sample->barcode,
+                    $sample->analysis_summary,
+                    $sample->description,
+                    $sample->status,
+                    $sample->global_status,
+                    $formatDate($sample->accepted_at),
+                    $sample->acceptor->name ?? '',
+                    $formatDate($sample->lab_accepted_at),
+                    $sample->labAcceptor->name ?? '',
+                    $sample->storageLocation->code ?? '',
+                    $sample->storageLocation->name ?? '',
+                ];
+
+                foreach ($extraFieldLabels as $field => $label) {
+                    $values[] = array_key_exists($field, $attributes)
+                        ? $sample->getAttribute($field)
+                        : '';
+                }
+
+                $rowsXml .= $rowXml($values, $rowNumber++);
+            }
+        });
+
+        $lastRow = max(1, $rowNumber - 1);
+        $columnCount = count($headers);
+        $lastColumn = '';
+        for ($columnNumber = $columnCount; $columnNumber > 0; $columnNumber = intdiv($columnNumber - 1, 26)) {
+            $lastColumn = chr(65 + (($columnNumber - 1) % 26)) . $lastColumn;
+        }
+
+        $widths = [18, 12, 24, 34, 34, 20, 20, 22, 23, 22, 23, 18, 28];
+        $columnsXml = '';
+        foreach ($headers as $index => $header) {
+            $column = $index + 1;
+            $width = $widths[$index] ?? 22;
+            $columnsXml .= '<col min="' . $column . '" max="' . $column . '" width="' . $width . '" customWidth="1"/>';
+        }
+
+        $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<dimension ref="A1:' . $lastColumn . $lastRow . '"/>'
+            . '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+            . '<selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'
+            . '<sheetFormatPr defaultRowHeight="15"/><cols>' . $columnsXml . '</cols>'
+            . '<sheetData>' . $rowsXml . '</sheetData>'
+            . '<autoFilter ref="A1:' . $lastColumn . $lastRow . '"/>'
+            . '</worksheet>';
+
+        $files = [
+            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                . '<Default Extension="xml" ContentType="application/xml"/>'
+                . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+                . '</Types>',
+            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+                . '</Relationships>',
+            'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                . '<sheets><sheet name="Numune Listesi" sheetId="1" r:id="rId1"/></sheets></workbook>',
+            'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+                . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+                . '</Relationships>',
+            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                . '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'
+                . '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF103744"/><bgColor indexed="64"/></patternFill></fill></fills>'
+                . '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+                . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+                . '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
+                . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+            'xl/worksheets/sheet1.xml' => $sheetXml,
+        ];
+
+        $xlsx = $this->buildXlsxZipBytes($files);
+        $fileName = 'offer-' . $offer->getKey() . '-numune-listesi-' . now()->format('Ymd_His') . '.xlsx';
+
+        return response($xlsx, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
+            'Content-Length' => (string) strlen($xlsx),
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /** XLSX, ZIP ve zlib PHP eklentileri olmadan da üretilebilsin diye küçük OOXML ZIP paketi oluşturur. */
+    private function buildXlsxZipBytes(array $files): string
+    {
+        $localRecords = '';
+        $centralRecords = '';
+        $localOffset = 0;
+        $timestamp = getdate();
+        $dosTime = (($timestamp['hours'] & 0x1F) << 11)
+            | (($timestamp['minutes'] & 0x3F) << 5)
+            | ((int) ($timestamp['seconds'] / 2) & 0x1F);
+        $dosDate = (($timestamp['year'] - 1980) << 9)
+            | (($timestamp['mon'] & 0x0F) << 5)
+            | ($timestamp['mday'] & 0x1F);
+
+        foreach ($files as $name => $contents) {
+            $name = (string) $name;
+            $contents = (string) $contents;
+            $compressed = function_exists('gzdeflate') ? gzdeflate($contents, 6) : false;
+            $method = $compressed === false ? 0 : 8;
+            if ($compressed === false) {
+                $compressed = $contents;
+            }
+
+            $nameLength = strlen($name);
+            $compressedLength = strlen($compressed);
+            $contentsLength = strlen($contents);
+            $crc = (int) sprintf('%u', crc32($contents));
+            $localHeader = pack(
+                'VvvvvvVVVvv',
+                0x04034b50, 20, 0, $method, $dosTime, $dosDate,
+                $crc, $compressedLength, $contentsLength, $nameLength, 0
+            );
+            $localRecords .= $localHeader . $name . $compressed;
+
+            $centralRecords .= pack(
+                'VvvvvvvVVVvvvvvVV',
+                0x02014b50, 20, 20, 0, $method, $dosTime, $dosDate,
+                $crc, $compressedLength, $contentsLength,
+                $nameLength, 0, 0, 0, 0, 0, $localOffset
+            ) . $name;
+
+            $localOffset += strlen($localHeader) + $nameLength + $compressedLength;
+        }
+
+        $fileCount = count($files);
+        $endRecord = pack(
+            'VvvvvVVv',
+            0x06054b50, 0, 0, $fileCount, $fileCount,
+            strlen($centralRecords), strlen($localRecords), 0
+        );
+
+        return $localRecords . $centralRecords . $endRecord;
     }
 
     public function revertAcceptance($id)

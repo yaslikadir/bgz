@@ -216,14 +216,22 @@ class BarcodeTrackingController extends Controller
         // ---------------------------------------------------------
         if ($sample->relationLoaded('workOrders')) {
             foreach ($sample->workOrders as $workOrder) {
-                if ($workOrder->status === 'Tamamlandı' || $workOrder->result) {
+                $resultValue = $workOrder->result->result_value ?? null;
+                $hasResultValue = $resultValue !== null
+                    && trim((string) $resultValue) !== ''
+                    && !in_array(trim((string) $resultValue), ['{}', '[]'], true);
+                $isCompleted = in_array($workOrder->status, ['Tamamlandı', 'Completed', 'completed'], true);
+
+                if ($isCompleted || $hasResultValue) {
                     $timeline->push([
-                        'date' => $workOrder->updated_at,
+                        'date' => $isCompleted ? ($workOrder->completed_at ?? $workOrder->updated_at) : ($workOrder->result->updated_at ?? $workOrder->updated_at),
                         'icon' => 'fas fa-microscope',
-                        'color' => 'success',
-                        'title' => 'Analiz Sonucu Girildi',
-                        'description' => "Analiz tamamlandı ve veriler işlendi.",
-                        'user' => 'Analist'
+                        'color' => $isCompleted ? 'success' : 'warning',
+                        'title' => $isCompleted ? 'Parametre Analizi Tamamlandı' : 'Sonuç Girildi (İş Emri Açık)',
+                        'description' => $isCompleted
+                            ? 'Bu parametrenin analiz iş emri tamamlandı. Numunenin/teklifin raporlama aşaması ayrıca tamamlanabilir.'
+                            : 'Sonuç değeri kaydedilmiş; bu parametrenin analiz iş emri henüz tamamlandı olarak işaretlenmemiş.',
+                        'user' => $workOrder->analyst->name ?? 'Analist'
                     ]);
                 }
             }

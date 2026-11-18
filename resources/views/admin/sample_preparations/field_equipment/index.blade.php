@@ -23,6 +23,9 @@
             <button class="btn btn-info text-white shadow-sm fw-bold me-2" id="btn-tour">
                 <i class="fas fa-info-circle me-1"></i> Sayfa Rehberi
             </button>
+            <a href="{{ url('admin/sample-preparations/saha-ekipman-hazirlik/rapor') }}" class="btn btn-danger text-white shadow-sm fw-bold me-2">
+                <i class="fas fa-clipboard-list me-1"></i> Tartım Eksik Kayıt Raporu
+            </a>
             <a href="{{ url('admin/sample-preparations/filtre-stok') }}" id="btnGoToStock" class="btn btn-primary shadow-sm fw-bold">
                 <i class="fas fa-box-open me-1"></i> Filtre Stok Deposu
             </a>

@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
-const SINGLE_BARCODE_BUILD = '2026-09-09-auto-fill-field-data'; 
+const SINGLE_BARCODE_BUILD = '2026-11-17-result-note-sync'; 
 console.info('[Analiz] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
 
 $(document).ready(function() {
@@ -45,6 +45,9 @@ $(document).ready(function() {
     let rowsPerPage_opt = 50; 
     let currentPage_opt = 1; 
     let uniqueParams = new Set();
+    // Hesaplama için girilen ham cihaz/hacim değerleri DB'deki sonuç kaydından ayrı tutulur.
+    // Modal kaydetme sonrası yeniden çizilse veya aynı sayfada tekrar açılsa da kaybolmaz.
+    let calculatedInputCache = {};
 
     $(document).on('click', '.btn-open-analysis', function(e) {
         e.preventDefault();
@@ -594,7 +597,12 @@ $(document).ready(function() {
 
             let valueCell = ''; 
             let uncertaintyCell = ''; 
-            let noteCell = `<td><input type="text" name="results[${sample.id}][${param.id}][note]" class="form-control form-control-sm" value="${item.rNote}" placeholder="Açıklama..." autocomplete="off"></td>`;
+            let calcInputKey = `${currentOfferId}:${sample.id}:${param.id}`;
+            let calcInputs = calculatedInputCache[calcInputKey] || {};
+            let calcDeviceValue = String(calcInputs.deviceValue ?? '').replace(/[^0-9eE.+-]/g, '');
+            let calcVolumeValue = String(calcInputs.volumeValue ?? '0.05').replace(/[^0-9eE.+-]/g, '');
+            let noteValue = String(item.rNote ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            let noteCell = `<td><input type="text" name="results[${sample.id}][${param.id}][note]" class="form-control form-control-sm result-note-input" data-sample-id="${sample.id}" data-param-id="${param.id}" value="${noteValue}" placeholder="Açıklama..." autocomplete="off"></td>`;
 
             if (item.hasSubParams) {
                 let isMerged = item.rValue === '[BİRLEŞTİRİLDİ]';
@@ -715,10 +723,10 @@ $(document).ready(function() {
                         <td>
                             <div class="d-flex gap-1 mb-1">
                                 <div class="input-group input-group-sm w-50">
-                                    <input type="number" step="any" class="form-control form-control-sm single-dev-val border-warning px-1" placeholder="Cihaz">
+                                    <input type="number" step="any" class="form-control form-control-sm single-dev-val border-warning px-1" value="${calcDeviceValue}" placeholder="Cihaz">
                                 </div>
                                 <div class="input-group input-group-sm w-50">
-                                    <input type="number" step="any" class="form-control form-control-sm single-vol-val border-warning px-1" value="0.05" placeholder="Hacim">
+                                    <input type="number" step="any" class="form-control form-control-sm single-vol-val border-warning px-1" value="${calcVolumeValue}" placeholder="Hacim">
                                 </div>
                             </div>
                             <div class="input-group input-group-sm">
@@ -931,6 +939,13 @@ $(document).ready(function() {
         }
     }
 
+    $(document).on('input change', '.result-note-input', function() {
+        const sampleId = $(this).data('sample-id');
+        const paramId = $(this).data('param-id');
+        const item = processedAnalysisData.find(candidate => candidate.sample.id == sampleId && candidate.parameter.id == paramId);
+        if (item) item.rNote = String($(this).val() ?? '');
+    });
+
     $(document).on('input change', '.result-input', function() {
         updateRowStatus($(this).closest('tr'));
         updateDashboardCounts();
@@ -938,6 +953,12 @@ $(document).ready(function() {
 
     $(document).on('input', '.single-dev-val, .single-vol-val', function() {
         let td = $(this).closest('td');
+        let row = $(this).closest('tr');
+        let calcInputKey = `${currentOfferId}:${row.data('sampleid')}:${row.data('paramid')}`;
+        calculatedInputCache[calcInputKey] = {
+            deviceValue: td.find('.single-dev-val').val(),
+            volumeValue: td.find('.single-vol-val').val()
+        };
         let dev = parseFloat(td.find('.single-dev-val').val());
         let vol = parseFloat(td.find('.single-vol-val').val());
         let resInput = td.find('.single-calc-res');

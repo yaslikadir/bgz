@@ -6,7 +6,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
-const SINGLE_BARCODE_BUILD = '2026-10-15-stock-status-match-01';
+const SINGLE_BARCODE_BUILD = '2026-11-03-ap-filter-detail-modal-02';
 console.info('[Tartım] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
 
 // GLOBAL SANAL VERİ DEPOSU (Sayfayı dondurmamak için tüm veriler HTML'de değil burada yaşar)
@@ -24,21 +24,24 @@ $(document).ready(function() {
     }
 
     // Ana Tablo Ayarları
-    let eqTable = $('#equipmentTable').DataTable({
-        "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
-        "order": [[ 1, "desc" ]]
-    });
+    let eqTable = null;
+    if ($('#equipmentTable').length) {
+        eqTable = $('#equipmentTable').DataTable({
+            "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
+            "order": [[ 1, "desc" ]]
+        });
 
-    eqTable.column(2).search('Devam Eden').draw();
+        eqTable.column(2).search('Devam Eden').draw();
 
-    $('.btn-filter').click(function() {$('.btn-filter').removeClass('active text-dark').addClass('text-secondary');
-        if($(this).data('status') === 'Devam Eden')$(this).removeClass('text-secondary').addClass('active text-dark');
-        if($(this).data('status') === 'Tamamlanan')$(this).removeClass('text-secondary').addClass('active');
-        if($(this).data('status') === '')$(this).removeClass('text-secondary').addClass('active text-dark');
+        $('.btn-filter').click(function() {$('.btn-filter').removeClass('active text-dark').addClass('text-secondary');
+            if($(this).data('status') === 'Devam Eden')$(this).removeClass('text-secondary').addClass('active text-dark');
+            if($(this).data('status') === 'Tamamlanan')$(this).removeClass('text-secondary').addClass('active');
+            if($(this).data('status') === '')$(this).removeClass('text-secondary').addClass('active text-dark');
 
-        let status = $(this).data('status');
-        eqTable.column(2).search(status).draw();
-    });
+            let status = $(this).data('status');
+            eqTable.column(2).search(status).draw();
+        });
+    }
 
     // =========================================================================
     // MODAL İÇİ SÜPER HIZLI SANAL (V-DOM) SAYFALAMA VE FİLTRELEME
@@ -48,15 +51,34 @@ $(document).ready(function() {
     let currentBarcodePerPage = parseInt(localStorage.getItem('tartimModalPageLength') || '10', 10);
     const equipmentBarcodeUrl = "/admin/sample-preparations/saha-ekipman-hazirlik/barkod";
     let currentEquipmentOfferId = null;
+    let currentEquipmentBarcode = '';
     let barcodeRequest = null;
+    let manualFilterEntryEnabled = false;
 
     function normalizeSearchValue(value) {
         return String(value || '').toLocaleLowerCase('tr-TR').trim();
     }
 
+    function extractApTagsFromText(text) {
+        const str = String(text || '');
+        const found = new Set();
+        const regex = /(EPA\s*(?:Metot\s*)?\d+[A-Za-z]*|TS\s*(?:EN\s*)?(?:ISO\s*)?[\d\-]+|CEN\/TS\s*\d+|SM\s*\d+[A-Z]*|Metot\s*\d+|PM\s*10|PM\s*2[.,]5|VOC|TOC|PAH|PCDD[\/\-]?PCDF|DİOKSİN|DIOKSIN|FURAN|AĞIR\s*METAL|AGIR\s*METAL|TOZ|PARTİKÜL|PARTIKUL|FLORÜR|FLORUR|KLORÜR|KLORUR|HF|HCL|NH3|AMONYAK|FORMALDEHİT|FORMALDEHIT|İZOKİNETİK|IZOKINETIK|SÜLFÜRİK\s*ASİT|SULFURIK\s*ASIT|H2SO4|HNO3|SİYANÜR|SIYANUR|HCN)/giu;
+        let match;
+        while ((match = regex.exec(str)) !== null) {
+            let clean = match[0].replace(/\s+/g, ' ').trim().toLocaleUpperCase('tr-TR');
+            if (['PARTİKÜL', 'PARTIKUL', 'TOZ'].includes(clean)) clean = 'TOZ / PARTİKÜL';
+            else if (['AĞIR METAL', 'AGIR METAL'].includes(clean)) clean = 'AĞIR METAL';
+            else if (['PM 10', 'PM10'].includes(clean)) clean = 'PM10';
+            else if (['PM 2.5', 'PM 2,5', 'PM2.5', 'PM2,5'].includes(clean)) clean = 'PM2.5';
+            found.add(clean);
+        }
+        return Array.from(found);
+    }
+
     // SANAL VERİLERİ EKRANA ÇİZEN ANA MOTOR
     function renderVirtualTable() {
         const selectedParameter = $('#modalParameterSearch').val();
+        const selectedAp = $('#modalApSearch').val();
         const barcodeQuery = normalizeSearchValue($('#modalBarcodeSearch').val());
         
         // 1. Adım: Sadece filtreye uyan verileri bul
@@ -66,9 +88,10 @@ $(document).ready(function() {
                 || (activeModalStatusFilter === 'filled' && item.statusClass === 'status-filled');
                 
             const parameterMatches = !selectedParameter || (item.paramName === selectedParameter);
+            const apMatches = !selectedAp || (Array.isArray(item.apTags) && item.apTags.includes(selectedAp)) || normalizeSearchValue(item.paramName + ' ' + item.methodName).includes(normalizeSearchValue(selectedAp));
             const barcodeMatches = !barcodeQuery || normalizeSearchValue(item.barcode).includes(barcodeQuery);
             
-            return statusMatches && parameterMatches && barcodeMatches;
+            return statusMatches && parameterMatches && apMatches && barcodeMatches;
         });
 
         // 2. Adım: Sayfalama matematiği yap
@@ -125,6 +148,7 @@ $(document).ready(function() {
                     ${inp('filtre_no', 'border-warning f-no text-center fw-bold', 'text', 'placeholder="Filtre No"')}
                     <button class="btn btn-warning text-dark btn-search-filter" type="button" data-idx="${idx}" title="Stoktan Seç"><i class="fas fa-ellipsis-v"></i></button>
                 </div>
+                <input type="text" data-idx="${idx}" class="form-control form-control-sm manual-filter-no text-center fw-bold mt-1" value="${p.manual_filter_entry ? (p.filtre_no || '') : ''}" autocomplete="off" style="${manualFilterEntryEnabled ? '' : 'display:none;'}">
             </td>
             <td class="fw-bold text-start text-dark ps-2 bg-light">İlk Tartım</td>
             <td>${inp('nem_ilk', 'border-info text-center px-1')}</td>
@@ -190,13 +214,27 @@ $(document).ready(function() {
         if (event.key === 'Enter') event.preventDefault();
     });
 
-    $(document).on('change', '#modalParameterSearch', function() {
+    $(document).on('keydown', function(event) {
+        const isManualFilterShortcut = event.ctrlKey
+            && event.shiftKey
+            && (event.code === 'KeyK' || String(event.key).toLowerCase() === 'k');
+
+        if (!isManualFilterShortcut || !$('#equipmentModal').hasClass('show')) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        manualFilterEntryEnabled = !manualFilterEntryEnabled;
+        renderVirtualTable();
+    });
+
+    $(document).on('change', '#modalParameterSearch, #modalApSearch', function() {
         currentBarcodePage = 1;
         renderVirtualTable();
     });
 
     $(document).on('click', '#btnClearModalFilters', function() {
         $('#modalParameterSearch').val('');
+        $('#modalApSearch').val('');
         $('#modalBarcodeSearch').val('');
         activeModalStatusFilter = 'all';
         localStorage.setItem('tartimModalStatus', 'all');
@@ -229,7 +267,7 @@ $(document).ready(function() {
         $('#modalFilterResultInfo').text('');
 
         barcodeRequest = $.get(equipmentBarcodeUrl + '/' + currentEquipmentOfferId, {
-            barcode: '', page: 1, per_page: 5000, status: 'all'
+            barcode: currentEquipmentBarcode, page: 1, per_page: 1000, status: 'all'
         }).done(parseServerResponse).fail(function(xhr, status) {
             if (status === 'abort') return;
             $('#equipmentTbody').html(`<tr><td colspan="11" class="text-center py-5 text-danger fw-bold">Kayıtlar yüklenirken sunucu hatası oluştu.</td></tr>`);
@@ -247,6 +285,7 @@ $(document).ready(function() {
         $('#modalOfferNo').text(res.offer_no || '');
         let samplesArray = res.samples || [];
         let uniqueParams = new Set();
+        let uniqueApTags = new Set();
         let globalIndex = 0;
 
         samplesArray.forEach(sample => {
@@ -260,6 +299,10 @@ $(document).ready(function() {
                 if (!paramName || paramName === 'Parametre #') return; 
                 uniqueParams.add(paramName.trim());
 
+                let methodName = wo.method_name || (wo.method ? ((wo.method.code || '') + ' - ' + (wo.method.name || '')).replace(/^\s*-\s*|\s*-\s*$/g, '').trim() : '') || '';
+                let apTags = extractApTagsFromText(paramName + ' ' + methodName);
+                apTags.forEach(t => uniqueApTags.add(t));
+
                 let pNameLower = paramName.toLowerCase();
                 let isEpa40 = pNameLower.includes('epa 40') || pNameLower.includes('epa-40');
                 
@@ -270,6 +313,7 @@ $(document).ready(function() {
                     isArray = Array.isArray(parsedOrig) && parsedOrig.length > 0;
                 } catch(e) {}
                 let parsed = isArray ? (parsedOrig[0].data || {}) : (parsedOrig || {});
+                recalculateStoredAverages(parsed, !isEpa40);
                 
                 // Eksik tarihleri otomatik tamamla
                 parsed.tarih_ilk = parsed.tarih_ilk || parsed.tartim_tarihi || defaultDate;
@@ -279,7 +323,7 @@ $(document).ready(function() {
                     parsed.tarih_kapsul_son = parsed.tarih_kapsul_son || parsed.tartim_tarihi || defaultDate;
                 }
 
-                let isFilled = (parsed.filtre_ilk || parsed.filtre_son || parsed.yikama_ilk || parsed.yikama_son);
+                let isFilled = hasFieldEquipmentMeasurements(parsed);
                 
                 window.tartimData.push({
                     _idx: globalIndex++,
@@ -287,7 +331,8 @@ $(document).ready(function() {
                     paramId: wo.param_id || wo.parameter_id || wo.scope_parameter_id || (wo.parameter ? wo.parameter.id : '') || '',
                     workOrderId: wo.wo_id || wo.id || '',
                     methodId: wo.method_id || wo.analysis_method_id || wo.method_used || (wo.method ? wo.method.id : '') || '',
-                    methodName: wo.method_name || (wo.method ? ((wo.method.code || '') + ' - ' + (wo.method.name || '')).replace(/^\s*-\s*|\s*-\s*$/g, '').trim() : '') || '',
+                    methodName: methodName,
+                    apTags: apTags,
                     barcode: sample.barcode,
                     paramName: paramName.trim(),
                     isEpa40: isEpa40,
@@ -299,14 +344,26 @@ $(document).ready(function() {
             });
         });
 
-        // Dropdown'ı Güncelle
-        const $parameterSelect =$('#modalParameterSearch');
-        const currentSelectedParam = $parameterSelect.val();$parameterSelect.empty().append('<option value="">Tüm parametreler</option>');
+        // Parametre Dropdown'ı Güncelle
+        const $parameterSelect = $('#modalParameterSearch');
+        const currentSelectedParam = $parameterSelect.val();
+        $parameterSelect.empty().append('<option value="">Tüm parametreler</option>');
         Array.from(uniqueParams).sort().forEach(pName => {
             $parameterSelect.append($('<option>', { value: pName, text: pName }));
         });
         if (currentSelectedParam && uniqueParams.has(currentSelectedParam)) {
             $parameterSelect.val(currentSelectedParam);
+        }
+
+        // AP Filtresi Dropdown'ı Güncelle
+        const $apSelect = $('#modalApSearch');
+        const currentSelectedAp = $apSelect.val();
+        $apSelect.empty().append('<option value="">Tüm AP (Emisyon) parametreleri</option>');
+        Array.from(uniqueApTags).sort().forEach(tag => {
+            $apSelect.append($('<option>', { value: tag, text: tag }));
+        });
+        if (currentSelectedAp && uniqueApTags.has(currentSelectedAp)) {
+            $apSelect.val(currentSelectedAp);
         }
 
         currentBarcodePage = 1;
@@ -316,12 +373,14 @@ $(document).ready(function() {
     function resetEquipmentModal() {
         window.tartimData = [];
         $('#modalParameterSearch').empty().append('<option value="">Tüm parametreler</option>');
+        $('#modalApSearch').empty().append('<option value="">Tüm AP (Emisyon) parametreleri</option>');
         $('#modalBarcodeSearch').val('');
         $('#modalPageLength').val(String(currentBarcodePerPage));
         $('#modalPageInfo').text('0 / 0');
         $('#modalPrevPage, #modalNextPage').prop('disabled', true);
         currentBarcodePage = 1;
         $('#modalOfferNo').text('');
+        manualFilterEntryEnabled = false;
         activeModalStatusFilter = 'all';
         localStorage.setItem('tartimModalStatus', 'all');
         $('.btn-m-filter').removeClass('active text-dark').addClass('text-secondary');$('.btn-m-filter[data-show="all"]').removeClass('text-secondary').addClass('active text-dark');
@@ -329,69 +388,187 @@ $(document).ready(function() {
         $('#modalFilterResultInfo').text('');
     }
 
-    $(document).on('click', '.btn-prepare', function() {
-        currentEquipmentOfferId = $(this).data('id');$('#currentOfferId').val(currentEquipmentOfferId);
+    function openEquipmentModal(offerId, barcode = '') {
+        currentEquipmentOfferId = offerId;
+        currentEquipmentBarcode = barcode || '';
+        $('#currentOfferId').val(currentEquipmentOfferId);
         resetEquipmentModal();
+        if (currentEquipmentBarcode) $('#modalBarcodeSearch').val(currentEquipmentBarcode);
         $('#equipmentModal').modal('show');
         setTimeout(() => { loadBarcodePage(); }, 250);
+    }
+
+    $(document).on('click', '.btn-prepare', function() {
+        openEquipmentModal($(this).data('id'));
+    });
+
+    $(document).on('click', '.btn-quick-entry', function() {
+        openEquipmentModal($(this).data('offer-id'), $(this).data('barcode'));
     });
 
     // =========================================================================
     // REAKTİF VERİ GÜNCELLEME (DOM'a YAZMA, JS NESNESİNE YAZ)
     // =========================================================================
-    function parseSafeFloat(val) {
-        if (!val) return 0; let str = String(val).replace(',', '.'); 
-        let parsed = parseFloat(str); return isNaN(parsed) ? 0 : parsed;
+    // Tarih/personel/filtre numarası tek başına tartım sonucu değildir.
+    function hasFieldEquipmentMeasurements(value) {
+        const data = value && Array.isArray(value) && value[0] && value[0].data
+            ? value[0].data
+            : (value && value.data && typeof value.data === 'object' ? value.data : value);
+        if (!data || typeof data !== 'object') return false;
+
+        const measurementKeys = [
+            't1_ilk', 't2_ilk', 't3_ilk', 'ortalama_ilk', 'filtre_ilk',
+            't1_son', 't2_son', 't3_son', 'ortalama_son', 'filtre_son',
+            't1_kapsul', 't2_kapsul', 't3_kapsul', 'ortalama_kapsul', 'yikama_ilk',
+            't1_kapsul_son', 't2_kapsul_son', 't3_kapsul_son', 'ortalama_kapsul_son', 'yikama_son'
+        ];
+        return measurementKeys.some(key => data[key] !== undefined && data[key] !== null && String(data[key]).trim() !== '');
+    }
+
+    function normalizeDecimalInput(value) {
+        const raw = String(value ?? '').trim();
+        if (raw === '') return { valid: true, value: '' };
+        if ((raw.includes('.') && raw.includes(',')) || (raw.match(/[.,]/g) || []).length > 1) {
+            return { valid: false, value: raw };
+        }
+
+        const normalized = raw.replace(',', '.');
+        if (!/^(?:\d+(?:\.\d*)?|\.\d+|\.)$/.test(normalized)) {
+            return { valid: false, value: raw };
+        }
+        return { valid: true, value: normalized };
+    }
+
+    function parseSafeFloat(value) {
+        const normalized = normalizeDecimalInput(value);
+        if (!normalized.valid || normalized.value === '' || normalized.value === '.') return null;
+        const parsed = Number(normalized.value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    function recalculateStoredAverages(data, includeCapsule) {
+        const averageKeys = {
+            ilk: 'filtre_ilk',
+            son: 'filtre_son',
+            kapsul: 'yikama_ilk',
+            kapsul_son: 'yikama_son'
+        };
+        const prefixes = includeCapsule ? ['ilk', 'son', 'kapsul', 'kapsul_son'] : ['ilk', 'son'];
+
+        prefixes.forEach(prefix => {
+            const values = [`t1_${prefix}`, `t2_${prefix}`, `t3_${prefix}`]
+                .map(key => data[key])
+                .filter(value => value !== undefined && value !== null && String(value).trim() !== '');
+            if (values.length === 0) return;
+
+            const parsedValues = values.map(parseSafeFloat);
+            if (parsedValues.some(value => value === null)) return;
+            data[averageKeys[prefix]] = (parsedValues.reduce((sum, value) => sum + value, 0) / parsedValues.length).toFixed(5);
+        });
     }
 
     $(document).on('input change', '.state-input', function() {
         let idx = $(this).data('idx');
         let key = $(this).data('key');
-        let val = $(this).val();
+        let val = String($(this).val() ?? '');
+        let item = window.tartimData[idx];
+        if (!item || !item.parsed) return;
 
-        if (val.includes(',')) {
+        if ($(this).hasClass('calc-input')) {
+            const normalized = normalizeDecimalInput(val);
+            if (!normalized.valid) {
+                $(this).addClass('is-invalid').attr('aria-invalid', 'true')
+                    .attr('title', 'Tartım değerinde yalnızca bir ondalık ayırıcı kullanın.');
+                item.parsed[key] = val;
+
+                const avgKeyByPrefix = {
+                    ilk: 'filtre_ilk',
+                    son: 'filtre_son',
+                    kapsul: 'yikama_ilk',
+                    kapsul_son: 'yikama_son'
+                };
+                const avgKey = avgKeyByPrefix[$(this).data('prefix')];
+                if (avgKey) {
+                    item.parsed[avgKey] = '';
+                    $(`.avg-input[data-idx="${idx}"][data-key="${avgKey}"]`).val('');
+                }
+                item.statusClass = hasFieldEquipmentMeasurements(item.parsed) ? 'status-filled' : 'status-waiting';
+                return;
+            }
+
+            val = normalized.value;
+            $(this).val(val).removeClass('is-invalid').removeAttr('aria-invalid title');
+        } else if (val.includes(',')) {
             val = val.replace(',', '.');
             $(this).val(val);
         }
 
-        let item = window.tartimData[idx];
         if (
             key === 'filtre_no'
             && String(item.parsed.filtre_no || '').trim() !== String(val || '').trim()
         ) {
             // Filtre no elle değiştiyse daha önce seçilen stok ID'si artık güvenilir değil.
             item.parsed.filter_stock_id = '';
+            item.parsed.manual_filter_entry = false;
         }
         item.parsed[key] = val; // Hafızayı anında güncelle (Sayfa değişse de silinmez)
 
         // Eğer ortalama gerektiren bir değerse hemen hesapla
         if ($(this).hasClass('calc-input')) {
-            let prefix = $(this).data('prefix');
-            let t1 = parseSafeFloat(item.parsed[`t1_${prefix}`]);
-            let t2 = parseSafeFloat(item.parsed[`t2_${prefix}`]);
-            let t3 = parseSafeFloat(item.parsed[`t3_${prefix}`]);
+            const prefix = $(this).data('prefix');
+            const avgKeyByPrefix = {
+                ilk: 'filtre_ilk',
+                son: 'filtre_son',
+                kapsul: 'yikama_ilk',
+                kapsul_son: 'yikama_son'
+            };
+            const avgKey = avgKeyByPrefix[prefix];
+            const measurementKeys = [`t1_${prefix}`, `t2_${prefix}`, `t3_${prefix}`];
+            let count = 0;
+            let sum = 0;
+            let invalidKey = null;
 
-            let count = 0; let sum = 0;
-            if(item.parsed[`t1_${prefix}`]) { sum += t1; count++; }
-            if(item.parsed[`t2_${prefix}`]) { sum += t2; count++; }
-            if(item.parsed[`t3_${prefix}`]) { sum += t3; count++; }
+            measurementKeys.forEach(measurementKey => {
+                const rawValue = item.parsed[measurementKey];
+                if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') return;
 
-            let avg = count > 0 ? (sum / count) : 0;
-            let avgStr = count > 0 ? avg.toFixed(5) : '';
+                const parsedValue = parseSafeFloat(rawValue);
+                if (parsedValue === null) {
+                    invalidKey = measurementKey;
+                    return;
+                }
+                sum += parsedValue;
+                count++;
+            });
 
-            let avgKey = '';
-            if (prefix === 'ilk') avgKey = 'filtre_ilk';
-            else if (prefix === 'son') avgKey = 'filtre_son';
-            else if (prefix === 'kapsul') avgKey = 'yikama_ilk';
-            else if (prefix === 'kapsul_son') avgKey = 'yikama_son';
-
-            item.parsed[avgKey] = avgStr;
-            $(`.avg-input[data-idx="${idx}"][data-key="${avgKey}"]`).val(avgStr);
+            if (invalidKey) {
+                $(`.calc-input[data-idx="${idx}"][data-key="${invalidKey}"]`)
+                    .addClass('is-invalid').attr('aria-invalid', 'true')
+                    .attr('title', 'Geçerli bir tartım değeri girin; birden fazla ondalık ayırıcı kullanılamaz.');
+                item.parsed[avgKey] = '';
+                $(`.avg-input[data-idx="${idx}"][data-key="${avgKey}"]`).val('');
+            } else {
+                const avgStr = count > 0 ? (sum / count).toFixed(5) : '';
+                item.parsed[avgKey] = avgStr;
+                $(`.avg-input[data-idx="${idx}"][data-key="${avgKey}"]`).val(avgStr);
+            }
         }
 
         // Durumu yeniden değerlendir
-        let isFilled = (item.parsed.filtre_ilk || item.parsed.filtre_son || item.parsed.yikama_ilk || item.parsed.yikama_son);
+        let isFilled = hasFieldEquipmentMeasurements(item.parsed);
         item.statusClass = isFilled ? 'status-filled' : 'status-waiting';
+    });
+
+    $(document).on('input change', '.manual-filter-no', function() {
+        const idx = $(this).data('idx');
+        const item = window.tartimData[idx];
+        if (!item) return;
+
+        const value = String($(this).val() || '').trim();
+        item.parsed.filtre_no = value;
+        item.parsed.filter_stock_id = '';
+        item.parsed.manual_filter_entry = value !== '';
+        $(`.state-input[data-idx="${idx}"][data-key="filtre_no"]`).val(value);
     });
 
     // =========================================================================
@@ -425,6 +602,7 @@ $(document).ready(function() {
         let p = item.parsed;
 
         p.filter_stock_id = f.id || '';
+        p.manual_filter_entry = false;
         
         p.filtre_no = f.filter_no || '';
         p.nem_ilk = f.nem_ilk || '';
@@ -444,6 +622,8 @@ $(document).ready(function() {
             p.yikama_ilk = f.ortalama_kapsul || '';
             p.tarih_kapsul = f.tartim_tarihi || '';
         }
+
+        recalculateStoredAverages(p, !item.isEpa40);
         
         item.statusClass = 'status-filled';
         renderVirtualTable(); // Tabloyu anında tazele
@@ -453,6 +633,40 @@ $(document).ready(function() {
     };
 
     $('#btnSaveEquipment').click(function() {
+        const decimalMeasurementKeys = [
+            't1_ilk', 't2_ilk', 't3_ilk',
+            't1_son', 't2_son', 't3_son',
+            't1_kapsul', 't2_kapsul', 't3_kapsul',
+            't1_kapsul_son', 't2_kapsul_son', 't3_kapsul_son'
+        ];
+        const invalidMeasurements = [];
+
+        (window.tartimData || []).forEach((item, idx) => {
+            const p = item && item.parsed ? item.parsed : {};
+            let pId = item.paramId || '';
+            if (pId === '0' || !pId) pId = item.workOrderId ? 'wo:' + item.workOrderId : '';
+            if (!pId || !hasFieldEquipmentMeasurements(p)) return;
+
+            decimalMeasurementKeys.forEach(key => {
+                const raw = p[key];
+                if (raw === undefined || raw === null || String(raw).trim() === '') return;
+                if (parseSafeFloat(raw) === null) invalidMeasurements.push({ idx, key });
+            });
+        });
+
+        if (invalidMeasurements.length > 0) {
+            invalidMeasurements.forEach(({ idx, key }) => {
+                $(`.calc-input[data-idx="${idx}"][data-key="${key}"]`)
+                    .addClass('is-invalid').attr('aria-invalid', 'true')
+                    .attr('title', 'Birden fazla ondalık ayırıcı var; tartım değerini düzeltin.');
+            });
+            const first = invalidMeasurements[0];
+            const $firstInvalid = $(`.calc-input[data-idx="${first.idx}"][data-key="${first.key}"]`);
+            if ($firstInvalid.length) $firstInvalid.trigger('focus');
+            showMsg('error', 'Bazı tartım alanlarında birden fazla nokta/virgül veya geçersiz karakter var. Kırmızı alanları düzeltmeden kayıt yapılamaz.');
+            return;
+        }
+
         let btn = $(this); let origHtml = btn.html();
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> Kaydediliyor...');
 
@@ -467,6 +681,10 @@ $(document).ready(function() {
 
             let sId = item.sampleId;
             let p = item.parsed;
+
+            // Otomatik tarih/personel veya yalnızca filtre ataması ölçüm sayılmaz.
+            if (!hasFieldEquipmentMeasurements(p)) return;
+
             p.tartimi_yapan = globalYapan;
 
             let f_ilk = parseFloat(p.filtre_ilk) || 0;
@@ -494,7 +712,7 @@ $(document).ready(function() {
             });
         });
         if (entries.length === 0) {
-            btn.prop('disabled', false).html(origHtml); showMsg('error', 'Kaydedilecek veri bulunamadı.'); return;
+            btn.prop('disabled', false).html(origHtml); showMsg('warning', 'Kaydedilecek gerçek tartım değeri bulunamadı. Ölçüm alanlarını doldurun.'); return;
         }
 
         // Büyük tekliflerde POST gövdesinin PHP/web sunucusu sınırlarına takılmasını önle.
@@ -547,7 +765,11 @@ $(document).ready(function() {
                 $('#modalFilterResultInfo').text('Kayıt tamamlandı. Listeniz güncelleniyor...');
             }
             btn.prop('disabled', false).html(origHtml);
-            loadBarcodePage();
+            if ($('#equipmentTable').length) {
+                loadBarcodePage();
+            } else {
+                setTimeout(() => window.location.reload(), 1200);
+            }
         })();
     });
 

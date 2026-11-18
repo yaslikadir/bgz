@@ -113,16 +113,19 @@ class TestManagementController extends Controller
                         ['assigned_by' => Auth::id(), 'target_date' => now()]
                     );
 
-                    $order->update([
-                        'analyst_id' => Auth::id(),
-                        'status' => 'Completed',
-                        'completed_at' => now(),
-                    ]);
+                    $existingResult = AnalysisResult::where('analysis_work_order_id', $order->id)->first();
+                    $orderUpdate = ['analyst_id' => Auth::id()];
+                    if ($hasValue) {
+                        $orderUpdate['status'] = 'Completed';
+                        $orderUpdate['completed_at'] = now();
+                    }
+                    $order->update($orderUpdate);
 
                     AnalysisResult::updateOrCreate(
                         ['analysis_work_order_id' => $order->id],
                         [
-                            'result_value'      => $hasValue ? $data['value'] : null,
+                            // Not eklemek tek başına analiz sonucu değildir; varsa eski ölçüm değerini koru.
+                            'result_value'      => $hasValue ? $data['value'] : ($existingResult->result_value ?? null),
                             'result_unit'       => $param->unit ?? '',
                             'uncertainty'       => $data['uncertainty'] ?? null,
                             'applied_limit_min' => $param->limit_min ?? null,

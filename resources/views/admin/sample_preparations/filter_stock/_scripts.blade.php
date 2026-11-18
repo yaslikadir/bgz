@@ -388,31 +388,75 @@ $(document).ready(function() {
     // =========================================================================
     // ESKİ FİLTRE DROPDOWN: ARAMA VE SEÇİM
     // =========================================================================
+    const reusableFilterSearchUrl = "{{ url('admin/sample-preparations/filtre-stok/eski-filtre-ara') }}";
+    const reusableFilterTimers = new WeakMap();
+    const reusableFilterRequests = new WeakMap();
+
+    function resetReusableFilterSearch(input) {
+        const timer = reusableFilterTimers.get(input);
+        if (timer) window.clearTimeout(timer);
+        reusableFilterTimers.delete(input);
+
+        const request = reusableFilterRequests.get(input);
+        if (request) request.abort();
+        reusableFilterRequests.delete(input);
+    }
 
     // Dropdown içindeki arama kutusuna tıklayınca menünün kapanmasını engelle.
     $(document).on('click', '.rf-search-wrapper, .rf-search', function(e) {
         e.stopPropagation();
     });
 
-    // Yazılan metne göre filtre numaralarını anında daralt.
+    // Eski filtreleri sadece arama sırasında getir; her dropdown için en fazla 30 sonuç çiz.
     $(document).on('input', '.rf-search', function() {
-        const searchText = String($(this).val() || '').toLocaleLowerCase('tr-TR').trim();
-        const menu = $(this).closest('.rf-dropdown-menu');
-        let visibleCount = 0;
+        const input = this;
+        const $input = $(input);
+        const searchText = String($input.val() || '').trim();
+        const menu = $input.closest('.rf-dropdown-menu');
+        const options = menu.find('.rf-options');
 
-        menu.find('.rf-option').each(function() {
-            const filterNo = String($(this).find('.rf-picker').data('val') || '')
-                .toLocaleLowerCase('tr-TR');
-            const visible = searchText === '' || filterNo.includes(searchText);
+        resetReusableFilterSearch(input);
+        options.empty();
+        menu.find('.rf-options-container, .rf-loading, .rf-empty-search').addClass('d-none');
+        menu.find('.rf-search-hint').toggleClass('d-none', searchText.length >= 2);
+        if (searchText.length < 2) return;
 
-            $(this).toggleClass('d-none', !visible);
-            if (visible) visibleCount++;
-        });
+        const timer = window.setTimeout(function() {
+            menu.find('.rf-search-hint').addClass('d-none');
+            menu.find('.rf-loading').removeClass('d-none');
 
-        menu.find('.rf-empty-search').toggleClass(
-            'd-none',
-            visibleCount > 0 || searchText === ''
-        );
+            const request = $.getJSON(reusableFilterSearchUrl, { q: searchText });
+            reusableFilterRequests.set(input, request);
+            request.done(function(filterNumbers) {
+                if (String($input.val() || '').trim() !== searchText) return;
+
+                options.empty();
+                if (Array.isArray(filterNumbers)) {
+                    filterNumbers.forEach(function(value) {
+                        const filterNo = String(value || '').trim();
+                        if (!filterNo) return;
+
+                        const $link = $('<a href="#" class="dropdown-item rf-picker"></a>')
+                            .attr('data-target', $input.data('target'))
+                            .attr('data-val', filterNo);
+                        $link.append($('<i class="fas fa-history text-muted me-2"></i>'));
+                        $link.append(document.createTextNode(filterNo));
+                        options.append($('<li class="rf-option"></li>').append($link));
+                    });
+                }
+
+                menu.find('.rf-loading').addClass('d-none');
+                const hasResults = options.children().length > 0;
+                menu.find('.rf-options-container').toggleClass('d-none', !hasResults);
+                menu.find('.rf-empty-search').toggleClass('d-none', hasResults);
+            }).fail(function(_, status) {
+                if (status === 'abort') return;
+                menu.find('.rf-loading').addClass('d-none');
+                menu.find('.rf-empty-search').removeClass('d-none');
+            });
+        }, 250);
+
+        reusableFilterTimers.set(input, timer);
     });
 
     // Filtre seçilince ilgili input alanına yaz ve aramayı temizle.
@@ -424,9 +468,17 @@ $(document).ready(function() {
         const menu = $(this).closest('.rf-dropdown-menu');
 
         $(target).val(val).trigger('change');
+        const searchInput = menu.find('.rf-search').get(0);
+        if (searchInput) resetReusableFilterSearch(searchInput);
         menu.find('.rf-search').val('');
-        menu.find('.rf-option').removeClass('d-none');
-        menu.find('.rf-empty-search').addClass('d-none');
+        menu.find('.rf-options').empty();
+        menu.find('.rf-options-container, .rf-loading, .rf-empty-search').addClass('d-none');
+        menu.find('.rf-search-hint').removeClass('d-none');
+
+        const toggle = menu.prev('.dropdown-toggle').get(0);
+        if (toggle && window.bootstrap && window.bootstrap.Dropdown) {
+            window.bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+        }
     });
 
     // Her dropdown açıldığında arama alanını temizle ve imleci oraya getir.
@@ -434,9 +486,12 @@ $(document).ready(function() {
         const menu = $(this).next('.rf-dropdown-menu');
         const search = menu.find('.rf-search');
 
+        const searchInput = search.get(0);
+        if (searchInput) resetReusableFilterSearch(searchInput);
         search.val('');
-        menu.find('.rf-option').removeClass('d-none');
-        menu.find('.rf-empty-search').addClass('d-none');
+        menu.find('.rf-options').empty();
+        menu.find('.rf-options-container, .rf-loading, .rf-empty-search').addClass('d-none');
+        menu.find('.rf-search-hint').removeClass('d-none');
         setTimeout(() => search.trigger('focus'), 50);
     });
     

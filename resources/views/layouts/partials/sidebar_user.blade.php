@@ -608,59 +608,63 @@ body.sb-sidenav-toggled .sb-topnav {
                 @endif
 
                 {{-- ANALİZ & RAPORLAMA --}}
-                @if($isAdmin || $user->hasModuleAccess('test_management') || $user->hasModuleAccess('reporting') || $user->hasModuleAccess('methods') || $user->hasModuleAccess('sample_preparations') || $user->hasModuleAccess('parameters'))
-                <a class="nav-link {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? 'active' : '' }} {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? '' : 'collapsed' }}" 
-                   href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseAnaliz">
-                    <div class="nav-link-icon icon-analysis"><i class="fas fa-flask"></i></div>
-                    Analiz & Rapor
-                    <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+@if($isAdmin || $user->hasModuleAccess('test_management') || $user->hasModuleAccess('reporting') || $user->hasModuleAccess('methods') || $user->hasModuleAccess('sample_preparations') || $user->hasModuleAccess('parameters'))
+<a class="nav-link {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') || request()->is('admin/scope-parameters*') ? 'active' : 'collapsed' }}" 
+   href="javascript:void(0);" data-bs-toggle="collapse" data-bs-target="#collapseAnaliz">
+    <div class="nav-link-icon icon-analysis"><i class="fas fa-flask"></i></div>
+    Analiz & Rapor
+    <div class="sidenav-collapse-arrow"><i class="fas fa-angle-down"></i></div>
+</a>
+<div class="collapse {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') || request()->is('admin/scope-parameters*') ? 'show' : '' }}" id="collapseAnaliz" data-bs-parent="#accordionUserSidenav">
+    <nav class="sidenav-menu-nested nav">
+        
+        {{-- SAHA EKİPMAN HAZIRLIK (Hem sample_preparations hem de test_management yetkisi olanlar görebilir) --}}
+        @if($isAdmin || $user->hasModuleAccess('sample_preparations') || $user->hasModuleAccess('test_management'))
+        <a class="nav-link d-flex align-items-center {{ request()->is('admin/sample-preparations/saha-ekipman-hazirlik*') ? 'active' : '' }}" href="{{ url('admin/sample-preparations/saha-ekipman-hazirlik') }}">
+            <span class="dot-icon" style="background: #f59e0b;"></span>
+            Saha Ekipman Hazırlık
+        </a>
+        @endif
+
+        @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
+        <a class="nav-link d-flex align-items-center {{ request()->is('admin/sample-preparations*') && !request()->is('admin/sample-preparations/saha-ekipman-hazirlik*') ? 'active' : '' }}" href="{{ route('admin.sample-preparations.index') }}">
+            <span class="dot-icon" style="background: #4ade80;"></span>
+            Ön İşlem & Hazırlık
+            @if($pendingOfferCount > 0)
+                <span class="badge-notification">{{ $pendingOfferCount }}</span>
+            @endif
+        </a>
+        @endif
+        
+        {{-- ANALİZ MODÜLÜ ERİŞİMİ --}}
+        @if($isAdmin || $user->hasModuleAccess('test_management'))
+            @if($user->hasRole('analyst'))
+                {{-- Giriş yapan kullanıcı Analist (Örn: ID 4) ise bu başlığı görsün --}}
+                <a class="nav-link {{ request()->is('admin/test-management*') ? 'active' : '' }}" href="{{ route('admin.test-management.index') }}">
+                    <span class="dot-icon" style="background: #3b82f6;"></span>Analiz Görevlerim
                 </a>
-                <div class="collapse {{ request()->is('admin/test-management*') || request()->is('admin/methods*') || request()->is('admin/reporting*') || request()->is('admin/sample-preparations*') ? 'show' : '' }}" id="collapseAnaliz" data-bs-parent="#accordionUserSidenav">
-                    <nav class="sidenav-menu-nested nav">
-                        @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
-    <a class="nav-link d-flex align-items-center {{ request()->is('admin/sample-preparations/saha-ekipman-hazirlik') ? 'active' : '' }}" href="{{ url('admin/sample-preparations/saha-ekipman-hazirlik') }}">
-        <span class="dot-icon" style="background: #f59e0b;"></span>
-        Saha Ekipman Hazırlık
-    </a>
+            @else
+                {{-- Yönetici veya Admin ise klasik başlığı görsün --}}
+                <a class="nav-link {{ request()->is('admin/test-management*') ? 'active' : '' }}" href="{{ route('admin.test-management.index') }}">
+                    <span class="dot-icon" style="background: #4ade80;"></span>Analiz İş Emirleri
+                </a>
+            @endif
+        @endif
+
+        @if($isAdmin || $user->hasModuleAccess('reporting'))
+        <a class="nav-link {{ request()->is('admin/reporting*') ? 'active' : '' }}" href="{{ route('admin.reporting.index') }}"><span class="dot-icon" style="background: #16a34a;"></span>Raporlama & Onay</a>
+        @endif
+        
+        @if($isAdmin || $user->hasModuleAccess('methods'))
+        <a class="nav-link {{ request()->is('admin/methods*') ? 'active' : '' }}" href="{{ route('admin.methods.index') }}"><span class="dot-icon" style="background: #86efac;"></span>Metot Yönetimi</a>
+        @endif
+        
+        @if($isAdmin || $user->hasModuleAccess('parameters'))
+        <a class="nav-link {{ request()->is('admin/scope-parameters*') ? 'active' : '' }}" href="{{ route('admin.scope-parameters.index') }}"><span class="dot-icon" style="background: #86efac;"></span>Parametreler</a>
+        @endif
+    </nav>
+</div>
 @endif
-
-                        @if($isAdmin || $user->hasModuleAccess('sample_preparations'))
-                        <a class="nav-link d-flex align-items-center {{ request()->is('admin/sample-preparations*') ? 'active' : '' }}" href="{{ route('admin.sample-preparations.index') }}">
-                            <span class="dot-icon" style="background: #4ade80;"></span>
-                            Ön İşlem & Hazırlık
-                            @if($pendingOfferCount > 0)
-                                <span class="badge-notification">{{ $pendingOfferCount }}</span>
-                            @endif
-                        </a>
-                        @endif
-                        
-                        {{-- ANALİZ MODÜLÜ ERİŞİMİ --}}
-                        @if($isAdmin || $user->hasModuleAccess('test_management'))
-                            @if($user->hasRole('analyst'))
-                                {{-- Giriş yapan kullanıcı Analist (Örn: ID 4) ise bu başlığı görsün --}}
-                                <a class="nav-link {{ request()->is('admin/test-management*') ? 'active' : '' }}" href="{{ route('admin.test-management.index') }}">
-                                    <span class="dot-icon" style="background: #3b82f6;"></span>Analiz Görevlerim
-                                </a>
-                            @else
-                                {{-- Yönetici veya Admin ise klasik başlığı görsün --}}
-                                <a class="nav-link {{ request()->is('admin/test-management*') ? 'active' : '' }}" href="{{ route('admin.test-management.index') }}">
-                                    <span class="dot-icon" style="background: #4ade80;"></span>Analiz İş Emirleri
-                                </a>
-                            @endif
-                        @endif
-
-                        @if($isAdmin || $user->hasModuleAccess('reporting'))
-                        <a class="nav-link {{ request()->is('admin/reporting*') ? 'active' : '' }}" href="{{ route('admin.reporting.index') }}"><span class="dot-icon" style="background: #16a34a;"></span>Raporlama & Onay</a>
-                        @endif
-                        @if($isAdmin || $user->hasModuleAccess('methods'))
-                        <a class="nav-link {{ request()->is('admin/methods*') ? 'active' : '' }}" href="{{ route('admin.methods.index') }}"><span class="dot-icon" style="background: #86efac;"></span>Metot Yönetimi</a>
-                        @endif
-                        @if($isAdmin || $user->hasModuleAccess('parameters'))
-                        <a class="nav-link {{ request()->is('admin/scope-parameters*') ? 'active' : '' }}" href="{{ route('admin.scope-parameters.index') }}"><span class="dot-icon" style="background: #86efac;"></span>Parametreler</a>
-                        @endif
-                    </nav>
-                </div>
-                @endif
             @endif
 
             

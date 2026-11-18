@@ -7,7 +7,7 @@
             </div>
             <div class="modal-body bg-light p-3">
                 <div class="alert alert-info border-info py-2 small fw-bold mb-3">
-                    <i class="fas fa-info-circle me-1"></i> Tüm değerleri ve o işleme ait <b>Tarihleri</b> satır bazlı girebilirsiniz. Değeri girilmeyen satırların tarihi PDF'e yansımaz.
+                    <i class="fas fa-info-circle me-1"></i> Tüm değerleri ve o işleme ait <b>Tarihleri</b> satır bazlı girebilirsiniz. Tartım değerlerinde tek bir nokta veya virgül kullanın (ör. 50.4656); birden fazla ondalık ayırıcı kabul edilmez. Değeri girilmeyen satırların tarihi PDF'e yansımaz.
                 </div>
 
                 <div class="row mb-2 px-1">
@@ -21,7 +21,7 @@
                 </div>
 
                 <div class="row g-2 mb-3 px-1" id="modalFilterPanel">
-                    <div class="col-lg-5 col-md-6">
+                    <div class="col-lg-3 col-md-6">
                         <label for="modalParameterSearch" class="form-label fw-bold text-dark mb-1 small">
                             <i class="fas fa-filter text-primary me-1"></i> Parametre filtreleme
                         </label>
@@ -32,7 +32,18 @@
                             </select>
                         </div>
                     </div>
-                    <div class="col-lg-5 col-md-6">
+                    <div class="col-lg-3 col-md-6">
+                        <label for="modalApSearch" class="form-label fw-bold text-dark mb-1 small">
+                            <i class="fas fa-smog text-danger me-1"></i> AP Filtresi (Emisyon Ana Parametre)
+                        </label>
+                        <div class="input-group input-group-sm shadow-sm">
+                            <span class="input-group-text bg-white border-danger text-danger"><i class="fas fa-wind"></i></span>
+                            <select id="modalApSearch" class="form-select border-danger">
+                                <option value="">Tüm AP (Emisyon) parametreleri</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-lg-4 col-md-8">
                         <label for="modalBarcodeSearch" class="form-label fw-bold text-dark mb-1 small">
                             <i class="fas fa-barcode text-success me-1"></i> Barkod arama
                         </label>
@@ -41,7 +52,7 @@
                             <input type="search" id="modalBarcodeSearch" class="form-control border-success" placeholder="Barkod okutun veya yazın..." autocomplete="off" inputmode="search">
                         </div>
                     </div>
-                    <div class="col-lg-2 col-md-12 d-flex align-items-end">
+                    <div class="col-lg-2 col-md-4 d-flex align-items-end">
                         <button type="button" id="btnClearModalFilters" class="btn btn-outline-secondary btn-sm w-100">
                             <i class="fas fa-eraser me-1"></i> Temizle
                         </button>

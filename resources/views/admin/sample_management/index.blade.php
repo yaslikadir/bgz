@@ -188,7 +188,21 @@
                         </div>
                     </div>
                     
-                    <div class="table-responsive" style="min-height: 400px;">
+                    <div class="table-responsive" id="sampleTableViewport" style="min-height: 400px; max-height: 70vh; overflow: auto;">
+                        <div class="p-2 bg-white border-bottom d-flex flex-wrap gap-2 align-items-center sticky-top" style="z-index: 3;">
+                            <div class="input-group input-group-sm" style="max-width: 360px; min-width: 220px;">
+                                <span class="input-group-text"><i class="fas fa-barcode"></i></span>
+                                <input type="search" id="sampleTableBarcodeSearch" class="form-control" placeholder="Tabloda barkod ara..." autocomplete="off">
+                                <button type="button" class="btn btn-outline-secondary" id="clearSampleTableFilters" title="Filtreleri temizle"><i class="fas fa-times"></i></button>
+                            </div>
+                            <div class="input-group input-group-sm" style="max-width: 420px; min-width: 230px;">
+                                <label class="input-group-text" for="sampleTableParameterFilter"><i class="fas fa-filter me-1"></i> Parametre</label>
+                                <select id="sampleTableParameterFilter" class="form-select">
+                                    <option value="">Tüm parametreler</option>
+                                </select>
+                            </div>
+                            <span class="small text-muted ms-auto" id="sampleTableFilterCount" aria-live="polite"></span>
+                        </div>
                         <table class="table table-hover table-sm mb-0 align-middle" id="multiSampleTable" style="font-size: 0.85rem;">
                             <thead class="table-light" id="tableThead">
                                 <tr>
@@ -272,9 +286,10 @@
                                         <th>Teklif No</th>
                                         <th>Müşteri Bilgisi</th>
                                         <th class="text-center">Kabul Edilen Numune</th>
-                                        <th>Kabul Eden / Kaydı Yapan</th>
-                                        <th class="text-center">Son Kabul Tarihi</th>
-                                        <th width="150" class="text-center">İşlem</th>
+                                        <th>Depo Kabul Eden</th>
+                                        <th>Lab Teslim Alan</th>
+                                        <th class="text-center">Son Kabul / Teslim Tarihi</th>
+                                        <th width="190" class="text-center">İşlem</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -286,22 +301,37 @@
                                             $firstSample = $samples->first();
                                             $offer = $firstSample->offer;
                                             $customerName = $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmeyen Müşteri';
-                                            $lastAccepted = $samples->max('accepted_at');
+                                            $lastAccepted = $samples->flatMap(function($sample) {
+                                                return [$sample->accepted_at, $sample->lab_accepted_at];
+                                            })->filter()->max();
                                             $acceptorNames = $samples->map(function($sample) {
                                                 return $sample->acceptor->name ?? null;
+                                            })->filter()->unique()->values();
+                                            $labAcceptorNames = $samples->map(function($sample) {
+                                                return $sample->labAcceptor->name ?? null;
                                             })->filter()->unique()->values();
                                         @endphp
                                     <tr data-date="{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('Y-m-d') : '' }}">
                                         <td class="fw-bold text-primary fs-5 align-middle">{{ $offer->offer_no ?? '-' }}</td>
                                         <td class="fw-bold text-danger align-middle"><i class="fas fa-building me-1"></i> {{ $customerName }}</td>
                                         <td class="text-center align-middle"><span class="badge bg-dark fs-6">{{ $samples->count() }} Numune</span></td>
-                                        <td class="align-middle">{{ $acceptorNames->isNotEmpty() ? $acceptorNames->implode(', ') : 'Kullanıcı bilgisi yok' }}</td>
+                                        <td class="align-middle">{{ $acceptorNames->isNotEmpty() ? $acceptorNames->implode(', ') : '-' }}</td>
+                                        <td class="align-middle">{{ $labAcceptorNames->isNotEmpty() ? $labAcceptorNames->implode(', ') : '-' }}</td>
                                         <td class="text-center text-muted align-middle">{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('d.m.Y H:i') : '-' }}</td>
                                         <td class="text-center align-middle">
-                                            {{-- HIZLANDIRILMIŞ DİNAMİK MODAL ÇAĞRISI --}}
-                                            <button type="button" class="btn btn-sm btn-dark w-100 fw-bold shadow-sm btn-show-history" data-offer-id="{{ $offerId }}" data-offer-no="{{ $offer->offer_no ?? '-' }}">
-                                                <i class="fas fa-list me-1"></i> DETAY GÖR
-                                            </button>
+                                            <div class="d-flex justify-content-center align-items-center gap-1 text-nowrap">
+                                                {{-- Mevcut geçmiş detay modalı korunur. --}}
+                                                <button type="button" class="btn btn-sm btn-dark fw-bold shadow-sm btn-show-history" data-offer-id="{{ $offerId }}" data-offer-no="{{ $offer->offer_no ?? '-' }}">
+                                                    <i class="fas fa-list me-1" aria-hidden="true"></i> DETAY GÖR
+                                                </button>
+                                                @if($offer && $offerId && \Illuminate\Support\Facades\Route::has('admin.sample-management.offer-dashboard'))
+                                                    @can('view', $offer)
+                                                        <a class="btn btn-sm btn-outline-primary shadow-sm" href="{{ route('admin.sample-management.offer-dashboard', ['offer' => $offerId]) }}" title="Teklifin numune durumunu aç" aria-label="{{ $offer->offer_no ?? $offerId }} teklifinin numune durumunu aç">
+                                                            <i class="fas fa-eye" aria-hidden="true"></i>
+                                                        </a>
+                                                    @endcan
+                                                @endif
+                                            </div>
                                         </td>
                                     </tr>
                                     @endforeach
@@ -339,8 +369,9 @@
                                 <th width="280">Parametre / Metot</th>
                                 <th>Açıklama / İçerik</th>
                                 <th width="120">Depo Yeri</th>
-                                <th width="130">Kabul Tarihi</th>
-                                <th width="170">Kabul Eden / Kaydı Yapan</th>
+                                <th width="170">Kabul / Lab Teslim Tarihi</th>
+                                <th width="150">Depo Kabul Eden</th>
+                                <th width="150">Lab Teslim Alan</th>
                                 <th width="100" class="text-center">İşlem</th>
                             </tr>
                         </thead>
@@ -348,6 +379,13 @@
                             <!-- JS ile Doldurulacak -->
                         </tbody>
                     </table>
+                </div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                    <small class="text-muted" id="dynamicHistoryResultCount" aria-live="polite"></small>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Geçmiş kayıt sayfaları">
+                        <button type="button" class="btn btn-outline-secondary" id="dynamicHistoryPrev" disabled><i class="fas fa-chevron-left me-1"></i>Önceki</button>
+                        <button type="button" class="btn btn-outline-secondary" id="dynamicHistoryNext" disabled>Sonraki<i class="fas fa-chevron-right ms-1"></i></button>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer bg-light py-2">
@@ -445,8 +483,7 @@
     const completedOffers = @json($activeOffers->map(function($o) { return ['id' => $o->id, 'text' => $o->offer_no . ' - ' . ($o->customer->name ?? $o->customer->company_name ?? 'Bilinmeyen Müşteri')]; }));
     const allOffers = @json($allPendingOffers->map(function($o) { return ['id' => $o->id, 'text' => $o->offer_no . ' - ' . ($o->customer->name ?? $o->customer->company_name ?? 'Bilinmeyen Müşteri')]; }));
     
-    // HIZLANDIRMA: Sayfadaki tüm geçmiş verileri JavaScript belleğinde tutuyoruz (DOM Şişmesini önler)
-    const groupedRecentData = @json($groupedRecent);
+    const historySamplesUrlTemplate = @json(route('admin.sample-management.history-samples', ['offer_id' => '__OFFER_ID__']));
 </script>
 
 <script>
@@ -510,6 +547,10 @@ $(document).ready(function() {
         "order": false, "pageLength": 15
     });
 
+    // Dashboard'dan dönüşte Geçmiş Kabuller sekmesini yeniden aç.
+    if (window.location.hash === '#historyPane' && window.bootstrap) {
+        new bootstrap.Tab(document.getElementById('history-tab')).show();
+    }
     $('#historyFilter').select2({ theme: 'bootstrap-5', dropdownParent: $('#historyPane') }).on('change', function() {
         let val = $(this).val();
         historyTable.column(0).search(val ? '^' + $.fn.dataTable.util.escapeRegex(val) + '$' : '', true, false).draw();
@@ -613,7 +654,36 @@ $(document).ready(function() {
     }
 
     let pendingBarcodeToCheck = null;
-    window.loadedOfferParams = []; 
+    window.loadedOfferParams = [];
+
+    function applySampleTableFilters() {
+        const barcodeQuery = String($('#sampleTableBarcodeSearch').val() || '').trim().toLocaleLowerCase('tr-TR');
+        const parameterQuery = String($('#sampleTableParameterFilter').val() || '').trim().toLocaleLowerCase('tr-TR');
+        const rows = $('#multiSampleTbody tr.sample-row');
+        let visibleCount = 0;
+
+        rows.each(function() {
+            const row = $(this);
+            const barcode = row.find('td').eq(2).text().trim().toLocaleLowerCase('tr-TR');
+            const parameter = row.find('td').eq(3).text().trim().toLocaleLowerCase('tr-TR');
+            const matches = (!barcodeQuery || barcode.includes(barcodeQuery))
+                && (!parameterQuery || parameter === parameterQuery);
+            row.toggle(matches);
+            if (matches) visibleCount++;
+        });
+
+        $('#sampleTableFilterCount').text(rows.length ? `${visibleCount} / ${rows.length} numune gösteriliyor` : '');
+        $('#selectAllCheckbox').prop('checked', false);
+    }
+
+    $('#sampleTableBarcodeSearch').on('input', applySampleTableFilters);
+    $('#sampleTableParameterFilter').on('change', applySampleTableFilters);
+    $('#clearSampleTableFilters').on('click', function() {
+        $('#sampleTableBarcodeSearch').val('');
+        $('#sampleTableParameterFilter').val('');
+        applySampleTableFilters();
+        $('#sampleTableBarcodeSearch').trigger('focus');
+    });
 
     $('#btnFetchOfferSamples').on('click', function() {
         let offerId = $('#offerSelect').val();
@@ -622,6 +692,10 @@ $(document).ready(function() {
 
         try { document.getElementById('pending-tab').click(); } catch(e) {}
         tbody.html('<tr><td colspan="15" class="text-center py-5"><i class="fas fa-spinner fa-spin fa-3x text-primary mb-3"></i></td></tr>');
+        $('#selectAllCheckbox').prop('disabled', true).prop('checked', false);
+        $('#sampleTableBarcodeSearch').val('');
+        $('#sampleTableParameterFilter').empty().append(new Option('Tüm parametreler', ''));
+        $('#sampleTableFilterCount').empty();
 
         $.ajax({
             url: "{{ route('admin.sample-management.get-by-offer') }}",
@@ -690,8 +764,14 @@ $(document).ready(function() {
                             ${dynamicCells}
                         </tr>`;
                     });
+
+                    [...new Set(response.data.map(item => item.analysis_summary || 'Belirtilmedi'))]
+                        .sort((a, b) => a.localeCompare(b, 'tr'))
+                        .forEach(name => $('#sampleTableParameterFilter').append(new Option(name, name)));
                     
                     tbody.html(html);
+                    applySampleTableFilters();
+                    $('#selectAllCheckbox').prop('disabled', response.data.length === 0);
                     $('#massActionArea').slideDown(); $('#masterControlsArea').slideDown();
                     
                     setTimeout(() => {
@@ -737,7 +817,8 @@ $(document).ready(function() {
         if(row.length > 0) {
             let checkbox = row.find('.sample-checkbox');
             if(!checkbox.is(':checked')) { checkbox.prop('checked', true).trigger('change'); }
-            $('.table-responsive').animate({ scrollTop: row.prop("offsetTop") - 50 }, 500);
+            const viewport = $('#sampleTableViewport');
+            viewport.animate({ scrollTop: viewport.scrollTop() + row.offset().top - viewport.offset().top - 50 }, 500);
         }
     }
 
@@ -749,11 +830,14 @@ $(document).ready(function() {
         updateBadge();
     });
 
-    $('#selectAllCheckbox').on('change', function() { $('.sample-checkbox').prop('checked', $(this).is(':checked')).trigger('change'); });
+    $('#selectAllCheckbox').on('change', function() { $('#multiSampleTbody tr.sample-row:visible .sample-checkbox').prop('checked', $(this).is(':checked')).trigger('change'); });
 
     $('#btnFetchBarcode').on('click', function() {
         let barcode = $('#barcodeInput').val().trim();
         if(!barcode) return;
+        $('#sampleTableBarcodeSearch').val('');
+        $('#sampleTableParameterFilter').val('');
+        applySampleTableFilters();
         let row = $('#row_' + barcode);
         
         if(row.length > 0) {
@@ -836,64 +920,124 @@ $(document).ready(function() {
         });
     });
 
-    // ==============================================================================
-    // HIZLANDIRILMIŞ GEÇMİŞ KABULLER MODALI AÇMA İŞLEMİ (JS İLE DİNAMİK)
-    // ==============================================================================
-    $(document).on('click', '.btn-show-history', function() {
-        let offerId = $(this).data('offer-id');
-        let offerNo = $(this).data('offer-no');
-        let samples = groupedRecentData[offerId] || [];
+    // Geçmiş kabul detayları sunucudan 50'şer kayıt olarak alınır; arama debounce edilir.
+    let activeHistoryOfferId = null;
+    let historySearchTimer = null;
+    let historyRequest = null;
+    let historyRequestToken = 0;
+    let historyCurrentPage = 1;
+    let historyLastPage = 1;
 
-        $('#dynamicHistoryModalTitle').text(offerNo);
-
-        let html = '';
-        samples.forEach(s => {
-            let summary = s.analysis_summary ? s.analysis_summary.substring(0,40) : 'Parametre Yok';
-            let desc = s.description ? s.description.substring(0,60) : '-';
-            let locCode = s.storage_location ? (s.storage_location.code || '') : '';
-            let locName = s.storage_location ? (s.storage_location.name || '-') : '-';
-            let acceptorName = s.acceptor && s.acceptor.name ? s.acceptor.name : 'Kullanıcı bilgisi yok';
-            let safeAcceptorName = $('<div>').text(acceptorName).html();
-            
-            // Tarihi TR formatına çevirme
-            let dateStr = '-';
-            if(s.accepted_at) {
-                let d = new Date(s.accepted_at);
-                dateStr = d.toLocaleDateString('tr-TR', {day:'2-digit', month:'2-digit', year:'numeric'}) + ' ' + d.toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit'});
-            }
-
-            html += `
-                <tr>
-                    <td class="font-monospace fw-bold text-primary">${s.barcode}</td>
-                    <td><div class="fw-bold text-dark">${summary}</div></td>
-                    <td class="text-muted">${desc}</td>
-                    <td>
-                        <span class="badge bg-secondary px-2 py-1">${locCode}</span>
-                        <div class="small ms-1 text-muted">${locName}</div>
-                    </td>
-                    <td class="text-muted small">${dateStr}</td>
-                    <td class="fw-semibold">${safeAcceptorName}</td>
-                    <td class="text-center">
-                        <div class="btn-group btn-group-sm shadow-sm">
-                            <button type="button" class="btn btn-info text-white btn-view-details" data-id="${s.id}" title="Görüntüle"><i class="fas fa-eye"></i></button>
-                            <button type="button" class="btn btn-warning btn-edit-details" data-id="${s.id}" title="Detayları Düzenle"><i class="fas fa-edit"></i></button>
-                            <button type="button" class="btn btn-danger btn-revert-acceptance" data-id="${s.id}" title="Kabulü Geri Al (İptal)"><i class="fas fa-undo-alt"></i></button>
-                        </div>
-                    </td>
-                </tr>
-            `;
+    function escapeHistoryHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, function(char) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'}[char];
         });
-        
+    }
+
+    function formatHistoryDate(value) {
+        if (!value) return '-';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '-';
+        return date.toLocaleDateString('tr-TR', {day: '2-digit', month: '2-digit', year: 'numeric'}) + ' ' +
+            date.toLocaleTimeString('tr-TR', {hour: '2-digit', minute: '2-digit'});
+    }
+
+    function renderHistoryRows(samples) {
+        if (!samples || !samples.length) {
+            $('#dynamicHistoryTbody').html('<tr><td colspan="8" class="text-center text-muted py-4">Aramanızla eşleşen kayıt bulunamadı.</td></tr>');
+            return;
+        }
+
+        const html = samples.map(function(sample) {
+            const summary = sample.analysis_summary ? String(sample.analysis_summary).substring(0, 40) : 'Parametre Yok';
+            const description = sample.description ? String(sample.description).substring(0, 60) : '-';
+            const location = sample.storage_location || {};
+            const acceptor = sample.acceptor && sample.acceptor.name ? sample.acceptor.name : 'Kullanıcı bilgisi yok';
+            const labAcceptor = sample.lab_acceptor && sample.lab_acceptor.name ? sample.lab_acceptor.name : '-';
+            const acceptedAt = sample.lab_accepted_at || sample.accepted_at;
+            const id = Number(sample.id);
+
+            return `<tr>
+                <td class="font-monospace fw-bold text-primary">${escapeHistoryHtml(sample.barcode)}</td>
+                <td><div class="fw-bold text-dark">${escapeHistoryHtml(summary)}</div></td>
+                <td class="text-muted">${escapeHistoryHtml(description)}</td>
+                <td><span class="badge bg-secondary px-2 py-1">${escapeHistoryHtml(location.code || '')}</span><div class="small ms-1 text-muted">${escapeHistoryHtml(location.name || '-')}</div></td>
+                <td class="text-muted small">${escapeHistoryHtml(formatHistoryDate(acceptedAt))}</td>
+                <td class="fw-semibold">${escapeHistoryHtml(acceptor)}</td>
+                <td class="fw-semibold">${escapeHistoryHtml(labAcceptor)}</td>
+                <td class="text-center"><div class="btn-group btn-group-sm shadow-sm">
+                    <button type="button" class="btn btn-info text-white btn-view-details" data-id="${id}" title="Görüntüle"><i class="fas fa-eye"></i></button>
+                    <button type="button" class="btn btn-warning btn-edit-details" data-id="${id}" title="Detayları Düzenle"><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-danger btn-revert-acceptance" data-id="${id}" title="Kabulü Geri Al (İptal)"><i class="fas fa-undo-alt"></i></button>
+                </div></td>
+            </tr>`;
+        }).join('');
+
         $('#dynamicHistoryTbody').html(html);
+    }
+
+    function loadHistoryPage(page) {
+        if (!activeHistoryOfferId) return;
+        if (historyRequest) historyRequest.abort();
+
+        const requestToken = ++historyRequestToken;
+        $('#dynamicHistoryTbody').html('<tr><td colspan="8" class="text-center py-4"><i class="fas fa-spinner fa-spin me-2"></i>Kayıtlar yükleniyor...</td></tr>');
+        $('#dynamicHistoryResultCount').text('');
+
+        const url = historySamplesUrlTemplate.replace('__OFFER_ID__', encodeURIComponent(activeHistoryOfferId));
+        historyRequest = $.ajax({
+            url: url,
+            type: 'GET',
+            data: {page: page, barcode: $('#dynamicModalBarcodeSearch').val().trim()},
+            success: function(response) {
+                if (requestToken !== historyRequestToken || response.status !== 'success') return;
+                renderHistoryRows(response.data || []);
+                const meta = response.meta || {};
+                historyCurrentPage = Number(meta.current_page || 1);
+                historyLastPage = Number(meta.last_page || 1);
+                $('#dynamicHistoryResultCount').text(`Toplam ${Number(meta.total || 0).toLocaleString('tr-TR')} kayıt · Sayfa ${historyCurrentPage} / ${historyLastPage}`);
+                $('#dynamicHistoryPrev').prop('disabled', historyCurrentPage <= 1);
+                $('#dynamicHistoryNext').prop('disabled', historyCurrentPage >= historyLastPage);
+            },
+            error: function(xhr, status) {
+                if (status === 'abort' || requestToken !== historyRequestToken) return;
+                $('#dynamicHistoryTbody').html('<tr><td colspan="8" class="text-center text-danger py-4">Geçmiş kayıtlar yüklenemedi. Lütfen tekrar deneyin.</td></tr>');
+                $('#dynamicHistoryResultCount').text('');
+            },
+            complete: function() {
+                if (requestToken === historyRequestToken) historyRequest = null;
+            }
+        });
+    }
+
+    $(document).on('click', '.btn-show-history', function() {
+        activeHistoryOfferId = $(this).data('offer-id');
+        $('#dynamicHistoryModalTitle').text($(this).data('offer-no'));
+        $('#dynamicModalBarcodeSearch').val('');
+        $('#dynamicHistoryPrev, #dynamicHistoryNext').prop('disabled', true);
         dynamicHistoryModal.show();
+        loadHistoryPage(1);
     });
 
-    // Dinamik Modaliçi arama (Anında Filtreleme)
-    $('#dynamicModalBarcodeSearch').on('keyup', function() {
-        let val = $(this).val().toLowerCase();
-        $('#dynamicHistoryTbody tr').filter(function() {
-            $(this).toggle($(this).find('td:first').text().toLowerCase().indexOf(val) > -1)
-        });
+    $('#dynamicModalBarcodeSearch').on('input', function() {
+        clearTimeout(historySearchTimer);
+        historySearchTimer = setTimeout(function() { loadHistoryPage(1); }, 350);
+    });
+
+    $('#dynamicModalBarcodeSearch').on('keydown', function(event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            clearTimeout(historySearchTimer);
+            loadHistoryPage(1);
+        }
+    });
+
+    $('#dynamicHistoryPrev').on('click', function() {
+        if (historyCurrentPage > 1) loadHistoryPage(historyCurrentPage - 1);
+    });
+
+    $('#dynamicHistoryNext').on('click', function() {
+        if (historyCurrentPage < historyLastPage) loadHistoryPage(historyCurrentPage + 1);
     });
 
     $(document).on('click', '.btn-view-details', function() {
@@ -908,9 +1052,12 @@ $(document).ready(function() {
                     let d = res.data; $('#modalBarcode').text(d.barcode);
                     let acceptorName = d.acceptor && d.acceptor.name ? d.acceptor.name : 'Kullanıcı bilgisi yok';
                     let safeAcceptorName = $('<div>').text(acceptorName).html();
+                    let labAcceptorName = d.lab_acceptor && d.lab_acceptor.name ? d.lab_acceptor.name : '-';
+                    let safeLabAcceptorName = $('<div>').text(labAcceptorName).html();
                     let html = `
                         <div class="row g-3">
-                            <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-user-check text-muted me-1"></i> Kabul Eden / Kaydı Yapan:</strong> ${safeAcceptorName}</div>
+                            <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-user-check text-muted me-1"></i> Depo Kabul Eden:</strong> ${safeAcceptorName}</div>
+                            <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-flask text-muted me-1"></i> Lab Teslim Alan:</strong> ${safeLabAcceptorName}</div>
                             <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-map-marker-alt text-muted me-1"></i> Alındığı Yer:</strong> ${d.sampling_location || '-'}</div>
                             <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-box text-muted me-1"></i> Ambalaj Tipi:</strong> ${d.packaging_type || '-'}</div>
                             <div class="col-md-6 border-bottom pb-2"><strong><i class="fas fa-lock text-muted me-1"></i> Mühür No:</strong> ${d.seal_number || '-'}</div>

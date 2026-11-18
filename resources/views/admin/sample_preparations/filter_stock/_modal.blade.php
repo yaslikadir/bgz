@@ -56,25 +56,18 @@
                                                        autocomplete="off"
                                                        data-target="#f_input_{{$i}}">
                                             </li>
-                                            <li class="rf-empty-search d-none">
-                                                <span class="dropdown-item text-muted small">Eşleşen filtre bulunamadı.</span>
+                                            <li class="rf-search-hint">
+                                                <span class="dropdown-item text-muted small">Aramak için en az 2 karakter yazın.</span>
                                             </li>
-                                            @if(isset($reusableFilters) && count($reusableFilters) > 0)
-                                                @foreach($reusableFilters as $rf)
-                                                    <li class="rf-option">
-                                                        <a class="dropdown-item rf-picker"
-                                                           href="#"
-                                                           data-target="#f_input_{{$i}}"
-                                                           data-val="{{ $rf }}">
-                                                            <i class="fas fa-history text-muted me-2"></i>{{ $rf }}
-                                                        </a>
-                                                    </li>
-                                                @endforeach
-                                            @else
-                                                <li class="rf-no-data">
-                                                    <span class="dropdown-item text-muted small">Kayıtlı eski filtre yok</span>
-                                                </li>
-                                            @endif
+                                            <li class="rf-loading d-none">
+                                                <span class="dropdown-item text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Filtreler aranıyor...</span>
+                                            </li>
+                                            <li class="rf-empty-search d-none">
+                                                <span class="dropdown-item text-muted small">Eşleşen yeniden kullanılabilir filtre bulunamadı.</span>
+                                            </li>
+                                            <li class="p-0 rf-options-container d-none">
+                                                <ul class="list-unstyled mb-0 rf-options"></ul>
+                                            </li>
                                         </ul>
                                     </div>
                                 </div>

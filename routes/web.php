@@ -513,6 +513,13 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
         // --- DİĞER NUMUNE İŞLEMLERİ (YANLIŞLIKLA SİLİNEN KISIM) ---
         Route::controller(SampleManagementController::class)->prefix('sample-management')->name('sample-management.')->group(function() {
             Route::get('/', 'index')->name('index');
+            Route::get('/history-samples/{offer_id}', 'getHistorySamples')->name('history-samples');
+
+            // Teklif bazlı numune kabul dashboard'u (Offer modeline view yetkisi gerekir).
+            Route::get('/offers/{offer}/dashboard', 'offerDashboard')
+                ->middleware('can:view,offer')
+                ->name('offer-dashboard');
+
             Route::post('/find-barcode', 'findByBarcode')->name('find');
             Route::post('/accept', 'accept')->name('accept');
             Route::post('/update', 'update')->name('update');
@@ -566,6 +573,8 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
 
     // SAHA EKİPMAN HAZIRLIK (İLK TARTIM) ROTALARI
 Route::get('saha-ekipman-hazirlik', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentIndex'])->name('field-equipment');
+Route::get('saha-ekipman-hazirlik/rapor/teklif-ara', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentReportOfferSuggestions'])->name('field-equipment.report.offer-suggestions');
+Route::get('saha-ekipman-hazirlik/rapor', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentReport'])->name('field-equipment.report');
 Route::get('saha-ekipman-hazirlik/detay/{offer_id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentDetails'])->name('field-equipment.details');
 Route::get('saha-ekipman-hazirlik/barkod/{offer_id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentBarcode'])->name('field-equipment.barcode');
 Route::get('filtre-stok/arama-penceresi', [App\Http\Controllers\Admin\SamplePreparationController::class, 'filterSearchPopup'])->name('filter-stock.search-popup');
@@ -574,6 +583,7 @@ Route::post('saha-ekipman-hazirlik/kaydet', [App\Http\Controllers\Admin\SamplePr
 // FİLTRE STOK DEPOSU
 Route::get('filtre-stok', [App\Http\Controllers\Admin\SamplePreparationController::class, 'filterStockIndex'])->name('filter-stock');
 Route::post('filtre-stok/kaydet', [App\Http\Controllers\Admin\SamplePreparationController::class, 'saveFilterStock'])->name('filter-stock.save');
+Route::get('filtre-stok/eski-filtre-ara', [App\Http\Controllers\Admin\SamplePreparationController::class, 'searchReusableFilterNumbers'])->name('filter-stock.reusable-search');
 Route::get('filtre-stok/get-available', [App\Http\Controllers\Admin\SamplePreparationController::class, 'getAvailableFilters'])->name('filter-stock.get-available'); // 2. aşamada kullanacağız
 Route::get('filtre-stok/detay/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'getFilterStock'])->name('filter-stock.get');
 Route::post('filtre-stok/guncelle/{id}', [App\Http\Controllers\Admin\SamplePreparationController::class, 'updateFilterStock'])->name('filter-stock.update');
@@ -836,4 +846,3 @@ Route::prefix('users')->name('users.')->group(function() {
 
 
 require __DIR__.'/auth.php';
-
