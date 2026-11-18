@@ -1,9 +1,6 @@
 
-O standart, herkesin projesinde duran sıkıcı Laravel README'sini çöpe atıyoruz! Senin projene yakışır, "Ben devasa bir laboratuvar ve kalite yönetim ERP sistemiyim" diye bağıran, okuyanın saygı duyacağı afilli bir README hazırladım.
 
-Bunu doğrudan kopyalayıp reponun içindeki README.md dosyasına yapıştırabilirsin. 😎
-
-🌍 Proje Hakkında (Boğaziçi / Akademi Çevre LIMS & ERP)
+🌍 Proje Hakkında (Boğaziçi /  LIMS & ERP)
 
 
 
