@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
-const SINGLE_BARCODE_BUILD = '2026-11-17-result-note-sync'; 
+const SINGLE_BARCODE_BUILD = '2026-11-18-calc-input-persist'; 
 console.info('[Analiz] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
 
 $(document).ready(function() {
@@ -45,8 +45,8 @@ $(document).ready(function() {
     let rowsPerPage_opt = 50; 
     let currentPage_opt = 1; 
     let uniqueParams = new Set();
-    // Hesaplama için girilen ham cihaz/hacim değerleri DB'deki sonuç kaydından ayrı tutulur.
-    // Modal kaydetme sonrası yeniden çizilse veya aynı sayfada tekrar açılsa da kaybolmaz.
+    // Ham cihaz/hacim değerleri AnalysisResult.calculation_data alanına kaydedilir.
+    // Bu bellek önbelleği, modal açıkken hızlı yeniden çizimler için kullanılır.
     let calculatedInputCache = {};
 
     $(document).on('click', '.btn-open-analysis', function(e) {
@@ -243,6 +243,7 @@ $(document).ready(function() {
                 let rValue = (existingResult && existingResult.result_value !== null) ? String(existingResult.result_value) : '';
                 let rUncert = (existingResult && existingResult.uncertainty !== null) ? String(existingResult.uncertainty) : '';
                 let rNote = (existingResult && existingResult.raw_data !== null) ? String(existingResult.raw_data) : '';
+                let rCalculationData = (existingResult && existingResult.calculation_data && typeof existingResult.calculation_data === 'object') ? existingResult.calculation_data : null;
                 
                 let scopeName = item.parameter.scope_type ? item.parameter.scope_type.name : 'Kapsam Tanımsız';
                 let paramName = item.parameter.name;
@@ -352,6 +353,7 @@ $(document).ready(function() {
                     rValue: rValue,
                     rUncert: rUncert,
                     rNote: rNote,
+                    calculationData: rCalculationData,
                     refText: refText,
                     scopeName: scopeName,
                     paramName: paramName,
@@ -598,7 +600,11 @@ $(document).ready(function() {
             let valueCell = ''; 
             let uncertaintyCell = ''; 
             let calcInputKey = `${currentOfferId}:${sample.id}:${param.id}`;
-            let calcInputs = calculatedInputCache[calcInputKey] || {};
+            let savedCalculationData = item.calculationData || {};
+            let calcInputs = calculatedInputCache[calcInputKey] || {
+                deviceValue: savedCalculationData.device_value ?? '',
+                volumeValue: savedCalculationData.volume_value ?? '0.05'
+            };
             let calcDeviceValue = String(calcInputs.deviceValue ?? '').replace(/[^0-9eE.+-]/g, '');
             let calcVolumeValue = String(calcInputs.volumeValue ?? '0.05').replace(/[^0-9eE.+-]/g, '');
             let noteValue = String(item.rNote ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -954,13 +960,19 @@ $(document).ready(function() {
     $(document).on('input', '.single-dev-val, .single-vol-val', function() {
         let td = $(this).closest('td');
         let row = $(this).closest('tr');
-        let calcInputKey = `${currentOfferId}:${row.data('sampleid')}:${row.data('paramid')}`;
+        let sampleId = row.data('sampleid');
+        let paramId = row.data('paramid');
+        let calcInputKey = `${currentOfferId}:${sampleId}:${paramId}`;
+        let deviceValue = td.find('.single-dev-val').val();
+        let volumeValue = td.find('.single-vol-val').val();
         calculatedInputCache[calcInputKey] = {
-            deviceValue: td.find('.single-dev-val').val(),
-            volumeValue: td.find('.single-vol-val').val()
+            deviceValue: deviceValue,
+            volumeValue: volumeValue
         };
-        let dev = parseFloat(td.find('.single-dev-val').val());
-        let vol = parseFloat(td.find('.single-vol-val').val());
+        let calcItem = processedAnalysisData.find(item => item.sample.id == sampleId && item.parameter.id == paramId);
+        if (calcItem) calcItem.calculationData = { device_value: deviceValue, volume_value: volumeValue };
+        let dev = parseFloat(deviceValue);
+        let vol = parseFloat(volumeValue);
         let resInput = td.find('.single-calc-res');
 
         if (!isNaN(dev) && !isNaN(vol)) {
@@ -1742,6 +1754,10 @@ $(document).ready(function() {
             postData[`results[${item.sample.id}][${item.parameter.id}][value]`] = finalValue;
             postData[`results[${item.sample.id}][${item.parameter.id}][uncertainty]`] = item.rUncert || '';
             postData[`results[${item.sample.id}][${item.parameter.id}][note]`] = item.rNote || '';
+            if (item.calculationData) {
+                postData[`results[${item.sample.id}][${item.parameter.id}][calculation_data][device_value]`] = item.calculationData.device_value ?? '';
+                postData[`results[${item.sample.id}][${item.parameter.id}][calculation_data][volume_value]`] = item.calculationData.volume_value ?? '';
+            }
 
             if (item.children && item.children.length > 0) {
                 item.children.forEach(child => {

@@ -88,8 +88,16 @@ class TestManagementController extends Controller
                 foreach ($parameters as $paramId => $data) {
                     $hasValue = isset($data['value']) && trim($data['value']) !== '';
                     $hasNote = isset($data['note']) && trim($data['note']) !== '';
+                    $submittedCalculationData = $data['calculation_data'] ?? null;
+                    $hasCalculationData = is_array($submittedCalculationData)
+                        && (array_key_exists('device_value', $submittedCalculationData)
+                            || array_key_exists('volume_value', $submittedCalculationData));
+                    $calculationData = $hasCalculationData ? [
+                        'device_value' => trim((string) ($submittedCalculationData['device_value'] ?? '')),
+                        'volume_value' => trim((string) ($submittedCalculationData['volume_value'] ?? '')),
+                    ] : null;
 
-                    if (!$hasValue && !$hasNote) {
+                    if (!$hasValue && !$hasNote && !$hasCalculationData) {
                         continue;
                     }
 
@@ -130,8 +138,9 @@ class TestManagementController extends Controller
                             'uncertainty'       => $data['uncertainty'] ?? null,
                             'applied_limit_min' => $param->limit_min ?? null,
                             'applied_limit_max' => $param->limit_max ?? null,
-                            'conformance'       => $conformance,
+                            'conformance'       => $hasValue ? $conformance : ($existingResult->conformance ?? $conformance),
                             'raw_data'          => $hasNote ? $data['note'] : null,
+                            'calculation_data'  => $hasCalculationData ? $calculationData : ($existingResult->calculation_data ?? null),
                             'recorded_by'       => Auth::id(),
                         ]
                     );

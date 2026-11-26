@@ -11,6 +11,10 @@ class AnalysisResult extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'calculation_data' => 'array',
+    ];
+
     // Hangi iş emrine ait?
     public function workOrder()
     {
