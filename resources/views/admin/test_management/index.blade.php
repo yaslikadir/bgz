@@ -55,15 +55,40 @@
             $validSamplesCount++;
             $totalParams++;
 
-            // 1) Analiz Görevleri ekranında kaydedilmiş sonuç kontrolü.
-            $hasAnalysisResult = false;
+            // Çöken Toz için sadece ilgili tartım kaydının 12 hücresi tamamlanınca
+            // barkod tamamlandı sayılsın; başka parametre sonucu yeterli değildir.
+            $sampleText = mb_strtolower((string) ($sample->analysis_summary ?: $sample->description));
+            $sampleDeclaresSettlingDust = str_contains(str_replace([' ', '-', '_'], '', $sampleText), 'çökentoz');
+            $hasSettlingDustParameter = false;
+            $settlingDustComplete = false;
+            $hasOtherAnalysisResult = false;
 
             foreach($sample->workOrders as $wo) {
-                if ($wo->result && !empty($wo->result->result_value)) {
-                    $hasAnalysisResult = true;
-                    break;
+                $parameterName = mb_strtolower((string) ($wo->parameter->name ?? ''));
+                $isSettlingDustParameter = str_contains(str_replace([' ', '-', '_'], '', $parameterName), 'çökentoz');
+                if ($isSettlingDustParameter) $hasSettlingDustParameter = true;
+                if (!$wo->result || empty($wo->result->result_value)) continue;
+                $resultValue = (string) $wo->result->result_value;
+
+                if ($isSettlingDustParameter) {
+                    $payload = json_decode($resultValue, true);
+                    if (is_array($payload) && ($payload['schema'] ?? null) === 'settling-dust-v1') {
+                        $keys = ['filtre_ilk', 'filtre_son', 'suzuntu_ilk', 'suzuntu_son'];
+                        $settlingDustComplete = collect($keys)->every(function ($key) use ($payload) {
+                            $values = $payload['measurements'][$key] ?? [];
+                            return is_array($values) && count(array_filter(array_slice($values, 0, 3), fn ($v) => $v !== null && trim((string) $v) !== '')) === 3;
+                        });
+                    }
+                    if ($settlingDustComplete) break;
+                } else {
+                    $hasOtherAnalysisResult = true;
                 }
             }
+
+            $isSettlingDustSample = $sampleDeclaresSettlingDust || $hasSettlingDustParameter;
+            $hasAnalysisResult = $isSettlingDustSample
+                ? $settlingDustComplete
+                : $hasOtherAnalysisResult;
 
             // 2) Saha Filtre Ata ekranından kaydedilmiş field_data kontrolü.
             // Saha sonuçları henüz AnalysisResult tablosuna aktarılmadan önce
@@ -71,11 +96,11 @@
             $hasFieldEquipmentResult = false;
             $fieldData = $sample->field_data;
 
-            if (is_string($fieldData)) {
+            if (!$isSettlingDustSample && is_string($fieldData)) {
                 $fieldData = json_decode($fieldData, true) ?: [];
             }
 
-            if (is_array($fieldData)) {
+            if (!$isSettlingDustSample && is_array($fieldData)) {
                 $fieldEquipment = $fieldData['field_equipment'] ?? [];
 
                 if (is_array($fieldEquipment) && !empty($fieldEquipment)) {
@@ -211,7 +236,7 @@
                     </thead>
                     <tbody>
                         @foreach($offersForAnalysis as $offer)
-                        <tr>
+                        <tr data-offer-id="{{ $offer->id }}">
                             <td class="fw-bold text-primary fs-5 ps-3">{{ $offer->offer_no }}</td>
                             <td class="fw-bold text-danger"><i class="fas fa-user-secret me-1"></i> Müşteri Gizlidir</td>
                             <td class="text-center"><span class="badge bg-dark fs-6">{{ $offer->valid_samples_count }} Numune</span></td>
@@ -222,14 +247,14 @@
                                     if($offer->calc_status == 'Tamamlandı') $pColor = 'success';
                                 @endphp
                                 <div class="d-flex justify-content-between small fw-bold text-muted mb-1">
-                                    <span>%{{ $offer->progress_percent }} Tamamlandı</span>
-                                    <span>{{ $offer->entered_params }} / {{ $offer->total_params }} Parametre</span>
+                                    <span class="offer-progress-percent">Hesaplanıyor…</span>
+                                    <span class="offer-progress-count">Modal verileriyle eşleştiriliyor</span>
                                 </div>
                                 <div class="progress progress-thin">
-                                    <div class="progress-bar bg-{{ $pColor }}" style="width: {{ $offer->progress_percent }}%"></div>
+                                    <div class="progress-bar bg-secondary offer-progress-bar" style="width: 0%"></div>
                                 </div>
                             </td>
-                            <td style="display:none;">{{ $offer->calc_status }}</td>
+                            <td class="offer-progress-status" style="display:none;">Hesaplanıyor</td>
                             <td class="text-center pe-3">
                                 @if($offer->calc_status == 'Başlamadı')
                                     <button class="btn btn-sm btn-outline-primary w-100 fw-bold shadow-sm btn-open-analysis" data-id="{{ $offer->id }}" data-no="{{ $offer->offer_no }}">
@@ -255,6 +280,7 @@
 </div>
 
 @include('admin.test_management.modals._analysis')
+@include('admin.test_management.modals._settling_dust')
 @include('admin.test_management.modals._sub_results')
 @include('admin.test_management.modals._sub_parameters')
 @include('admin.test_management.modals._voc_merge')

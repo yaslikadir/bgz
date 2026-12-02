@@ -91,7 +91,10 @@ class SamplePreparationController extends Controller
 
     public function receiveSamples(Request $request)
     {
-        $request->validate(['sample_ids' => 'required|array|min:1']);
+        $request->validate([
+            'sample_ids' => 'required|array|min:1',
+            'lab_accepted_at' => 'required|date',
+        ]);
 
         try {
             DB::beginTransaction();
@@ -104,7 +107,7 @@ class SamplePreparationController extends Controller
 
                 $sample->update([
                     'lab_accepted_by' => $userId,
-                    'lab_accepted_at' => now(),
+                    'lab_accepted_at' => $request->lab_accepted_at,
                     'lab_acceptance_note' => $request->note,
                     'global_status' => 'Laboratuvara Alındı'
                 ]);
@@ -174,6 +177,7 @@ class SamplePreparationController extends Controller
         $request->validate([
             'sample_ids' => 'required|array|min:1',
             'process_name' => 'required|string',
+            'preparation_date' => 'required|date',
             'materials' => 'nullable|array',
             'material_quantities' => 'nullable|array',
             'material_usage_units' => 'nullable|array'
@@ -204,8 +208,9 @@ class SamplePreparationController extends Controller
                 $prep->observations = $request->observations;
                 $prep->secret_note = $request->secret_note; 
                 $prep->status = 'Tamamlandı';
-                $prep->started_at = $prep->started_at ?? now();
-                $prep->completed_at = now();
+                $prep->preparation_date = $request->preparation_date;
+                $prep->started_at = $prep->started_at ?? $request->preparation_date;
+                $prep->completed_at = $request->preparation_date;
                 $prep->save();
 
                 $sample->update(['global_status' => 'Analize Hazır']);
@@ -312,6 +317,142 @@ class SamplePreparationController extends Controller
             return response()->json(['status' => 'empty', 'message' => 'Kayıt bulunamadı.']);
         }
         return response()->json(['status' => 'success', 'data' => $preps]);
+    }
+
+    public function getDateCorrectionOffers()
+    {
+        $offers = Offer::whereHas('samples', function ($query) {
+                $query->whereNotNull('lab_accepted_at')
+                    ->orWhereHas('preparations');
+            })
+            ->orderByDesc('offer_date')
+            ->get(['id', 'offer_no', 'offer_date']);
+
+        return response()->json(['status' => 'success', 'data' => $offers]);
+    }
+
+    public function getDateCorrectionData(Request $request)
+    {
+        $request->validate(['offer_id' => 'required|integer|exists:offers,id']);
+
+        $samples = Sample::with([
+                'offer:id,offer_no,offer_date',
+                'preparations:id,sample_id,process_name,status,preparation_date,started_at,completed_at',
+            ])
+            ->where('offer_id', $request->offer_id)
+            ->where(function ($query) {
+                $query->whereNotNull('lab_accepted_at')
+                    ->orWhereHas('preparations');
+            })
+            ->get();
+
+        $rows = [];
+        foreach ($samples as $sample) {
+            $preparations = $sample->preparations->isNotEmpty()
+                ? $sample->preparations
+                : collect([null]);
+
+            foreach ($preparations as $prep) {
+                $rows[] = [
+                    'sample_id' => $sample->id,
+                    'preparation_id' => $prep?->id,
+                    'barcode' => $sample->barcode,
+                    'offer_no' => $sample->offer?->offer_no ?? '-',
+                    'offer_date' => $sample->offer?->offer_date?->format('Y-m-d') ?? null,
+                    'accepted_at' => $sample->accepted_at?->format('Y-m-d\\TH:i') ?? null,
+                    'lab_accepted_at' => $sample->lab_accepted_at?->format('Y-m-d\\TH:i') ?? null,
+                    'preparation_date' => ($prep?->preparation_date ?? $prep?->completed_at)?->format('Y-m-d\\TH:i') ?? null,
+                    'started_at' => $prep?->started_at?->format('Y-m-d\\TH:i') ?? null,
+                    'completed_at' => $prep?->completed_at?->format('Y-m-d\\TH:i') ?? null,
+                    'process_name' => $prep?->process_name ?? 'Ön işlem kaydı yok',
+                    'status' => $prep?->status ?? $sample->global_status ?? '-',
+                ];
+            }
+        }
+
+        return response()->json(['status' => 'success', 'data' => $rows]);
+    }
+
+    public function updateDateCorrection(Request $request)
+    {
+        $validated = $request->validate([
+            'sample_id' => 'required|integer|exists:samples,id',
+            'preparation_id' => 'nullable|integer|exists:sample_preparations,id',
+            'lab_accepted_at' => 'nullable|date',
+            'preparation_date' => 'nullable|date',
+            'started_at' => 'nullable|date',
+            'completed_at' => 'nullable|date',
+        ]);
+
+        DB::transaction(function () use ($validated) {
+            $sample = Sample::with('offer')->findOrFail($validated['sample_id']);
+            if (array_key_exists('lab_accepted_at', $validated)) {
+                $sample->update(['lab_accepted_at' => $validated['lab_accepted_at']]);
+            }
+
+            if (!empty($validated['preparation_id'])) {
+                $prep = SamplePreparation::where('sample_id', $sample->id)
+                    ->findOrFail($validated['preparation_id']);
+                $prep->update([
+                    'preparation_date' => $validated['preparation_date'] ?? null,
+                    'started_at' => $validated['started_at'] ?? null,
+                    'completed_at' => $validated['completed_at'] ?? null,
+                ]);
+            }
+        });
+
+        return response()->json(['status' => 'success', 'message' => 'Tarih bilgileri güncellendi.']);
+    }
+
+    public function bulkUpdateDateCorrection(Request $request)
+    {
+        $validated = $request->validate([
+            'offer_id' => 'required|integer|exists:offers,id',
+            'lab_accepted_at' => 'nullable|date',
+            'preparation_date' => 'nullable|date',
+            'started_at' => 'nullable|date',
+            'completed_at' => 'nullable|date',
+        ]);
+
+        $fields = collect(['lab_accepted_at', 'preparation_date', 'started_at', 'completed_at'])
+            ->filter(fn ($field) => array_key_exists($field, $validated) && $validated[$field] !== null)
+            ->all();
+
+        if (empty($fields)) {
+            return response()->json(['status' => 'error', 'message' => 'Toplu güncelleme için en az bir tarih seçin.'], 422);
+        }
+
+        $count = DB::transaction(function () use ($validated, $fields) {
+            $samples = Sample::where('offer_id', $validated['offer_id'])
+                ->where(function ($query) {
+                    $query->whereNotNull('lab_accepted_at')->orWhereHas('preparations');
+                })->get();
+
+            foreach ($samples as $sample) {
+                if (in_array('lab_accepted_at', $fields, true)) {
+                    $sample->update(['lab_accepted_at' => $validated['lab_accepted_at']]);
+                }
+            }
+
+            $sampleIds = $samples->pluck('id');
+            $preparations = SamplePreparation::whereIn('sample_id', $sampleIds)->get();
+            foreach ($preparations as $prep) {
+                $update = [];
+                foreach (['preparation_date', 'started_at', 'completed_at'] as $field) {
+                    if (in_array($field, $fields, true)) {
+                        $update[$field] = $validated[$field];
+                    }
+                }
+                if ($update) $prep->update($update);
+            }
+
+            return $samples->count();
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "{$count} numune ve bağlı ön işlem kayıtları güncellendi.",
+        ]);
     }
 
     public function revertPreparation($id)

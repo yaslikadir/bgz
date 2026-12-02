@@ -8,7 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
 
 <script>
-const SINGLE_BARCODE_BUILD = '2026-11-18-calc-input-persist'; 
+const SINGLE_BARCODE_BUILD = '2026-11-26-settling-dust-excel';
 console.info('[Analiz] Aktif JavaScript sürümü:', SINGLE_BARCODE_BUILD);
 
 $(document).ready(function() {
@@ -19,18 +19,18 @@ $(document).ready(function() {
         trigger: 'hover'
     });
 
-    let mainTable = $('#mainOffersTable').DataTable({ 
-        "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" }, 
+    let mainTable = $('#mainOffersTable').DataTable({
+        "language": { "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/tr.json" },
         "order": [],
         "dom": '<"d-flex justify-content-between p-3"<"h6 text-primary fw-bold"><"dt-search-large"f>>rt<"bottom p-3"ip><"clear">'
     });
-    
+
     $('.dt-search-large input').attr('placeholder', 'Teklif No ile Ara...');
 
     $('.main-filter-card').on('click', function() {
         $('.main-filter-card').removeClass('active-filter border-dark');
         $(this).addClass('active-filter border-dark');
-        
+
         let status = $(this).data('status');
         if (status === 'all') {
             mainTable.column(4).search('').draw();
@@ -39,11 +39,16 @@ $(document).ready(function() {
         }
     });
 
+    function settlingDustPayloadComplete(payload) {
+        const keys = ['filtre_ilk', 'filtre_son', 'suzuntu_ilk', 'suzuntu_son'];
+        return !!payload && payload.schema === 'settling-dust-v1' && keys.every(key => Array.isArray(payload.measurements && payload.measurements[key]) && payload.measurements[key].slice(0, 3).length === 3 && payload.measurements[key].slice(0, 3).every(v => v !== null && String(v).trim() !== ''));
+    }
     let currentOfferId = null;
+    let openSettlingExcelAfterSave = false;
     let globalResData = null;
     let processedAnalysisData = [];
-    let rowsPerPage_opt = 50; 
-    let currentPage_opt = 1; 
+    let rowsPerPage_opt = 50;
+    let currentPage_opt = 1;
     let uniqueParams = new Set();
     // Ham cihaz/hacim değerleri AnalysisResult.calculation_data alanına kaydedilir.
     // Bu bellek önbelleği, modal açıkken hızlı yeniden çizimler için kullanılır.
@@ -53,7 +58,7 @@ $(document).ready(function() {
         e.preventDefault();
         currentOfferId = $(this).data('id');
         $('#modalOfferNo').text($(this).data('no'));
-        
+
         let modal = new bootstrap.Modal(document.getElementById('analysisModal'));
         modal.show();
 
@@ -76,8 +81,8 @@ $(document).ready(function() {
                     $('#modalAnalysisBody').html(`<div class="alert alert-danger">${res.message}</div>`);
                 }
             },
-            error: function() { 
-                $('#modalAnalysisBody').html('<div class="alert alert-danger">Veriler yüklenirken hata oluştu!</div>'); 
+            error: function() {
+                $('#modalAnalysisBody').html('<div class="alert alert-danger">Veriler yüklenirken hata oluştu!</div>');
             }
         });
     }
@@ -220,12 +225,12 @@ $(document).ready(function() {
         uniqueParams = new Set();
         let samples = dedupeById(res.samples);
         let offerItems = dedupeOfferItems(res.offer.items);
-        
+
         if (res.extra_parameters) {
             res.extra_parameters.forEach(function(param) {
                 let exists = offerItems.find(i => i.parameter && i.parameter.id === param.id);
-                if (!exists) { 
-                    offerItems.push({ id: 'ext_' + param.id, parameter: param }); 
+                if (!exists) {
+                    offerItems.push({ id: 'ext_' + param.id, parameter: param });
                 }
             });
         }
@@ -233,36 +238,37 @@ $(document).ready(function() {
         samples.forEach(sample => {
             const contentStr = sample.analysis_summary || sample.description || '';
             const item = findOfferItemForSample(sample, offerItems);
-            
+
             if (item && item.parameter) {
                 uniqueParams.add(item.parameter.name);
-                
+
                 let existingOrder = sample.work_orders ? sample.work_orders.find(wo => wo.scope_parameter_id == item.parameter.id) : null;
                 let existingResult = existingOrder && existingOrder.result ? existingOrder.result : null;
-                
+
                 let rValue = (existingResult && existingResult.result_value !== null) ? String(existingResult.result_value) : '';
                 let rUncert = (existingResult && existingResult.uncertainty !== null) ? String(existingResult.uncertainty) : '';
                 let rNote = (existingResult && existingResult.raw_data !== null) ? String(existingResult.raw_data) : '';
                 let rCalculationData = (existingResult && existingResult.calculation_data && typeof existingResult.calculation_data === 'object') ? existingResult.calculation_data : null;
-                
+
                 let scopeName = item.parameter.scope_type ? item.parameter.scope_type.name : 'Kapsam Tanımsız';
                 let paramName = item.parameter.name;
-                let paramNameLower = paramName.toLowerCase().replace(/"/g, ''); 
+                let paramNameLower = paramName.toLowerCase().replace(/"/g, '');
                 let scopeNameLower = scopeName.toLowerCase();
-                
+
                 let cleanParam = paramNameLower.replace(/[\s\-]/g, '');
-                
+
                 let isVolumeCalculated = cleanParam.includes('ağırmetal') || cleanParam.includes('klorürörneklemesi');
 
-                let isToz = scopeNameLower.includes('emisyon') && (
-                    cleanParam.includes('toz') || cleanParam.includes('partikül') || 
-                    cleanParam.includes('epa17') || cleanParam.includes('epa5') || cleanParam.includes('epa29') || 
+                let isSettlingDust = cleanParam.includes('çökentoz');
+                let isToz = !isSettlingDust && scopeNameLower.includes('emisyon') && (
+                    cleanParam.includes('toz') || cleanParam.includes('partikül') ||
+                    cleanParam.includes('epa17') || cleanParam.includes('epa5') || cleanParam.includes('epa29') ||
                     cleanParam.includes('9096') || cleanParam.includes('13284')
                 );
-                
-                let isPm10 = cleanParam.includes('pm10') || 
-                             cleanParam.includes('çökentoz') || 
-                             cleanParam.includes('çevrehavasındapartikül');
+
+                let isPm10 = !isSettlingDust && (cleanParam.includes('pm10') ||
+                             cleanParam.includes('çökentoz') ||
+                             cleanParam.includes('çevrehavasındapartikül'));
 
                 let hasSubParams = item.parameter.sub_parameters && item.parameter.sub_parameters.length > 0;
 
@@ -273,17 +279,17 @@ $(document).ready(function() {
                 if (rValue === '') {
                     let fieldDataStr = sample.field_data;
                     let fieldDataObj = {};
-                    
-                    try { 
-                        fieldDataObj = typeof fieldDataStr === 'string' ? JSON.parse(fieldDataStr) : (fieldDataStr || {}); 
+
+                    try {
+                        fieldDataObj = typeof fieldDataStr === 'string' ? JSON.parse(fieldDataStr) : (fieldDataStr || {});
                     } catch(e) {}
-                    
+
                     let fieldEq = fieldDataObj.field_equipment || {};
                     let sahaJsonStr = fieldEq[String(item.parameter.id)] || fieldEq[item.parameter.id];
-                    
+
                     // Sahadan gelen bir JSON (Filtre ölçümü) verisi varsa
                     if (sahaJsonStr) {
-                        if (isToz || isPm10) {
+                        if (isToz || isPm10 || isSettlingDust) {
                             // Toz ve PM10 modal yapısı, saha JSON verisi ile %100 uyumludur. Direkt basıyoruz.
                             rValue = String(sahaJsonStr);
                         } else if (!hasSubParams) {
@@ -306,7 +312,7 @@ $(document).ready(function() {
                 let isFilled = false;
                 let colorClass = '';
                 let bgClass = '';
-                
+
                 let isMergedGeneral = rValue === '[BİRLEŞTİRİLDİ]';
 
                 if (isMergedGeneral) {
@@ -316,6 +322,8 @@ $(document).ready(function() {
                         let parsed = JSON.parse(rValue);
                         if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) isFilled = true;
                     } catch(e) {}
+                } else if (isSettlingDust) {
+                    try { isFilled = settlingDustPayloadComplete(JSON.parse(rValue)); } catch(e) {}
                 } else if (isToz) {
                     try {
                         let parsed = JSON.parse(rValue);
@@ -328,11 +336,11 @@ $(document).ready(function() {
                 } else if (isPm10) {
                     let pm10Val = '';
                     try {
-                        if(rValue.startsWith('{') || rValue.startsWith('[')) { 
+                        if(rValue.startsWith('{') || rValue.startsWith('[')) {
                             let parsed = JSON.parse(rValue);
                             if(Array.isArray(parsed)) parsed = parsed[0].data || parsed[0];
-                            pm10Val = parsed.net_fark || parsed.filtre_fark || parsed.konsantrasyon || ''; 
-                        } 
+                            pm10Val = parsed.net_fark || parsed.filtre_fark || parsed.konsantrasyon || '';
+                        }
                         else { pm10Val = rValue; }
                     } catch(e) {}
                     if (pm10Val !== '') isFilled = true;
@@ -359,6 +367,7 @@ $(document).ready(function() {
                     paramName: paramName,
                     paramNameLower: paramNameLower,
                     isToz: isToz,
+                    isSettlingDust: isSettlingDust,
                     isPm10: isPm10,
                     isVolumeCalculated: isVolumeCalculated,
                     hasSubParams: hasSubParams,
@@ -367,14 +376,14 @@ $(document).ready(function() {
                     bgClass: bgClass,
                     barcode: sample.barcode,
                     searchStr: (sample.barcode + ' ' + paramName + ' ' + contentStr).toLowerCase(),
-                    children: [] 
+                    children: []
                 });
             }
         });
 
         processedAnalysisData = [];
         let childrenData = [];
-        let parentMap = {}; 
+        let parentMap = {};
 
         // 1. Ana barkodların JSON verisini okuyup çocukların TAM BARKODUNU haritala (M1, M2, M3 Destekli)
         tempData.forEach(item => {
@@ -400,7 +409,7 @@ $(document).ready(function() {
         // 2. YENİ ZEKİ AYIRICI: Çocukları ve Ana Numuneleri Ayır
         tempData.forEach(item => {
             let expectedParent = parentMap[item.sample.barcode + '_' + item.parameter.id];
-            
+
             // Eğer rValue [BİRLEŞTİRİLDİ] ise VEYA parentMap içinde ebeveyni belli ise bu banko bir çocuktur.
             if (item.rValue === '[BİRLEŞTİRİLDİ]' || expectedParent) {
                 if (item.rValue !== '[BİRLEŞTİRİLDİ]') {
@@ -418,7 +427,7 @@ $(document).ready(function() {
         childrenData.forEach(child => {
             let expectedParentBarcode = parentMap[child.sample.barcode + '_' + child.parameter.id];
             let parent = null;
-            
+
             if (expectedParentBarcode) {
                 parent = processedAnalysisData.find(p => p.sample.barcode === expectedParentBarcode && p.parameter.id === child.parameter.id);
             } else {
@@ -465,22 +474,22 @@ $(document).ready(function() {
                     <button type="button" class="btn btn-outline-success manual-filter-btn" data-filter="entered">Girilenler</button>
                     <button type="button" class="btn btn-outline-warning manual-filter-btn" data-filter="pending">Bekleyenler</button>
                 </div>
-                
+
                 <select id="paramFilterDropdown" class="form-select form-select-sm border-primary fw-bold text-primary shadow-sm ms-2" style="width: 250px; border-radius: 20px; font-size: 0.8rem; cursor: pointer;">
                     <option value="all">Tüm Parametreler</option>
                 </select>
 
-                
+
             </div>
             <div class="dt-search-large">
                 <input type="text" id="manualTableSearch" placeholder="Barkod veya Parametre Ara...">
             </div>
         </div>
-        
+
         <form id="bulkResultsForm">
             <input type="hidden" name="_token" value="${csrfToken}">
             <input type="hidden" id="currentFilterMode" value="all">
-            
+
             <div class="p-3">
                 <div class="d-flex justify-content-between align-items-center bg-warning-subtle p-2 border border-warning mb-2 rounded shadow-sm" id="bulkActionsBar" style="display:none !important;">
                     <span class="fw-bold text-dark"><i class="fas fa-check-square me-1 text-success"></i> <span id="selectedParamCount">0</span> barkod seçildi</span>
@@ -495,7 +504,7 @@ $(document).ready(function() {
                             <tr>
                                 <th width="40" class="text-center"><input type="checkbox" id="selectAllParams" style="transform: scale(1.3); cursor:pointer;"></th>
                                 <th width="120" class="text-center">Barkod</th>
-                                <th width="150" class="text-warning">İstenen Ölçümler</th> 
+                                <th width="150" class="text-warning">İstenen Ölçümler</th>
                                 <th width="200">Analiz Parametresi</th>
                                 <th width="100" class="text-center">Min-Max</th>
                                 <th width="280">Sonuç Değeri</th>
@@ -506,7 +515,7 @@ $(document).ready(function() {
                         <tbody></tbody>
                     </table>
                 </div>
-                
+
                 <div class="d-flex justify-content-between align-items-center mt-3">
                     <span class="text-muted small fw-bold" id="pageInfoText"></span>
                     <div id="paginationControls"></div>
@@ -545,15 +554,15 @@ $(document).ready(function() {
         if(res.offer && res.offer.raw_data_file) {
             let rawData = res.offer.raw_data_file;
             let files = [];
-            if (Array.isArray(rawData)) { files = rawData; } 
+            if (Array.isArray(rawData)) { files = rawData; }
             else if (typeof rawData === 'string' && rawData.trim() !== '') {
                 try {
                     let parsed = JSON.parse(rawData);
-                    if (typeof parsed === 'string') parsed = JSON.parse(parsed); 
+                    if (typeof parsed === 'string') parsed = JSON.parse(parsed);
                     files = Array.isArray(parsed) ? parsed : [rawData];
                 } catch(e) { files = [rawData]; }
             }
-            drawFiles(files); 
+            drawFiles(files);
         } else {
             $('#globalFileLink').html('<span class="text-muted fst-italic">Henüz evrak yüklenmemiş.</span>');
         }
@@ -566,7 +575,7 @@ $(document).ready(function() {
         data.forEach(item => {
             let sample = item.sample;
             let param = item.parameter;
-            
+
             let methodText = param.analysis_methods || '';
             let methodLink = `<span class="text-muted fw-normal d-block text-truncate" style="max-width: 180px;">${methodText || 'Metot Yok'}</span>`;
 
@@ -597,8 +606,8 @@ $(document).ready(function() {
 
             let contentCell = `<td class="align-middle bg-light text-dark fw-bold" style="font-size:0.75rem;"><i class="fas fa-clipboard-list text-warning me-1"></i> ${displayContent}</td>`;
 
-            let valueCell = ''; 
-            let uncertaintyCell = ''; 
+            let valueCell = '';
+            let uncertaintyCell = '';
             let calcInputKey = `${currentOfferId}:${sample.id}:${param.id}`;
             let savedCalculationData = item.calculationData || {};
             let calcInputs = calculatedInputCache[calcInputKey] || {
@@ -617,12 +626,12 @@ $(document).ready(function() {
                     let parsed = JSON.parse(item.rValue);
                     if(Array.isArray(parsed) && parsed.some(x => x.value !== null && x.value !== '')) isJsonFilled = true;
                 } catch(e) {}
-                
+
                 let btnClass = isMerged ? 'btn-secondary text-white opacity-75' : (isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark');
                 let btnIcon = isMerged ? 'fa-link' : (isJsonFilled ? 'fa-edit' : 'fa-list-ol');
                 let btnText = isMerged ? 'Kilitli' : (isJsonFilled ? 'Düzenle' : 'Alt Değerler');
                 let disabledAttr = isMerged ? 'disabled' : '';
-                
+
                 let badgeCount = param.sub_parameters.length;
                 let selectedSubs = sample.selected_sub_parameters ? sample.selected_sub_parameters : [];
                 if (selectedSubs && selectedSubs.length > 0) {
@@ -642,10 +651,17 @@ $(document).ready(function() {
                         </div>
                     </td>`;
                 uncertaintyCell = `<td><input type="text" name="results[${sample.id}][${param.id}][uncertainty]" class="form-control form-control-sm bg-light text-muted text-center" value="${item.rUncert}" placeholder="-" readonly tabindex="-1"></td>`;
+            } else if (item.isSettlingDust) {
+                let completed = false;
+                try { completed = settlingDustPayloadComplete(JSON.parse(item.rValue)); } catch(e) {}
+                valueCell = `<td><input type="hidden" name="results[${sample.id}][${param.id}][value]" class="json-val-input settling-dust-hidden-val" id="val_${sample.id}_${param.id}" value='${item.rValue.replace(/'/g, "&#39;").replace(/"/g, '&quot;')}'>
+                    <button type="button" class="btn btn-sm ${completed ? 'btn-success text-white' : 'btn-info text-dark'} w-100 fw-bold btn-open-settling-dust" data-sample="${sample.id}" data-param="${param.id}"><i class="fas ${completed ? 'fa-edit' : 'fa-balance-scale'} me-1"></i>${completed ? 'Ölçümleri Düzenle' : 'Ölçüm Gir'}</button>
+                    <div class="small mt-1 text-success fw-bold text-center">${completed ? 'Ölçümler kayıtlı' : ''}</div></td>`;
+                uncertaintyCell = `<td><input type="text" class="form-control form-control-sm bg-light text-center" value="-" readonly tabindex="-1"></td>`;
             } else if (item.isToz) {
                 let isMerged = item.rValue === '[BİRLEŞTİRİLDİ]';
                 let isJsonFilled = false;
-                let hasAnyData = false; 
+                let hasAnyData = false;
                 let isMatrix = false;
                 let finalKons = '';
 
@@ -672,10 +688,10 @@ $(document).ready(function() {
                         }
                     } catch(e) {}
                 }
-                
+
                 let btnClass = isMerged ? 'btn-secondary text-white opacity-75' : (isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark');
                 let btnIcon = isMerged ? 'fa-link' : (hasAnyData ? 'fa-edit' : 'fa-balance-scale');
-                
+
                 let btnText = 'Tartım Gir';
                 if (isMerged) {
                     btnText = 'Kilitli';
@@ -684,7 +700,7 @@ $(document).ready(function() {
                 } else {
                     btnText = hasAnyData ? 'Tartım Düzenle' : 'Tartım Gir';
                 }
-                
+
                 valueCell = `
                     <td>
                         <input type="hidden" name="results[${sample.id}][${param.id}][value]" class="json-val-input toz-hidden-val" id="val_${sample.id}_${param.id}" value='${item.rValue.replace(/'/g, "&#39;").replace(/"/g, '&quot;')}'>
@@ -699,19 +715,19 @@ $(document).ready(function() {
             } else if (item.isPm10) {
                 let pm10Val = '';
                 try {
-                    if(item.rValue.startsWith('{') || item.rValue.startsWith('[')) { 
+                    if(item.rValue.startsWith('{') || item.rValue.startsWith('[')) {
                         let parsed = JSON.parse(item.rValue);
                         if(Array.isArray(parsed)) parsed = parsed[0].data || parsed[0];
-                        pm10Val = parsed.net_fark || parsed.filtre_fark || parsed.konsantrasyon || ''; 
-                    } 
+                        pm10Val = parsed.net_fark || parsed.filtre_fark || parsed.konsantrasyon || '';
+                    }
                     else { pm10Val = item.rValue; }
                 } catch(e) {}
                 let isJsonFilled = pm10Val !== '';
-                
+
                 let btnClass = isJsonFilled ? 'btn-success text-white' : 'btn-info text-dark';
                 let btnIcon = isJsonFilled ? 'fa-edit' : 'fa-balance-scale';
                 let btnText = isJsonFilled ? 'Tartım Düzenle' : 'Tartım Gir (PM 10)';
-                
+
                 valueCell = `
                     <td>
                         <input type="hidden" name="results[${sample.id}][${param.id}][value]" class="json-val-input pm10-hidden-val" id="val_${sample.id}_${param.id}" value='${item.rValue.replace(/'/g, "&#39;").replace(/"/g, '&quot;')}'>
@@ -754,7 +770,7 @@ $(document).ready(function() {
 
             html += `
                 <tr class="analysis-row ${item.isFilled ? 'bg-success-subtle' : item.bgClass}" data-sampleid="${sample.id}" data-paramid="${param.id}" data-filled="${item.isFilled ? '1' : '0'}" data-paramname="${item.paramNameLower}">
-                    ${cbCell} ${barcodeCell} ${contentCell} 
+                    ${cbCell} ${barcodeCell} ${contentCell}
                     <td class="fw-bold text-dark">
                         <span class="d-block text-truncate" style="max-width: 180px;" title="${param.name}">${param.name}</span>
                         <small class="text-danger fw-bold"><i class="fas fa-layer-group me-1"></i>${item.scopeName}</small>
@@ -763,7 +779,7 @@ $(document).ready(function() {
                     <td class="text-center text-muted fw-bold small bg-light">${item.refText}</td>
                     ${valueCell} ${uncertaintyCell} ${noteCell}
                 </tr>`;
-                
+
             // --- GİZLİ (ACCORDION) BARKOD SATIRLARI ---
             if (item.children && item.children.length > 0) {
                 item.children.forEach(child => {
@@ -826,7 +842,7 @@ $(document).ready(function() {
     function renderPaginationControls_opt(totalPages, current, totalItems, startIdx, endIdx) {
         let container = $('#paginationControls');
         let infoText = $('#pageInfoText');
-        
+
         if (totalItems === 0) {
             infoText.html('<span class="text-danger">Arama kriterlerine uygun kayıt bulunamadı.</span>');
             container.html('');
@@ -844,7 +860,7 @@ $(document).ready(function() {
 
         let html = '<ul class="pagination pagination-sm mb-0 shadow-sm">';
         html += `<li class="page-item ${current === 1 ? 'disabled' : ''}"><a class="page-link-opt" href="#" data-page="${current - 1}">&laquo; Önceki</a></li>`;
-        
+
         let startP = Math.max(1, current - 2);
         let endP = Math.min(totalPages, current + 2);
 
@@ -854,17 +870,17 @@ $(document).ready(function() {
 
         html += `<li class="page-item ${current === totalPages ? 'disabled' : ''}"><a class="page-link-opt" href="#" data-page="${current + 1}">Sonraki &raquo;</a></li>`;
         html += '</ul>';
-        
+
         container.html(html);
     }
 
     let searchFilterTimeout;
     $(document).on('input', '#manualTableSearch', function() {
         clearTimeout(searchFilterTimeout);
-        searchFilterTimeout = setTimeout(function() { runManualFilter_opt(1); }, 200); 
+        searchFilterTimeout = setTimeout(function() { runManualFilter_opt(1); }, 200);
     });
-    
-    $(document).on('change', '#paramFilterDropdown', function() { runManualFilter_opt(1); }); 
+
+    $(document).on('change', '#paramFilterDropdown', function() { runManualFilter_opt(1); });
 
     $(document).on('click', '.manual-filter-btn', function() {
         $('.manual-filter-btn').removeClass('active');
@@ -883,12 +899,12 @@ $(document).ready(function() {
         let sampleId = $row.data('sampleid');
         let paramId = $row.data('paramid');
         let isFilled = false;
-        
+
         let stdInput = $row.find('.result-input');
         if (stdInput.length > 0 && stdInput.val().trim() !== '') {
             isFilled = true;
             let devInput = $row.find('.single-dev-val');
-            if (devInput.length > 0 && devInput.val().trim() === '') isFilled = false; 
+            if (devInput.length > 0 && devInput.val().trim() === '') isFilled = false;
         }
 
         let jsonInput = $row.find('.json-val-input');
@@ -902,17 +918,19 @@ $(document).ready(function() {
                     if(Array.isArray(parsed)) {
                         if (parsed.some(x => x.value !== undefined && x.value !== null && x.value !== '')) {
                             isFilled = true;
-                        } 
+                        }
                         else if (parsed.some(x => x.data && x.data.konsantrasyon !== undefined && x.data.konsantrasyon !== '')) {
                             isFilled = true;
                         }
+                    } else if (!Array.isArray(parsed) && settlingDustPayloadComplete(parsed)) {
+                        isFilled = true;
                     } else if (!Array.isArray(parsed) && ((parsed.konsantrasyon !== undefined && parsed.konsantrasyon !== '') || (parsed.net_fark !== undefined && parsed.net_fark !== ''))) {
-                        isFilled = true; 
+                        isFilled = true;
                     }
                 } catch(e) {}
             }
         }
-        
+
         $row.attr('data-filled', isFilled ? '1' : '0');
         if (isFilled) {
             $row.removeClass('bg-danger-subtle bg-light').addClass('bg-success-subtle');
@@ -932,8 +950,8 @@ $(document).ready(function() {
         let total = processedAnalysisData.length;
         let entered = processedAnalysisData.filter(item => item.isFilled).length;
 
-        $('#countTotal').text(total); 
-        $('#countEntered').text(entered); 
+        $('#countTotal').text(total);
+        $('#countEntered').text(entered);
         $('#countPending').text(total - entered);
 
         let allFilled = (total > 0 && entered === total);
@@ -943,7 +961,85 @@ $(document).ready(function() {
         } else {
             $completeBtn.prop('disabled', true).removeClass('btn-success').addClass('btn-secondary').attr('title', total === 0 ? 'Analiz bulunamadı.' : ((total - entered) + ' adet parametreye henüz değer girilmedi.'));
         }
+
+        if (currentOfferId) updateMainOfferProgress(currentOfferId, total, entered);
     }
+
+    function updateMainOfferProgress(offerId, total, entered) {
+        const $row = $(`#mainOffersTable tbody tr[data-offer-id="${offerId}"]`);
+        if (!$row.length) return;
+
+        const percent = total > 0 ? Math.round((entered / total) * 100) : 0;
+        const status = total === 0 || entered === 0 ? 'Başlamadı' : (entered < total ? 'Devam Ediyor' : 'Tamamlandı');
+        const color = status === 'Tamamlandı' ? 'success' : (status === 'Devam Ediyor' ? 'warning' : 'secondary');
+        $row.find('.offer-progress-percent').text(`%${percent} Tamamlandı`);
+        $row.find('.offer-progress-count').text(`${entered} / ${total} Parametre`);
+        $row.find('.offer-progress-bar').removeClass('bg-secondary bg-warning bg-success').addClass(`bg-${color}`).css('width', `${percent}%`);
+        $row.find('.offer-progress-status').text(status);
+
+        const $button = $row.find('.btn-open-analysis');
+        $button.removeClass('btn-outline-primary btn-warning btn-success text-dark');
+        if (status === 'Tamamlandı') {
+            $button.addClass('btn-success').html('<i class="fas fa-check-double me-1"></i> İncele & Bitir');
+        } else if (status === 'Devam Ediyor') {
+            $button.addClass('btn-warning text-dark').html('<i class="fas fa-spinner fa-spin me-1"></i> Devam Et');
+        } else {
+            $button.addClass('btn-outline-primary').html('<i class="fas fa-play me-1"></i> Sonuç Girmeye Başla');
+        }
+
+        if (typeof mainTable !== 'undefined') mainTable.row($row).invalidate().draw(false);
+    }
+
+    // Ana listedeki başlangıç sayıları da modalın aynı eşleme/tamamlama mantığıyla
+    // hesaplanır; teklifler sırayla işlendiğinden modalın canlı verisiyle çakışmaz.
+    function syncMainOfferProgress() {
+        const offerIds = [...new Set(mainTable.$('tr[data-offer-id]').map(function() {
+            return String($(this).data('offer-id'));
+        }).get())];
+        let nextIndex = 0;
+
+        const processNextOffer = function() {
+            if (nextIndex >= offerIds.length) return;
+            if ($('#analysisModal').hasClass('show')) {
+                setTimeout(processNextOffer, 1000);
+                return;
+            }
+
+            const offerId = offerIds[nextIndex++];
+            $.ajax({
+                url: '/admin/test-management/get-offer-details/' + offerId,
+                type: 'GET',
+                success: function(res) {
+                    if (res.status === 'success' && $('#analysisModal').hasClass('show')) {
+                        nextIndex--;
+                        setTimeout(processNextOffer, 1000);
+                        return;
+                    }
+                    if (res.status === 'success') {
+                        const previousData = processedAnalysisData;
+                        const previousParams = uniqueParams;
+                        processRawData(res);
+                        const total = processedAnalysisData.length;
+                        const entered = processedAnalysisData.filter(item => item.isFilled).length;
+                        processedAnalysisData = previousData;
+                        uniqueParams = previousParams;
+                        updateMainOfferProgress(offerId, total, entered);
+                    }
+                    setTimeout(processNextOffer, 25);
+                },
+                error: function() {
+                    const $row = $(`#mainOffersTable tbody tr[data-offer-id="${offerId}"]`);
+                    $row.find('.offer-progress-percent').text('Hesaplanamadı');
+                    $row.find('.offer-progress-count').text('Tekrar yükleyin');
+                    setTimeout(processNextOffer, 25);
+                }
+            });
+        };
+
+        processNextOffer();
+    }
+
+    setTimeout(syncMainOfferProgress, 0);
 
     $(document).on('input change', '.result-note-input', function() {
         const sampleId = $(this).data('sample-id');
@@ -984,6 +1080,61 @@ $(document).ready(function() {
         updateDashboardCounts();
     });
 
+    const settlingDustFields = [
+        ['filtre_ilk', 'İlk Tartım'], ['filtre_son', 'Son Tartım'],
+        ['suzuntu_ilk', 'Süzüntü İlk Tartım'], ['suzuntu_son', 'Süzüntü Son Tartım']
+    ];
+    function settlingDustAverage(values) {
+        const nums = (values || []).map(v => String(v ?? '').replace(',', '.')).filter(v => v.trim() !== '' && Number.isFinite(Number(v))).map(Number);
+        return nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(5) : '';
+    }
+    $(document).on('click', '.btn-open-settling-dust', function() {
+        const sampleId = $(this).data('sample'), paramId = $(this).data('param');
+        $('#settlingDustSampleId').val(sampleId); $('#settlingDustParamId').val(paramId);
+        let stored = {};
+        try { stored = JSON.parse($(`#val_${sampleId}_${paramId}`).val() || '{}'); } catch(e) {}
+        const values = stored.measurements || {};
+        const rows = settlingDustFields.map(([key, label]) => {
+            const a = Array.isArray(values[key]) ? values[key] : ['', '', ''];
+            return `<tr data-measurement="${key}"><th class="text-start">${label}</th>${[0,1,2].map(i => `<td><input class="form-control settling-dust-value" type="number" step="any" data-index="${i}" value="${a[i] ?? ''}" placeholder="0,00000"></td>`).join('')}<td class="settling-dust-average fw-bold bg-light">${settlingDustAverage(a)}</td></tr>`;
+        }).join('');
+        $('#settlingDustTbody').html(rows);
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('settlingDustModal')).show();
+    });
+    $(document).on('input', '.settling-dust-value', function() {
+        const row = $(this).closest('tr');
+        row.find('.settling-dust-average').text(settlingDustAverage(row.find('.settling-dust-value').map((_, el) => $(el).val()).get()));
+    });
+    $(document).on('click', '#btnSaveSettlingDust', function() {
+        const sampleId = $('#settlingDustSampleId').val(), paramId = $('#settlingDustParamId').val();
+        const measurements = {};
+        $('#settlingDustTbody tr').each(function() {
+            measurements[$(this).data('measurement')] = $(this).find('.settling-dust-value').map((_, el) => $(el).val()).get();
+        });
+        const payload = {schema: 'settling-dust-v1', measurements};
+        const value = JSON.stringify(payload);
+        $(`#val_${sampleId}_${paramId}`).val(value);
+        const item = processedAnalysisData.find(x => x.sample.id == sampleId && x.parameter.id == paramId);
+        if (item) { item.rValue = value; item.isFilled = settlingDustPayloadComplete(payload); }
+        const btn = $(`.btn-open-settling-dust[data-sample="${sampleId}"][data-param="${paramId}"]`);
+        btn.removeClass('btn-info text-dark').addClass('btn-success text-white').html('<i class="fas fa-edit me-1"></i>Ölçümleri Düzenle');
+        btn.closest('td').find('.small').text('Ölçümler kayıtlı');
+        updateRowStatus(btn.closest('tr')); updateDashboardCounts();
+        bootstrap.Modal.getInstance(document.getElementById('settlingDustModal')).hide();
+    });
+    $(document).on('click', '#btnOpenSettlingDustExcel', function() {
+        if (!currentOfferId) return;
+        openSettlingExcelAfterSave = true;
+        $('#btnSaveBulkResults').trigger('click');
+    });
+    $(document).on('click', '#btnDownloadSettlingDustExcel', function() {
+        const humidity = $('#settlingDustHumidity').val(), temperature = $('#settlingDustTemperature').val();
+        if (humidity === '' || temperature === '' || Number(humidity) < 0 || Number(humidity) > 100) { toastr.warning('Nem 0–100 arasında, sıcaklık da sayısal girilmelidir.'); return; }
+        const sampleIds = [...new Set(processedAnalysisData.filter(item => item.isSettlingDust).map(item => item.sample.id))];
+        const url = `/admin/test-management/offers/${currentOfferId}/settling-dust-excel?humidity=${encodeURIComponent(humidity)}&temperature=${encodeURIComponent(temperature)}&sample_ids=${encodeURIComponent(sampleIds.join(','))}`;
+        window.location.href = url;
+        bootstrap.Modal.getInstance(document.getElementById('settlingDustExcelModal')).hide();
+    });
     $(document).on('click', '.btn-open-toz', function() {
         let sampleId = $(this).data('sample');
         let paramId = $(this).data('param');
@@ -1028,27 +1179,27 @@ $(document).ready(function() {
                 <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-fi border-primary" value="${d.filtre_ilk || ''}"></td>
                 <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-fs border-primary" value="${d.filtre_son || ''}"></td>
                 <td class="bg-primary bg-opacity-10 border-end border-dark"><input type="text" class="form-control form-control-sm text-center toz-ff fw-bold text-primary bg-white" value="${d.filtre_fark || ''}" readonly tabindex="-1"></td>
-                
+
                 <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-yi border-info" value="${d.yikama_ilk || ''}"></td>
                 <td><input type="number" step="any" class="form-control form-control-sm text-center toz-calc-input toz-ys border-info" value="${d.yikama_son || ''}"></td>
                 <td class="bg-info bg-opacity-10 border-end border-dark"><input type="text" class="form-control form-control-sm text-center toz-yf fw-bold text-dark bg-white" value="${d.yikama_fark || ''}" readonly tabindex="-1"></td>
-                
+
                 <td class="bg-success bg-opacity-10"><input type="text" class="form-control form-control-sm text-center toz-kons fw-bold text-success bg-white shadow-sm" value="${d.konsantrasyon || ''}" readonly tabindex="-1"></td>
             </tr>
             `;
         });
 
         $('#tozTbody').html(tbodyHtml);
-        
-        if(rowsData.length > 1) { 
-            $('#tozAverageResultArea').show(); 
+
+        if(rowsData.length > 1) {
+            $('#tozAverageResultArea').show();
             $('#btnSaveTozResultModal').html('<i class="fas fa-save me-1"></i> KAYDET VE BİRLEŞTİR');
-        } else { 
-            $('#tozAverageResultArea').hide(); 
+        } else {
+            $('#tozAverageResultArea').hide();
             $('#btnSaveTozResultModal').html('<i class="fas fa-save me-1"></i> KAYDET');
         }
 
-        calculateTozGrid(); 
+        calculateTozGrid();
         new bootstrap.Modal(document.getElementById('tozResultModal')).show();
     });
 
@@ -1056,7 +1207,7 @@ $(document).ready(function() {
 
     function parseSafeFloat(val) {
         if (!val) return 0;
-        let str = String(val).replace(',', '.'); 
+        let str = String(val).replace(',', '.');
         let parsed = parseFloat(str);
         return isNaN(parsed) ? 0 : parsed;
     }
@@ -1067,12 +1218,12 @@ $(document).ready(function() {
 
         $('#tozTbody .toz-row').each(function() {
             let rowType = $(this).data('type');
-            
+
             let fI = parseSafeFloat($(this).find('.toz-fi').val());
             let fS = parseSafeFloat($(this).find('.toz-fs').val());
             let yI = parseSafeFloat($(this).find('.toz-yi').val());
             let yS = parseSafeFloat($(this).find('.toz-ys').val());
-            
+
             let ff = (fS - fI) * 1000; if(ff < 0) ff = 0;
             let yf = (yS - yI) * 1000; if(yf < 0) yf = 0;
 
@@ -1110,7 +1261,7 @@ $(document).ready(function() {
         $('#tozTbody .toz-row').each(function() {
             let type = $(this).data('type');
             if (type !== 'single') isMerged = true;
-            
+
             rowsData.push({
                 type: type,
                 label: $(this).data('label'),
@@ -1123,7 +1274,7 @@ $(document).ready(function() {
                     yikama_son: $(this).find('.toz-ys').val(),
                     yikama_fark: $(this).find('.toz-yf').val(),
                     vm: '', tm: '', pm: '',
-                    konsantrasyon: $(this).find('.toz-kons').val() 
+                    konsantrasyon: $(this).find('.toz-kons').val()
                 }
             });
         });
@@ -1133,7 +1284,7 @@ $(document).ready(function() {
 
         let finalKonsStr = '';
         let isFilled = false;
-        
+
         if (isMerged) {
             isFilled = rowsData.some(r => r.data.konsantrasyon !== '' && r.type !== 'blank');
             finalKonsStr = avgKons;
@@ -1163,12 +1314,12 @@ $(document).ready(function() {
                 if(!id) return;
                 let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
                 if (itemIndex !== -1) {
-                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; 
+                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0];
                     mergedItem.rValue = "[BİRLEŞTİRİLDİ]";
                     mergedItem.rNote = message;
                     mergedItem.rUncert = "-";
                     mergedItem.isFilled = true;
-                    
+
                     let parentIndex = processedAnalysisData.findIndex(item => item.sample.id == mainSampleId && item.parameter.id == paramId);
                     if(parentIndex !== -1) {
                         processedAnalysisData[parentIndex].children.push(mergedItem);
@@ -1183,9 +1334,9 @@ $(document).ready(function() {
 
             window.isVocMergeMode = false;
             window.currentVocMergeData = null;
-            $('#bulkActionsBar').hide(); 
-            $('.param-cb').prop('checked', false); 
-            
+            $('#bulkActionsBar').hide();
+            $('.param-cb').prop('checked', false);
+
             runManualFilter_opt(currentPage_opt);
         }
 
@@ -1212,7 +1363,7 @@ $(document).ready(function() {
         // YENİ: PM10 İçin Saha Verisini Modal'a Doldur
         $('#pm10_filtre_ilk').val(parsed.filtre_ilk || '');
         $('#pm10_filtre_son').val(parsed.filtre_son || '');
-        
+
         calculatePm10();
         new bootstrap.Modal(document.getElementById('pm10ResultModal')).show();
     });
@@ -1220,7 +1371,7 @@ $(document).ready(function() {
     function calculatePm10() {
         let fIlk = parseFloat($('#pm10_filtre_ilk').val()) || 0;
         let fSon = parseFloat($('#pm10_filtre_son').val()) || 0;
-        let fFark = (fSon - fIlk) * 1000; 
+        let fFark = (fSon - fIlk) * 1000;
         if(fFark < 0) fFark = 0;
         $('#pm10_filtre_fark').val(fFark > 0 ? fFark.toFixed(4) : '');
     }
@@ -1278,21 +1429,21 @@ $(document).ready(function() {
 
         $('#currentSubResultSampleId').val(sampleId);
         $('#currentSubResultParamId').val(paramId);
-        
+
         $('#subParamSearchInput').val('');
         $('#subParamSearchInfo').html('Tüm parametreler listeleniyor.');
 
         let paramNameLower = paramObj.name.toLowerCase();
         let scopeObj = paramObj.scope_type || paramObj.scopeType || null;
         let scopeNameLower = scopeObj && scopeObj.name ? scopeObj.name.toLowerCase() : '';
-        
+
         let isHeavyMetal = paramNameLower.includes('ağır metal') || paramNameLower.includes('klorür örneklemesi');
         let isEmisyonVoc = scopeNameLower.includes('emisyon') && paramNameLower.includes('voc');
 
         let currentValStr = $(`#val_${sampleId}_${paramId}`).val();
         let currentVals = [];
-        try { 
-            let parsed = JSON.parse(currentValStr); 
+        try {
+            let parsed = JSON.parse(currentValStr);
             if (Array.isArray(parsed)) currentVals = parsed;
         } catch(e) {}
 
@@ -1300,7 +1451,7 @@ $(document).ready(function() {
         let savedVf2 = currentVals.length && currentVals[0].vf2 !== undefined ? currentVals[0].vf2 : '1.0';
         let savedVf3 = currentVals.length && currentVals[0].vf3 !== undefined ? currentVals[0].vf3 : '1.0';
         let savedVt  = currentVals.length && currentVals[0].vt !== undefined ? currentVals[0].vt : '1.0';
-        
+
         let savedM1Barcode = currentVals.length && currentVals[0].m1_barcode ? currentVals[0].m1_barcode : '';
         let savedM2Barcode = currentVals.length && currentVals[0].m2_barcode ? currentVals[0].m2_barcode : '';
         let savedM3Barcode = currentVals.length && currentVals[0].m3_barcode ? currentVals[0].m3_barcode : '';
@@ -1319,10 +1470,10 @@ $(document).ready(function() {
         let labelM1 = (isMergeActive && window.currentVocMergeData.m1) ? window.currentVocMergeData.m1[2] : (savedM1Barcode || currentSample.barcode);
         let labelM2 = (isMergeActive && window.currentVocMergeData.m2) ? window.currentVocMergeData.m2[2] : (savedM2Barcode || 'Belirtilmedi');
         let labelM3 = (isMergeActive && window.currentVocMergeData.m3) ? window.currentVocMergeData.m3[2] : (savedM3Barcode || 'Belirtilmedi');
-        
+
         let blankLabel = "Şahit Seçilmedi";
         let blankEnabled = false;
-        
+
         if (isMergeActive && window.currentVocMergeData.blank) {
             blankLabel = window.currentVocMergeData.blank[2];
             blankEnabled = true;
@@ -1381,7 +1532,7 @@ $(document).ready(function() {
 
         paramObj.sub_parameters.forEach(sub => {
             if (selectedSubs && selectedSubs.length > 0) {
-                if (!selectedSubs.map(String).includes(String(sub.id))) return; 
+                if (!selectedSubs.map(String).includes(String(sub.id))) return;
             }
             addedCount++;
 
@@ -1405,7 +1556,7 @@ $(document).ready(function() {
             let tr = `
             <tr class="sub-result-row" data-id="${sub.id}" data-name="${sub.name}" data-code="${sub.code || ''}">
                 <td class="fw-bold align-middle">${sub.name} <small class="text-danger">(${formatChem(sub.code) || '-'})</small></td>
-                
+
                 ${isHeavyMetal ? `
                     <td>
                         <div class="input-group input-group-sm">
@@ -1415,7 +1566,7 @@ $(document).ready(function() {
                     </td>
                     <td><input type="number" step="any" class="form-control form-control-sm sub-volume-val text-center border-warning" value="${volVal}" placeholder="Hacim"></td>
                 ` : ''}
-                
+
                 ${isEmisyonVoc ? `
                     <td class="border-start">
                         <input type="number" step="any" class="form-control form-control-sm text-center border-primary emisyon-cf-val mb-1" data-meas="1" value="${cf1Val}" placeholder="Cihaz (ppm)">
@@ -1443,7 +1594,7 @@ $(document).ready(function() {
                         </div>
                     </td>
                 `}
-                
+
                 <td class="align-middle border-start"><input type="text" class="form-control form-control-sm sub-uncert text-center" value="${uncert}" placeholder="Örn: 0.2"></td>
                 <td class="align-middle"><input type="text" class="form-control form-control-sm sub-note" value="${note}" placeholder="Not..."></td>
             </tr>`;
@@ -1455,14 +1606,14 @@ $(document).ready(function() {
         }
 
         new bootstrap.Modal(document.getElementById('subResultModal')).show();
-        setTimeout(() => $('.global-vf').first().trigger('input'), 200); 
+        setTimeout(() => $('.global-vf').first().trigger('input'), 200);
     });
 
     function calculateVocRow($tr) {
         let ct = parseFloat($tr.find('.emisyon-ct-val').val()) || 0;
         let vt = parseFloat($('#vt_blank').val()) || 1.0;
         let mt = (ct * vt) / 1000;
-        
+
         $tr.find('.emisyon-mt-val').val(mt > 0 ? mt.toFixed(10).replace(/\.?0+$/, '') : '');
 
         [1, 2, 3].forEach(meas => {
@@ -1492,7 +1643,7 @@ $(document).ready(function() {
         $('.sub-result-row').each(function() {
             let devVal = $(this).find('.sub-device-val').length ? $(this).find('.sub-device-val').val() : null;
             let volVal = $(this).find('.sub-volume-val').length ? $(this).find('.sub-volume-val').val() : null;
-            
+
             let cf1Val = $(this).find('.emisyon-cf-val[data-meas="1"]').length ? $(this).find('.emisyon-cf-val[data-meas="1"]').val() : null;
             let cf2Val = $(this).find('.emisyon-cf-val[data-meas="2"]').length ? $(this).find('.emisyon-cf-val[data-meas="2"]').val() : null;
             let cf3Val = $(this).find('.emisyon-cf-val[data-meas="3"]').length ? $(this).find('.emisyon-cf-val[data-meas="3"]').val() : null;
@@ -1509,7 +1660,7 @@ $(document).ready(function() {
                 let v2 = parseFloat(m2Val) || 0;
                 let v3 = parseFloat(m3Val) || 0;
                 if(m1Val !== '' || m2Val !== '' || m3Val !== '') {
-                    finalValue = ((v1 + v2 + v3) / 3).toFixed(10).replace(/\.?0+$/, ''); 
+                    finalValue = ((v1 + v2 + v3) / 3).toFixed(10).replace(/\.?0+$/, '');
                 } else {
                     finalValue = '';
                 }
@@ -1524,12 +1675,12 @@ $(document).ready(function() {
                 vf2: $('#vf_2').length ? $('#vf_2').val() : '1.0',
                 vf3: $('#vf_3').length ? $('#vf_3').val() : '1.0',
                 vt: $('#vt_blank').length ? $('#vt_blank').val() : null,
-                
+
                 m1_barcode: $('#lbl_m1').length && $('#lbl_m1').text() !== 'Belirtilmedi' ? $('#lbl_m1').text() : null,
                 m2_barcode: $('#lbl_m2').length && $('#lbl_m2').text() !== 'Belirtilmedi' ? $('#lbl_m2').text() : null,
                 m3_barcode: $('#lbl_m3').length && $('#lbl_m3').text() !== 'Belirtilmedi' ? $('#lbl_m3').text() : null,
                 blank_barcode: $('#lbl_blank').length && $('#lbl_blank').text() !== 'Şahit Seçilmedi' ? $('#lbl_blank').text() : null,
-                
+
                 uncertainty: $(this).find('.sub-uncert').val(),
                 note: $(this).find('.sub-note').val()
             });
@@ -1552,12 +1703,12 @@ $(document).ready(function() {
                 if(!id) return;
                 let itemIndex = processedAnalysisData.findIndex(item => item.sample.id == id && item.parameter.id == paramId);
                 if (itemIndex !== -1) {
-                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0]; 
+                    let mergedItem = processedAnalysisData.splice(itemIndex, 1)[0];
                     mergedItem.rValue = "[BİRLEŞTİRİLDİ]";
                     mergedItem.rNote = message;
                     mergedItem.rUncert = "-";
                     mergedItem.isFilled = true;
-                    
+
                     let parentIndex = processedAnalysisData.findIndex(item => item.sample.id == mainSampleId && item.parameter.id == paramId);
                     if(parentIndex !== -1) {
                         processedAnalysisData[parentIndex].children.push(mergedItem);
@@ -1572,9 +1723,9 @@ $(document).ready(function() {
 
             window.isVocMergeMode = false;
             window.currentVocMergeData = null;
-            $('#bulkActionsBar').hide(); 
-            $('.param-cb').prop('checked', false); 
-            
+            $('#bulkActionsBar').hide();
+            $('.param-cb').prop('checked', false);
+
             runManualFilter_opt(currentPage_opt);
         }
 
@@ -1608,7 +1759,7 @@ $(document).ready(function() {
         checkedBoxes.each(function() {
             let currentParamId = $(this).data('param');
             if (firstParamId === null) firstParamId = currentParamId;
-            if (firstParamId !== currentParamId) isValid = false; 
+            if (firstParamId !== currentParamId) isValid = false;
 
             barcodes.push({ sampleId: $(this).val(), paramId: currentParamId, barcode: $(this).data('barcode') });
         });
@@ -1618,7 +1769,7 @@ $(document).ready(function() {
 
         $('.merge-select').empty();
         $('#merge_blank').append('<option value="">-- Şahit Numune Yok --</option>');
-        
+
         let optionsHtml = '<option value="">-- Barkod Seçin --</option>';
         barcodes.forEach(b => {
             let valStr = b.sampleId + '|' + b.paramId + '|' + b.barcode;
@@ -1639,7 +1790,7 @@ $(document).ready(function() {
         if(barcodes[3]) $('#merge_blank').val(barcodes[3].sampleId + '|' + barcodes[3].paramId + '|' + barcodes[3].barcode);
 
         $('#mergeWarningBox').hide();
-        new bootstrap.Modal(document.getElementById('vocMergeModal')).show(); 
+        new bootstrap.Modal(document.getElementById('vocMergeModal')).show();
     });
 
     $(document).on('click', '#btnContinueVocMerge', function() {
@@ -1652,7 +1803,7 @@ $(document).ready(function() {
 
         let selectedVals = [m1, m2, m3];
         if (blank) selectedVals.push(blank);
-        
+
         let uniqueVals = new Set(selectedVals);
         if (uniqueVals.size !== selectedVals.length) { $('#mergeWarningBox').text("Hata: Aynı barkodu birden fazla ölçüme atayamazsınız!").show(); return; }
 
@@ -1661,23 +1812,23 @@ $(document).ready(function() {
 
         let vocMergeModalEl = document.getElementById('vocMergeModal');
         let vocMergeModal = bootstrap.Modal.getInstance(vocMergeModalEl);
-        
+
         $(vocMergeModalEl).one('hidden.bs.modal', function () {
             let mainSampleId = window.currentVocMergeData.m1[0];
             let mainParamId = window.currentVocMergeData.m1[1];
-            
+
             let btnSubs = $(`.btn-open-subs[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
             let btnToz  = $(`.btn-open-toz[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
             let btnPm10 = $(`.btn-open-pm10[data-sample="${mainSampleId}"][data-param="${mainParamId}"]`);
 
-            if(btnSubs.length) { 
-                btnSubs.trigger('click'); 
-            } else if(btnToz.length) { 
-                btnToz.trigger('click'); 
-            } else if(btnPm10.length) { 
-                btnPm10.trigger('click'); 
-            } else { 
-                toastr.error("Ana barkod tabloda bulunamadı! Lütfen manuel olarak ilk barkodun giriş butonuna tıklayın."); 
+            if(btnSubs.length) {
+                btnSubs.trigger('click');
+            } else if(btnToz.length) {
+                btnToz.trigger('click');
+            } else if(btnPm10.length) {
+                btnPm10.trigger('click');
+            } else {
+                toastr.error("Ana barkod tabloda bulunamadı! Lütfen manuel olarak ilk barkodun giriş butonuna tıklayın.");
             }
         });
 
@@ -1690,7 +1841,7 @@ $(document).ready(function() {
         let $btn = $(this);
         let origHtml = $btn.html();
         $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Oto Dolum Yapılıyor...');
-        
+
         setTimeout(function() {
             let fillCount = 0;
             processedAnalysisData.forEach(item => {
@@ -1699,15 +1850,15 @@ $(document).ready(function() {
                         let results = [];
                         let currentSample = item.sample;
                         let selectedSubs = currentSample && currentSample.selected_sub_parameters ? currentSample.selected_sub_parameters : [];
-                        
+
                         let existingParsed = [];
                         try { existingParsed = JSON.parse(item.rValue); if(!Array.isArray(existingParsed)) existingParsed = []; } catch(e) {}
 
                         item.parameter.sub_parameters.forEach(sub => {
                             if (selectedSubs && selectedSubs.length > 0) {
-                                if (!selectedSubs.map(String).includes(String(sub.id))) return; 
+                                if (!selectedSubs.map(String).includes(String(sub.id))) return;
                             }
-                            
+
                             let ex = existingParsed.find(x => x.id == sub.id) || {};
                             results.push({
                                 id: sub.id, name: sub.name, code: sub.code || '',
@@ -1733,7 +1884,7 @@ $(document).ready(function() {
             if(fillCount > 0) toastr.success(fillCount + ' adet bekleyen parametreye anında "0.0001" değeri atandı.', 'Sihir Tamamlandı 🪄');
             else toastr.info('Doldurulacak boş parametre bulunamadı.', 'Bilgi');
             $btn.prop('disabled', false).html(origHtml);
-        }, 50); 
+        }, 50);
     });
 
     $('#btnSaveBulkResults').on('click', function() {
@@ -1743,7 +1894,7 @@ $(document).ready(function() {
         let postData = { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}" };
         processedAnalysisData.forEach(item => {
             let finalValue = item.rValue;
-            
+
             if(finalValue && typeof finalValue === 'string' && finalValue.includes('type":"m1"')) {
                 try {
                     let check = JSON.parse(finalValue);
@@ -1773,14 +1924,19 @@ $(document).ready(function() {
             url: "/admin/test-management/save-bulk-results/" + currentOfferId,
             type: "POST", data: postData,
             success: function(res) {
-                if(res.status === 'success') { toastr.success(res.message); fetchAndRenderData(); } 
-                else if(res.status === 'info') toastr.info(res.message); 
+                if(res.status === 'success') { toastr.success(res.message); fetchAndRenderData(); }
+                else if(res.status === 'info') toastr.info(res.message);
                 else toastr.error(res.message);
+                if (openSettlingExcelAfterSave && res.status !== 'error') {
+                    openSettlingExcelAfterSave = false;
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('settlingDustExcelModal')).show();
+                }
             },
-            error: function(xhr) { 
+            error: function(xhr) {
                 let errMsg = 'Kayıt işlemi başarısız oldu.';
                 if(xhr.responseJSON && xhr.responseJSON.message) errMsg += '<br><small><b>Detay:</b> ' + xhr.responseJSON.message + '</small>';
-                toastr.error(errMsg, 'Hata', {timeOut: 10000}); 
+                toastr.error(errMsg, 'Hata', {timeOut: 10000});
+                openSettlingExcelAfterSave = false;
             },
             complete: function() { btn.prop('disabled', false).html(origHtml); }
         });
@@ -1827,8 +1983,8 @@ $(document).ready(function() {
             success: function(res) {
                 if(res.status === 'success') {
                     toastr.success(res.message);
-                    drawFiles(res.raw_files); 
-                    $('input[name="raw_data_files[]"]').val(''); 
+                    drawFiles(res.raw_files);
+                    $('input[name="raw_data_files[]"]').val('');
                 } else { toastr.error(res.message); }
             },
             error: function() { toastr.error('Yükleme başarısız.'); },
@@ -1864,7 +2020,7 @@ $(document).ready(function() {
                                 <input class="form-check-input mt-0 file-delete-checkbox" type="checkbox" value="${cleanFile}" style="cursor:pointer;">
                             </div>
                             <a href="/storage/${cleanFile}" target="_blank" class="btn btn-outline-info border-start-0 text-dark fw-bold" title="${displayName}">
-                                <i class="fas fa-file-download text-primary me-1"></i> 
+                                <i class="fas fa-file-download text-primary me-1"></i>
                                 <span style="max-width: 180px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;">${displayName}</span>
                             </a>
                             <button type="button" class="btn btn-outline-danger btn-delete-single-file" data-file="${cleanFile}" title="Bu Evrağı Sil"><i class="fas fa-times"></i></button>
@@ -1905,17 +2061,17 @@ $(document).ready(function() {
     function executeFileDelete(filesArray) {
         let $bulkBtn = $('#btnDeleteSelectedFiles');
         let btnStr = filesArray.length > 1 ? $bulkBtn.html() : '<i class="fas fa-times"></i>';
-        
+
         if(filesArray.length > 1) $bulkBtn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i> SİLİNİYOR...');
 
         $.ajax({
             url: "/admin/test-management/delete-offer-raw-data/" + currentOfferId,
-            type: "POST", 
+            type: "POST",
             data: { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}", _method: "DELETE", files_to_delete: filesArray },
             success: function(res) {
                 if(res.status === 'success') {
                     toastr.success(res.message);
-                    drawFiles(res.raw_files); 
+                    drawFiles(res.raw_files);
                     $('#btnDeleteSelectedFiles').fadeOut('fast');
                     $('#selectedFileCount').text('0');
                 } else {
@@ -1946,7 +2102,7 @@ $(document).ready(function() {
                     $(this).show(); matchCount++;
                 } else { $(this).hide(); }
             });
-            
+
             if(matchCount > 0) $('#subParamSearchInfo').html(`<span class="text-success fw-bold"><i class="fas fa-check"></i> ${matchCount} eşleşme bulundu.</span>`);
             else $('#subParamSearchInfo').html(`<span class="text-danger fw-bold"><i class="fas fa-times"></i> Eşleşen parametre yok.</span>`);
         } else {
@@ -1954,12 +2110,12 @@ $(document).ready(function() {
             $('#subParamSearchInfo').html('Tüm parametreler listeleniyor.');
         }
     });
-    
+
     $('.select2-subparam').select2({
-        dropdownParent: $('#subParameterModal'), 
-        theme: 'bootstrap-5', 
-        placeholder: "Parametre Arayın (Örn: Ağır Metal)", 
-        allowClear: true, 
+        dropdownParent: $('#subParameterModal'),
+        theme: 'bootstrap-5',
+        placeholder: "Parametre Arayın (Örn: Ağır Metal)",
+        allowClear: true,
         minimumInputLength: 0,
         ajax: {
             url: "{{ route('admin.samples.search-parameters') }}",
@@ -1973,11 +2129,11 @@ $(document).ready(function() {
 
     $('#mainParamSelect').on('change', function() {
         let id = $(this).val();
-        if(!id) { 
+        if(!id) {
             $('#btnToggleAddForm').prop('disabled', true);
-            $('#subParamAddSection').slideUp(); 
-            $('#subParamsTbody').html('<tr><td colspan="4" class="text-center py-4 text-muted">Lütfen bir parametre seçin.</td></tr>'); 
-            return; 
+            $('#subParamAddSection').slideUp();
+            $('#subParamsTbody').html('<tr><td colspan="4" class="text-center py-4 text-muted">Lütfen bir parametre seçin.</td></tr>');
+            return;
         }
         $('#btnToggleAddForm').prop('disabled', false);
         loadSubParameters(id);
@@ -1988,12 +2144,12 @@ $(document).ready(function() {
     function loadSubParameters(id) {
         $('#subParamsTbody').html('<tr><td colspan="4" class="text-center py-4"><i class="fas fa-spinner fa-spin"></i> Yükleniyor...</td></tr>');
         let url = "{{ route('admin.test-management.sub-parameters.get', ':id') }}".replace(':id', id);
-        
+
         $.get(url, function(res) {
             if(res.status === 'success') {
                 let html = '';
-                if(res.data.length === 0) { 
-                    html = '<tr><td colspan="4" class="text-center py-4 text-muted fst-italic">Bu ana parametreye ait alt parametre bulunamadı.</td></tr>'; 
+                if(res.data.length === 0) {
+                    html = '<tr><td colspan="4" class="text-center py-4 text-muted fst-italic">Bu ana parametreye ait alt parametre bulunamadı.</td></tr>';
                 } else {
                     res.data.forEach(sub => {
                         html += `
@@ -2018,10 +2174,10 @@ $(document).ready(function() {
         $('#sub_code').val($(this).data('code'));
         $('#sub_name').val($(this).data('name'));
         $('#sub_unit').val($(this).data('unit'));
-        
+
         $('#btnSubmitSubParam').removeClass('btn-success').addClass('btn-warning text-dark').html('<i class="fas fa-edit"></i> GÜNCELLE');
         $('#btnCancelEdit').show();
-        $('#subParamAddSection').slideDown(); 
+        $('#subParamAddSection').slideDown();
     });
 
     $('#btnCancelEdit').on('click', function() {
@@ -2032,12 +2188,12 @@ $(document).ready(function() {
     });
 
     $('#addSubParamForm').on('submit', function(e) {
-        e.preventDefault(); 
+        e.preventDefault();
         let mainId = $('#mainParamSelect').val();
-        let editId = $('#edit_sub_param_id').val(); 
+        let editId = $('#edit_sub_param_id').val();
         if(!mainId) return;
 
-        let btn = $('#btnSubmitSubParam'); 
+        let btn = $('#btnSubmitSubParam');
         let origHtml = btn.html();
         btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
 
@@ -2045,27 +2201,27 @@ $(document).ready(function() {
         let url = isEdit ? "/admin/test-management/sub-parameters/" + editId : "{{ route('admin.test-management.sub-parameters.store') }}";
 
         $.ajax({
-            url: url, 
-            type: "POST", 
-            data: { 
-                _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}", 
-                _method: isEdit ? "PUT" : "POST", 
-                scope_parameter_id: mainId, 
-                code: $('#sub_code').val(), 
-                name: $('#sub_name').val(), 
-                unit: $('#sub_unit').val() 
+            url: url,
+            type: "POST",
+            data: {
+                _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}",
+                _method: isEdit ? "PUT" : "POST",
+                scope_parameter_id: mainId,
+                code: $('#sub_code').val(),
+                name: $('#sub_name').val(),
+                unit: $('#sub_unit').val()
             },
             success: function(res) {
-                if(res.status === 'success') { 
-                    toastr.success(res.message); 
-                    $('#btnCancelEdit').click(); 
-                    if(!isEdit) $('#subParamAddSection').slideUp(); 
-                    loadSubParameters(mainId); 
+                if(res.status === 'success') {
+                    toastr.success(res.message);
+                    $('#btnCancelEdit').click();
+                    if(!isEdit) $('#subParamAddSection').slideUp();
+                    loadSubParameters(mainId);
                 } else { toastr.error(res.message); }
             },
-            error: function(xhr) { 
+            error: function(xhr) {
                 let errMsg = xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : 'Kayıt başarısız! Form verilerini kontrol edin.';
-                toastr.error(errMsg); 
+                toastr.error(errMsg);
             },
             complete: function() { btn.prop('disabled', false).html(origHtml); }
         });
@@ -2076,12 +2232,12 @@ $(document).ready(function() {
             let id = $(this).data('id');
             let mainId = $('#mainParamSelect').val();
             let url = "{{ route('admin.test-management.sub-parameters.destroy', ':id') }}".replace(':id', id);
-            
-            $.ajax({ 
-                url: url, type: 'DELETE', data: { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}" }, 
-                success: function(res) { 
+
+            $.ajax({
+                url: url, type: 'DELETE', data: { _token: $('meta[name="csrf-token"]').attr('content') || "{{ csrf_token() }}" },
+                success: function(res) {
                     if(res.status === 'success') { toastr.success(res.message); loadSubParameters(mainId); }
-                } 
+                }
             });
         }
     });
@@ -2093,27 +2249,27 @@ $(document).ready(function() {
         if (val !== newVal) $(this).val(newVal);
     });
 
-}); 
+});
 
 $(document).on('click', '.btn-loq', function() {
     let input = $(this).siblings('.sub-device-val');
-    input.val('<loq').trigger('input'); 
+    input.val('<loq').trigger('input');
 });
 
 $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
-    let row = $(this).closest('tr'); 
-    
+    let row = $(this).closest('tr');
+
     let cihazStr = String(row.find('.sub-device-val').val() || '').trim();
     let hacimStr = String(row.find('.sub-volume-val').val() || '').trim();
-    
+
     if (cihazStr.toLowerCase() === '<loq' || cihazStr.toLowerCase() === 'loq') {
         row.find('.sub-val').val('<loq');
         return;
     }
-    
+
     let cihaz = parseFloat(cihazStr.replace(',', '.')) || 0;
     let hacim = parseFloat(hacimStr.replace(',', '.')) || 0;
-    
+
     if (cihazStr !== '' && hacimStr !== '' && !isNaN(cihaz) && !isNaN(hacim)) {
         let sonuc = parseFloat((cihaz * hacim).toFixed(10));
         row.find('.sub-val').val(sonuc);

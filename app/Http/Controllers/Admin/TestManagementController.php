@@ -18,7 +18,7 @@ class TestManagementController extends Controller
     public function index()
     {
         // GÜNCELLEME: 'Analiz Tamamlandı' statüsü eklendi ki bitenler uçup gitmesin
-        $offersForAnalysis = Offer::with(['customer', 'items', 'samples.workOrders.result'])
+        $offersForAnalysis = Offer::with(['customer', 'items', 'samples.workOrders.result', 'samples.workOrders.parameter'])
             ->whereHas('samples', function($q) {
                 $q->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı']);
             })->orderBy('created_at', 'desc')->get();
@@ -123,7 +123,20 @@ class TestManagementController extends Controller
 
                     $existingResult = AnalysisResult::where('analysis_work_order_id', $order->id)->first();
                     $orderUpdate = ['analyst_id' => Auth::id()];
+                    $isSettlingDustResult = false;
+                    $settlingDustComplete = false;
                     if ($hasValue) {
+                        $submittedValue = json_decode((string) $data['value'], true);
+                        $isSettlingDustResult = is_array($submittedValue) && ($submittedValue['schema'] ?? null) === 'settling-dust-v1';
+                        if ($isSettlingDustResult) {
+                            $keys = ['filtre_ilk', 'filtre_son', 'suzuntu_ilk', 'suzuntu_son'];
+                            $settlingDustComplete = collect($keys)->every(function ($key) use ($submittedValue) {
+                                $values = $submittedValue['measurements'][$key] ?? [];
+                                return is_array($values) && count(array_filter(array_slice($values, 0, 3), fn ($v) => $v !== null && trim((string) $v) !== '')) === 3;
+                            });
+                        }
+                    }
+                    if ($hasValue && (!$isSettlingDustResult || $settlingDustComplete)) {
                         $orderUpdate['status'] = 'Completed';
                         $orderUpdate['completed_at'] = now();
                     }
@@ -287,6 +300,167 @@ class TestManagementController extends Controller
         } catch (\Exception $e) {
             return response()->json(['status' => 'error', 'message' => 'Hata: ' . $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Kayıtlı Çöken Toz ölçümlerini kullanıcı tarafından sağlanan ortam
+     * değerleriyle birlikte, laboratuvar Excel şablonuna aktarır.
+     */
+    public function downloadSettlingDustExcel(Request $request, $offerId)
+    {
+        $validated = $request->validate([
+            'humidity' => 'required|numeric|min:0|max:100',
+            'temperature' => 'required|numeric',
+        ]);
+
+        $offer = Offer::with(['items.parameter', 'samples.workOrders.parameter', 'samples.workOrders.result'])
+            ->findOrFail($offerId);
+        $requestedSampleIds = collect(explode(',', (string) $request->input('sample_ids', '')))
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+        $samplesQuery = Sample::with(['workOrders.parameter', 'workOrders.result'])
+            ->where('offer_id', $offer->id)
+            ->whereIn('global_status', ['Analize Hazır', 'Analiz Aşamasında', 'Analiz Tamamlandı']);
+        if (!empty($requestedSampleIds)) {
+            $samplesQuery->whereIn('id', $requestedSampleIds);
+        }
+        $samples = $samplesQuery->orderBy('id')->get();
+        $records = [];
+        foreach ($samples as $sample) {
+            $expectedForSample = in_array((int) $sample->id, $requestedSampleIds, true)
+                || str_contains(str_replace([' ', '-', '_'], '', mb_strtolower((string) ($sample->analysis_summary ?: $sample->description))), 'çökentoz');
+            $matchedParameter = false;
+            $payload = null;
+            foreach ($sample->workOrders as $order) {
+                $parameterName = mb_strtolower((string) ($order->parameter->name ?? ''));
+                if (!str_contains(str_replace([' ', '-', '_'], '', $parameterName), 'çökentoz')) continue;
+                $matchedParameter = true;
+                $candidate = json_decode((string) ($order->result->result_value ?? ''), true);
+                // Eski/tekrarlı iş emri varsa yeni ölçüm şemasını taşıyan kaydı seç.
+                if (is_array($candidate) && ($candidate['schema'] ?? null) === 'settling-dust-v1') {
+                    $payload = $candidate;
+                    break;
+                }
+            }
+            if (!$expectedForSample && !$matchedParameter) continue;
+
+            // Barkodların tamamı Excel'e girer. Kaydı olmayan/eksik her ölçüm 0 olarak doldurulur.
+            $measurements = $payload['measurements'] ?? [];
+            $keys = ['filtre_ilk', 'filtre_son', 'suzuntu_ilk', 'suzuntu_son'];
+            $cleanMeasurements = [];
+            foreach ($keys as $key) {
+                $values = is_array($measurements[$key] ?? null) ? $measurements[$key] : [];
+                $cleanMeasurements[$key] = [];
+                for ($measurementIndex = 0; $measurementIndex < 3; $measurementIndex++) {
+                    $rawValue = $values[$measurementIndex] ?? 0;
+                    $number = str_replace(',', '.', trim((string) $rawValue));
+                    $cleanMeasurements[$key][] = $number !== '' && is_numeric($number) ? (float) $number : 0;
+                }
+            }
+            $records[] = [
+                'sample' => $sample,
+                'measurements' => $cleanMeasurements,
+                'has_saved_measurements' => is_array($payload) && ($payload['schema'] ?? null) === 'settling-dust-v1',
+            ];
+        }
+        if (empty($records)) {
+            return response()->json(['message' => 'Bu teklif için Çöken Toz (Nokta/Aylık) barkodu bulunamadı.'], 422);
+        }
+
+        $templatePath = resource_path('templates/settling-dust-weighing-template.xlsx');
+        if (!is_file($templatePath)) {
+            abort(500, 'Çöken Toz Excel şablonu sunucuda bulunamadı.');
+        }
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($templatePath);
+        $sheet = $spreadsheet->getSheetByName('2026-0143') ?: $spreadsheet->getSheet(0);
+
+        // Şablon sekiz barkod grubu içerir. Daha fazla kayıt için ölçüm grupları aç.
+        for ($i = 8; $i < count($records); $i++) {
+            $insertAt = 7 + ($i * 4);
+            $sheet->insertNewRowBefore($insertAt, 4);
+            for ($offset = 0; $offset < 4; $offset++) {
+                $sourceRow = 7 + $offset;
+                $targetRow = $insertAt + $offset;
+                $sheet->getRowDimension($targetRow)->setRowHeight($sheet->getRowDimension($sourceRow)->getRowHeight());
+                for ($column = 1; $column <= 13; $column++) {
+                    $target = $sheet->getCellByColumnAndRow($column, $targetRow);
+                    $sheet->duplicateStyle($sheet->getStyleByColumnAndRow($column, $sourceRow), $target->getCoordinate());
+                }
+            }
+        }
+
+        $offerNo = (string) $offer->offer_no;
+        $currentUser = Auth::user();
+        $recorder = $currentUser->name ?? $currentUser->username ?? 'Bilinmiyor';
+        $recordedDate = now()->format('d.m.Y');
+        $recorderAndDate = $recordedDate . ' / ' . $recorder;
+        $sheet->setCellValue('I3', (float) $validated['humidity']);
+        $sheet->setCellValue('K3', null); // Şablondaki örnek ikinci nem değerini kaldır.
+        $sheet->setCellValue('M3', (float) $validated['temperature']);
+        $types = [
+            ['key' => 'filtre_ilk', 'label' => 'İlk Tartım'],
+            ['key' => 'filtre_son', 'label' => 'Son Tartım'],
+            ['key' => 'suzuntu_ilk', 'label' => 'Süzüntü İlk Tartım'],
+            ['key' => 'suzuntu_son', 'label' => 'Süzüntü Son Tartım'],
+        ];
+        // Şablondaki örnek kayıtları ve boş alanlardaki #DIV/0! formüllerini temizle.
+        for ($group = 0; $group < 8; $group++) {
+            $base = 7 + ($group * 4);
+            foreach (['A', 'B', 'C'] as $column) $sheet->setCellValue("{$column}{$base}", null);
+            for ($offset = 0; $offset < 4; $offset++) {
+                $row = $base + $offset;
+                foreach (['E', 'F', 'G', 'H', 'M'] as $column) $sheet->setCellValue("{$column}{$row}", null);
+                if ($group >= count($records)) $sheet->setCellValue("D{$row}", null);
+            }
+            foreach (["I{$base}", "J{$base}", "K{$base}", "K" . ($base + 2), "L{$base}"] as $coordinate) $sheet->setCellValue($coordinate, null);
+        }
+        foreach ($records as $index => $record) {
+            $start = 7 + ($index * 4);
+            $sample = $record['sample'];
+            $filterNo = '';
+            $fieldData = $sample->field_data;
+            if (is_string($fieldData)) $fieldData = json_decode($fieldData, true) ?: [];
+            $equipment = is_array($fieldData) ? ($fieldData['field_equipment'] ?? []) : [];
+            foreach ((array) $equipment as $equipmentData) {
+                if (is_string($equipmentData)) $equipmentData = json_decode($equipmentData, true) ?: [];
+                if (is_array($equipmentData) && !empty($equipmentData['filtre_no'])) { $filterNo = $equipmentData['filtre_no']; break; }
+            }
+
+            foreach ($types as $offset => $type) {
+                $row = $start + $offset;
+                if ($offset === 0) {
+                    $sheet->setCellValue("A{$row}", $offerNo);
+                    $sheet->setCellValue("B{$row}", $filterNo !== '' ? $filterNo : (string) ($index + 1));
+                    $sheet->setCellValue("C{$row}", (string) $sample->barcode);
+                }
+                $sheet->setCellValue("D{$row}", $type['label']);
+                if ($record['has_saved_measurements']) {
+                    $sheet->setCellValue("M{$row}", $recorderAndDate);
+                }
+                foreach ($record['measurements'][$type['key']] as $measurementIndex => $value) {
+                    $sheet->setCellValueByColumnAndRow(5 + $measurementIndex, $row, $value);
+                }
+                $sheet->setCellValue("H{$row}", "=AVERAGE(E{$row}:G{$row})");
+            }
+
+            // Üç ondalık tartımın Excel ortalamasını kullanarak toplam ve gram sonuçlarını hesaplat.
+            $last = $start + 1; $washFirst = $start + 2; $washLast = $start + 3;
+            $sheet->setCellValue("I{$start}", "=H{$start}+H{$washFirst}");
+            $sheet->setCellValue("J{$start}", "=H{$last}+H{$washLast}");
+            $sheet->setCellValue("K{$start}", "=H{$last}-H{$start}");
+            $sheet->setCellValue("K{$washFirst}", "=H{$washLast}-H{$washFirst}");
+            $sheet->setCellValue("L{$start}", "=J{$start}-I{$start}");
+        }
+
+        $spreadsheet->getActiveSheet()->setSelectedCell('A1');
+        $filename = \Illuminate\Support\Str::slug($offerNo ?: ('teklif-' . $offer->id)) . '-coken-toz.xlsx';
+        return response()->streamDownload(function () use ($spreadsheet) {
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $filename, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
     }
 
     public function completeOfferAnalysis($offerId)

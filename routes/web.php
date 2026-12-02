@@ -570,6 +570,10 @@ Route::prefix('barcode-tracker')->name('barcode-tracker.')->group(function() {
     // YENİ EKLENEN ROTALAR (Grup prefix'i ve isimlendirmesine uyumlu hale getirildi)
     Route::get('/get-pending-receipt', [SamplePreparationController::class, 'getPendingReceiptSamples'])->name('get-pending-receipt');
     Route::post('/receive-samples', [SamplePreparationController::class, 'receiveSamples'])->name('receive-samples');
+    Route::get('/date-correction-offers', [SamplePreparationController::class, 'getDateCorrectionOffers'])->name('date-correction-offers');
+    Route::get('/date-correction-data', [SamplePreparationController::class, 'getDateCorrectionData'])->name('date-correction-data');
+    Route::post('/date-correction', [SamplePreparationController::class, 'updateDateCorrection'])->name('date-correction');
+    Route::post('/date-correction-bulk', [SamplePreparationController::class, 'bulkUpdateDateCorrection'])->name('date-correction-bulk');
 
     // SAHA EKİPMAN HAZIRLIK (İLK TARTIM) ROTALARI
 Route::get('saha-ekipman-hazirlik', [App\Http\Controllers\Admin\SamplePreparationController::class, 'fieldEquipmentIndex'])->name('field-equipment');

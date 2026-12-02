@@ -19,6 +19,7 @@
                     <span class="text-muted small ms-3 fw-bold"><i class="fas fa-magic text-warning me-1"></i> Kaydettikten sonra sistem otomatik referans (Min/Max) kıyaslaması yapıp ekranı günceller.</span>
                 </div>
                 <div>
+                    <button type="button" class="btn btn-outline-success fw-bold px-4 me-2" id="btnOpenSettlingDustExcel"><i class="fas fa-file-excel me-1"></i> ÇÖKEN TOZ EXCEL’İ İNDİR</button>
                     <button type="button" class="btn btn-secondary fw-bold px-4 me-2" data-bs-dismiss="modal">KAPAT / SONRA DEVAM ET</button>
                     <button type="button" class="btn btn-success fw-bold px-5 shadow" id="btnCompleteOffer">
                         <i class="fas fa-check-double me-2"></i> TÜMÜ BİTTİ (RAPORLAMAYA GÖNDER)

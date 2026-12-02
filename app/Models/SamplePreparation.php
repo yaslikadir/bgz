@@ -21,6 +21,7 @@ class SamplePreparation extends Model
     protected $casts = [
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'preparation_date' => 'datetime',
     ];
 
     /**

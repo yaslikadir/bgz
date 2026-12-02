@@ -21,6 +21,8 @@
         .chemical-row { transition: all 0.2s ease-in-out; }
         .chemical-row:hover { box-shadow: 0 4px 8px rgba(0,0,0,0.1) !important; border-color: #80bdff !important; }
         .preview-box { border-left: 3px solid #17a2b8; background-color: #f8f9fa; }
+        .date-correction-trigger { display: none; }
+        .date-correction-mode .date-correction-trigger { display: inline-flex; }
     </style>
 @endpush
 
@@ -54,6 +56,13 @@
                     </button>
                 </div>
             </div>
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-bold text-danger mb-1">Laboratuvara Teslim Tarihi / Saati</label>
+                    <input type="datetime-local" id="labAcceptedAt" class="form-control" value="{{ now()->format('Y-m-d\\TH:i') }}" required>
+                    
+                </div>
+            </div>
         </div>
 
         <div id="assignmentArea" style="display: none;">
@@ -82,16 +91,19 @@
                 <li class="nav-item">
                     <a class="nav-link active fw-bold px-4 py-3" data-bs-toggle="tab" href="#active" role="tab">
                         <i class="fas fa-hourglass-half text-warning me-1"></i> Bekleyen & Süren İşler
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-2 date-correction-trigger" title="Tarihleri düzelt"><i class="fas fa-calendar-alt"></i></button>
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link fw-bold px-4 py-3" data-bs-toggle="tab" href="#history" role="tab">
                         <i class="fas fa-check-circle text-success me-1"></i> Tamamlanan Ön İşlemler
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-2 date-correction-trigger" title="Tarihleri düzelt"><i class="fas fa-calendar-alt"></i></button>
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link fw-bold px-4 py-3" data-bs-toggle="tab" href="#footprint" role="tab">
                         <i class="fas fa-fingerprint text-info me-1"></i> Dijital Ayak İzi (Teslim Logları)
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-2 date-correction-trigger" title="Tarihleri düzelt"><i class="fas fa-calendar-alt"></i></button>
                     </a>
                 </li>
             </ul>
@@ -313,6 +325,11 @@
                                 </button>
                                 <small id="prepMethodMatchHint" class="form-text text-muted">Metot seçtikten sonra eşleşen numuneleri tek tuşla seçebilirsiniz.</small>
                             </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-danger">Ön İşlem Tarihi / Saati <span class="text-danger">*</span></label>
+                                <input type="datetime-local" name="preparation_date" class="form-control border-danger" value="{{ now()->format('Y-m-d\\TH:i') }}" required>
+                                <small class="text-muted">İşlemin gerçekten yapıldığı tarih.</small>
+                            </div>
 
                             <div class="col-12 mt-4">
                                 <div class="p-3 border rounded bg-warning-subtle border-warning">
@@ -501,6 +518,53 @@
     </div>
 </div>
 
+<div class="modal fade" id="dateCorrectionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title"><i class="fas fa-calendar-alt me-2"></i> Tarih Düzeltme Merkezi</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning small"><i class="fas fa-exclamation-triangle me-1"></i> Önce teklif seçin. Teklif tarihi ve numune kabul tarihi yalnızca bilgi amaçlıdır; toplu işlemde değiştirilmez.</div>
+                <div class="card border-primary shadow-sm mb-3">
+                    <div class="card-body py-3">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-lg-4">
+                                <label class="form-label fw-bold mb-1">Teklif filtresi</label>
+                                <select id="dateCorrectionOfferSelect" class="form-select">
+                                    <option value="">-- Teklif seçin --</option>
+                                </select>
+                            </div>
+                            <div class="col-lg-2">
+                                <button type="button" class="btn btn-primary w-100" id="btnLoadCorrectionOffer"><i class="fas fa-filter me-1"></i> Listele</button>
+                            </div>
+                            <div class="col-lg-6 small text-muted" id="dateCorrectionOfferInfo">Listeyi açmak için teklif seçin.</div>
+                        </div>
+                        <hr>
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-3"><label class="form-label small fw-bold">Lab teslim tarihi</label><input type="datetime-local" class="form-control form-control-sm bulk-correction-date" data-field="lab_accepted_at"></div>
+                            <div class="col-md-3"><label class="form-label small fw-bold">Ön işlem tarihi</label><input type="datetime-local" class="form-control form-control-sm bulk-correction-date" data-field="preparation_date"></div>
+                            <div class="col-md-3"><label class="form-label small fw-bold">Başlangıç tarihi</label><input type="datetime-local" class="form-control form-control-sm bulk-correction-date" data-field="started_at"></div>
+                            <div class="col-md-3"><label class="form-label small fw-bold">Bitiş tarihi</label><input type="datetime-local" class="form-control form-control-sm bulk-correction-date" data-field="completed_at"></div>
+                            <div class="col-12 text-end"><button type="button" class="btn btn-success fw-bold" id="btnBulkDateCorrection" disabled><i class="fas fa-bolt me-1"></i> SEÇİLİ TEKLİFİN TÜM SATIRLARINA UYGULA</button></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="table-responsive" style="max-height: calc(100vh - 220px);">
+                    <table class="table table-sm table-bordered align-middle" id="dateCorrectionTable">
+                        <thead class="table-dark sticky-top"><tr>
+                            <th>Barkod</th><th>Teklif</th><th>İşlem</th><th>Teklif Tarihi</th><th>Numune Kabul</th><th>Lab Teslim</th><th>Ön İşlem Tarihi</th><th>Başlangıç</th><th>Bitiş</th><th></th>
+                        </tr></thead>
+                        <tbody id="dateCorrectionBody"><tr><td colspan="10" class="text-center py-5 text-muted">Teklif seçildiğinde kayıtlar burada listelenecek.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Kapat</button></div>
+        </div>
+    </div>
+</div>
+
 @endsection
 
 @push('scripts')
@@ -518,6 +582,14 @@ $(document).ready(function() {
 
     // AJAN MODU KLAVYE KISAYOLU
     $(document).keydown(function(e) {
+        if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            $('body').toggleClass('date-correction-mode');
+            toastr.info($('body').hasClass('date-correction-mode')
+                ? 'Tarih düzeltme ikonları açıldı.'
+                : 'Tarih düzeltme ikonları gizlendi.');
+            return;
+        }
         if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'x') {
             e.preventDefault();
             $('.secret-note-area').slideToggle('fast', function() {
@@ -764,7 +836,8 @@ $(document).ready(function() {
 
         let btn = $(this); btn.prop('disabled', true).text('KAYDEDİLİYOR...');
         $.post("{{ route('admin.sample-preparations.receive-samples') }}", {
-            _token: "{{ csrf_token() }}", sample_ids: selected, note: $('#receiveNote').val()
+            _token: "{{ csrf_token() }}", sample_ids: selected, note: $('#receiveNote').val(),
+            lab_accepted_at: $('#labAcceptedAt').val()
         }, function(res) {
             toastr.success(res.message); setTimeout(()=> location.reload(), 1500);
         }).fail(function() { toastr.error('Hata oluştu.'); btn.prop('disabled', false).text('TESLİM ALIYORUM'); });
@@ -1021,7 +1094,8 @@ $(document).ready(function() {
                     res.data.forEach(function(p) {
                         let barcode = p.sample ? p.sample.barcode : '-';
                         let tech = p.technician ? p.technician.name : '-';
-                        let date = p.completed_at ? new Date(p.completed_at).toLocaleString('tr-TR', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '-';
+                        let dateValue = p.preparation_date || p.completed_at;
+                        let date = dateValue ? new Date(dateValue).toLocaleString('tr-TR', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '-';
                         let obs = p.observations || '-';
                         
                         let secretHtml = '';
@@ -1126,6 +1200,118 @@ $(document).ready(function() {
                 }
             });
         }
+    });
+
+    function dateInput(value, type, field) {
+        return `<input type="${type}" class="form-control form-control-sm correction-date" data-field="${field}" value="${value || ''}">`;
+    }
+
+    function dateReadonly(value, type) {
+        return `<input type="${type}" class="form-control form-control-sm bg-light" value="${value || ''}" readonly tabindex="-1">`;
+    }
+
+    function loadDateCorrectionOffers() {
+        const select = $('#dateCorrectionOfferSelect');
+        if (select.children().length > 1) return;
+        $.get("{{ route('admin.sample-preparations.date-correction-offers') }}", function(res) {
+            if (res.status !== 'success') return;
+            res.data.forEach(function(offer) {
+                select.append(`<option value="${offer.id}">${offer.offer_no} - ${offer.offer_date || ''}</option>`);
+            });
+            if (!select.hasClass('select2-hidden-accessible')) {
+                select.select2({ theme: 'bootstrap-5', dropdownParent: $('#dateCorrectionModal'), width: '100%', placeholder: 'Teklif ara veya seçin...' });
+            }
+        });
+    }
+
+    function loadDateCorrectionRows() {
+        const offerId = $('#dateCorrectionOfferSelect').val();
+        if (!offerId) {
+            toastr.warning('Önce bir teklif seçin.');
+            return;
+        }
+        $('#dateCorrectionBody').html('<tr><td colspan="10" class="text-center py-5"><i class="fas fa-spinner fa-spin"></i> Kayıtlar yükleniyor...</td></tr>');
+        $.get("{{ route('admin.sample-preparations.date-correction-data') }}", { offer_id: offerId }, function(res) {
+            if (res.status !== 'success' || !res.data.length) {
+                $('#dateCorrectionBody').html('<tr><td colspan="10" class="text-center py-5">Düzeltilecek kayıt bulunamadı.</td></tr>');
+                return;
+            }
+            let html = '';
+            res.data.forEach(function(row) {
+                html += `<tr data-sample-id="${row.sample_id}" data-preparation-id="${row.preparation_id || ''}">
+                    <td class="fw-bold font-monospace">${row.barcode || '-'}</td>
+                    <td>${row.offer_no || '-'}</td>
+                    <td><span class="badge bg-info text-dark">${row.process_name || '-'}</span><br><small>${row.status || ''}</small></td>
+                    <td>${dateReadonly(row.offer_date, 'date')}</td>
+                    <td>${dateReadonly(row.accepted_at, 'datetime-local')}</td>
+                    <td>${dateInput(row.lab_accepted_at, 'datetime-local', 'lab_accepted_at')}</td>
+                    <td>${dateInput(row.preparation_date, 'datetime-local', 'preparation_date')}</td>
+                    <td>${dateInput(row.started_at, 'datetime-local', 'started_at')}</td>
+                    <td>${dateInput(row.completed_at, 'datetime-local', 'completed_at')}</td>
+                    <td><button type="button" class="btn btn-sm btn-success btn-save-correction" title="Kaydet"><i class="fas fa-save"></i></button></td>
+                </tr>`;
+            });
+            $('#dateCorrectionBody').html(html);
+        }).fail(function() {
+            $('#dateCorrectionBody').html('<tr><td colspan="10" class="text-center text-danger py-5">Tarih kayıtları alınamadı.</td></tr>');
+        });
+    }
+
+    $(document).on('click', '.date-correction-trigger', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        new bootstrap.Modal(document.getElementById('dateCorrectionModal')).show();
+        loadDateCorrectionOffers();
+    });
+
+    $('#btnLoadCorrectionOffer').on('click', loadDateCorrectionRows);
+
+    $('#dateCorrectionOfferSelect').on('change', function() {
+        $('#dateCorrectionBody').html('<tr><td colspan="10" class="text-center py-5 text-muted">Listelemek için “Listele” butonuna basın.</td></tr>');
+        $('#btnBulkDateCorrection').prop('disabled', !$(this).val());
+        $('#dateCorrectionOfferInfo').text($(this).val() ? 'Teklif seçildi. Tarihleri girip tüm satırlara uygulayabilirsiniz.' : 'Listeyi açmak için teklif seçin.');
+    });
+
+    $('#btnBulkDateCorrection').on('click', function() {
+        const offerId = $('#dateCorrectionOfferSelect').val();
+        const data = { _token: "{{ csrf_token() }}", offer_id: offerId };
+        $('.bulk-correction-date').each(function() {
+            if ($(this).val()) data[$(this).data('field')] = $(this).val();
+        });
+        if (Object.keys(data).length <= 2) {
+            toastr.warning('Toplu uygulama için en az bir tarih girin.');
+            return;
+        }
+        const btn = $(this);
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> GÜNCELLENİYOR...');
+        $.post("{{ route('admin.sample-preparations.date-correction-bulk') }}", data)
+            .done(function(res) {
+                toastr.success(res.message);
+                loadDateCorrectionRows();
+            })
+            .fail(function(xhr) { toastr.error(xhr.responseJSON?.message || 'Toplu güncelleme başarısız.'); })
+            .always(function() { btn.prop('disabled', false).html('<i class="fas fa-bolt me-1"></i> SEÇİLİ TEKLİFİN TÜM SATIRLARINA UYGULA'); });
+    });
+
+    $(document).on('click', '.btn-save-correction', function() {
+        const row = $(this).closest('tr');
+        const btn = $(this);
+        const data = {
+            _token: "{{ csrf_token() }}",
+            sample_id: row.data('sample-id'),
+            preparation_id: row.data('preparation-id') || '',
+        };
+        row.find('.correction-date').each(function() { data[$(this).data('field')] = $(this).val() || null; });
+        btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+        $.post("{{ route('admin.sample-preparations.date-correction') }}", data)
+            .done(function(res) {
+                toastr.success(res.message || 'Tarih güncellendi.');
+                btn.html('<i class="fas fa-check"></i>');
+            })
+            .fail(function(xhr) {
+                toastr.error(xhr.responseJSON?.message || 'Tarih güncellenemedi.');
+                btn.prop('disabled', false).html('<i class="fas fa-save"></i>');
+            });
     });
 
 });
