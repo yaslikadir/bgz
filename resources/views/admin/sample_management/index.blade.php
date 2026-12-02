@@ -288,7 +288,8 @@
                                         <th class="text-center">Kabul Edilen Numune</th>
                                         <th>Depo Kabul Eden</th>
                                         <th>Lab Teslim Alan</th>
-                                        <th class="text-center">Son Kabul / Teslim Tarihi</th>
+                                        <th class="text-center">Numune Kabul Tarihi</th>
+                                        <th class="text-center">Lab Kabul / Teslim Tarihi</th>
                                         <th width="190" class="text-center">İşlem</th>
                                     </tr>
                                 </thead>
@@ -301,9 +302,9 @@
                                             $firstSample = $samples->first();
                                             $offer = $firstSample->offer;
                                             $customerName = $offer->customer->name ?? $offer->customer->company_name ?? 'Bilinmeyen Müşteri';
-                                            $lastAccepted = $samples->flatMap(function($sample) {
-                                                return [$sample->accepted_at, $sample->lab_accepted_at];
-                                            })->filter()->max();
+                                            $lastSampleAcceptedAt = $samples->pluck('accepted_at')->filter()->max();
+                                            $lastLabAcceptedAt = $samples->pluck('lab_accepted_at')->filter()->max();
+                                            $lastAccepted = collect([$lastSampleAcceptedAt, $lastLabAcceptedAt])->filter()->max();
                                             $acceptorNames = $samples->map(function($sample) {
                                                 return $sample->acceptor->name ?? null;
                                             })->filter()->unique()->values();
@@ -317,7 +318,8 @@
                                         <td class="text-center align-middle"><span class="badge bg-dark fs-6">{{ $samples->count() }} Numune</span></td>
                                         <td class="align-middle">{{ $acceptorNames->isNotEmpty() ? $acceptorNames->implode(', ') : '-' }}</td>
                                         <td class="align-middle">{{ $labAcceptorNames->isNotEmpty() ? $labAcceptorNames->implode(', ') : '-' }}</td>
-                                        <td class="text-center text-muted align-middle">{{ $lastAccepted ? \Carbon\Carbon::parse($lastAccepted)->format('d.m.Y H:i') : '-' }}</td>
+                                        <td class="text-center text-muted align-middle">{{ $lastSampleAcceptedAt ? \Carbon\Carbon::parse($lastSampleAcceptedAt)->format('d.m.Y H:i') : '-' }}</td>
+                                        <td class="text-center text-muted align-middle">{{ $lastLabAcceptedAt ? \Carbon\Carbon::parse($lastLabAcceptedAt)->format('d.m.Y H:i') : '-' }}</td>
                                         <td class="text-center align-middle">
                                             <div class="d-flex justify-content-center align-items-center gap-1 text-nowrap">
                                                 {{-- Mevcut geçmiş detay modalı korunur. --}}
@@ -369,7 +371,8 @@
                                 <th width="280">Parametre / Metot</th>
                                 <th>Açıklama / İçerik</th>
                                 <th width="120">Depo Yeri</th>
-                                <th width="170">Kabul / Lab Teslim Tarihi</th>
+                                <th width="150">Numune Kabul Tarihi</th>
+                                <th width="150">Lab Kabul / Teslim Tarihi</th>
                                 <th width="150">Depo Kabul Eden</th>
                                 <th width="150">Lab Teslim Alan</th>
                                 <th width="100" class="text-center">İşlem</th>
@@ -944,7 +947,7 @@ $(document).ready(function() {
 
     function renderHistoryRows(samples) {
         if (!samples || !samples.length) {
-            $('#dynamicHistoryTbody').html('<tr><td colspan="8" class="text-center text-muted py-4">Aramanızla eşleşen kayıt bulunamadı.</td></tr>');
+            $('#dynamicHistoryTbody').html('<tr><td colspan="9" class="text-center text-muted py-4">Aramanızla eşleşen kayıt bulunamadı.</td></tr>');
             return;
         }
 
@@ -954,7 +957,6 @@ $(document).ready(function() {
             const location = sample.storage_location || {};
             const acceptor = sample.acceptor && sample.acceptor.name ? sample.acceptor.name : 'Kullanıcı bilgisi yok';
             const labAcceptor = sample.lab_acceptor && sample.lab_acceptor.name ? sample.lab_acceptor.name : '-';
-            const acceptedAt = sample.lab_accepted_at || sample.accepted_at;
             const id = Number(sample.id);
 
             return `<tr>
@@ -962,7 +964,8 @@ $(document).ready(function() {
                 <td><div class="fw-bold text-dark">${escapeHistoryHtml(summary)}</div></td>
                 <td class="text-muted">${escapeHistoryHtml(description)}</td>
                 <td><span class="badge bg-secondary px-2 py-1">${escapeHistoryHtml(location.code || '')}</span><div class="small ms-1 text-muted">${escapeHistoryHtml(location.name || '-')}</div></td>
-                <td class="text-muted small">${escapeHistoryHtml(formatHistoryDate(acceptedAt))}</td>
+                <td class="text-muted small">${escapeHistoryHtml(formatHistoryDate(sample.accepted_at))}</td>
+                <td class="text-muted small">${escapeHistoryHtml(formatHistoryDate(sample.lab_accepted_at))}</td>
                 <td class="fw-semibold">${escapeHistoryHtml(acceptor)}</td>
                 <td class="fw-semibold">${escapeHistoryHtml(labAcceptor)}</td>
                 <td class="text-center"><div class="btn-group btn-group-sm shadow-sm">
@@ -981,7 +984,7 @@ $(document).ready(function() {
         if (historyRequest) historyRequest.abort();
 
         const requestToken = ++historyRequestToken;
-        $('#dynamicHistoryTbody').html('<tr><td colspan="8" class="text-center py-4"><i class="fas fa-spinner fa-spin me-2"></i>Kayıtlar yükleniyor...</td></tr>');
+        $('#dynamicHistoryTbody').html('<tr><td colspan="9" class="text-center py-4"><i class="fas fa-spinner fa-spin me-2"></i>Kayıtlar yükleniyor...</td></tr>');
         $('#dynamicHistoryResultCount').text('');
 
         const url = historySamplesUrlTemplate.replace('__OFFER_ID__', encodeURIComponent(activeHistoryOfferId));
@@ -1001,7 +1004,7 @@ $(document).ready(function() {
             },
             error: function(xhr, status) {
                 if (status === 'abort' || requestToken !== historyRequestToken) return;
-                $('#dynamicHistoryTbody').html('<tr><td colspan="8" class="text-center text-danger py-4">Geçmiş kayıtlar yüklenemedi. Lütfen tekrar deneyin.</td></tr>');
+                $('#dynamicHistoryTbody').html('<tr><td colspan="9" class="text-center text-danger py-4">Geçmiş kayıtlar yüklenemedi. Lütfen tekrar deneyin.</td></tr>');
                 $('#dynamicHistoryResultCount').text('');
             },
             complete: function() {
