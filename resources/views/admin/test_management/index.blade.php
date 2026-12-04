@@ -247,14 +247,14 @@
                                     if($offer->calc_status == 'Tamamlandı') $pColor = 'success';
                                 @endphp
                                 <div class="d-flex justify-content-between small fw-bold text-muted mb-1">
-                                    <span class="offer-progress-percent">Hesaplanıyor…</span>
-                                    <span class="offer-progress-count">Modal verileriyle eşleştiriliyor</span>
+                                    <span class="offer-progress-percent">%{{ $offer->progress_percent }} Tamamlandı</span>
+                                    <span class="offer-progress-count">{{ $offer->entered_params }} / {{ $offer->total_params }} Numune</span>
                                 </div>
                                 <div class="progress progress-thin">
-                                    <div class="progress-bar bg-secondary offer-progress-bar" style="width: 0%"></div>
+                                    <div class="progress-bar bg-{{ $pColor }} offer-progress-bar" style="width: {{ $offer->progress_percent }}%"></div>
                                 </div>
                             </td>
-                            <td class="offer-progress-status" style="display:none;">Hesaplanıyor</td>
+                            <td class="offer-progress-status" style="display:none;">{{ $offer->calc_status }}</td>
                             <td class="text-center pe-3">
                                 @if($offer->calc_status == 'Başlamadı')
                                     <button class="btn btn-sm btn-outline-primary w-100 fw-bold shadow-sm btn-open-analysis" data-id="{{ $offer->id }}" data-no="{{ $offer->offer_no }}">

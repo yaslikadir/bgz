@@ -990,8 +990,12 @@ $(document).ready(function() {
         if (typeof mainTable !== 'undefined') mainTable.row($row).invalidate().draw(false);
     }
 
-    // Ana listedeki başlangıç sayıları da modalın aynı eşleme/tamamlama mantığıyla
-    // hesaplanır; teklifler sırayla işlendiğinden modalın canlı verisiyle çakışmaz.
+    // Ana liste başlangıçta Blade tarafında kartlarla aynı hesap üzerinden
+    // doldurulur. Her teklif için sayfa açılışında AJAX çağrısı yapmak, kart
+    // filtresi tıklanırken gizli durum sütununun henüz güncellenmemesine ve
+    // kart sayısı ile tablo sayısının geçici olarak farklı görünmesine neden
+    // oluyordu. Modal açıldığında updateMainOfferProgress() canlı satırı yine
+    // güncellemeye devam eder.
     function syncMainOfferProgress() {
         const offerIds = [...new Set(mainTable.$('tr[data-offer-id]').map(function() {
             return String($(this).data('offer-id'));
@@ -1038,8 +1042,6 @@ $(document).ready(function() {
 
         processNextOffer();
     }
-
-    setTimeout(syncMainOfferProgress, 0);
 
     $(document).on('input change', '.result-note-input', function() {
         const sampleId = $(this).data('sample-id');
