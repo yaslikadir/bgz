@@ -419,6 +419,16 @@ class SampleController extends Controller
         return view('admin.samples.print_bulk_v2', compact('chunks'));
     }
 
+    /**
+     * Eski sistemden gelen barkodları doğrudan metin olarak GoDEX 4'lü
+     * etiket düzeninde yazdırmak için bağımsız ekran.
+     * Veritabanı kaydı gerekmez; barkodlar ekrandaki textarea'dan alınır.
+     */
+    public function manualBarcodePrint()
+    {
+        return view('admin.samples.manual_barcode_print');
+    }
+
     // YENİ CİHAZ (GoDEX 4'lü Etiket) V3 GRID SİSTEMLİ
     public function printBulkV3(Request $request)
     {

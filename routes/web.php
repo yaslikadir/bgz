@@ -494,6 +494,7 @@ Route::controller(DeviceController::class)->prefix('devices')->name('devices.')-
             Route::get('/print-bulk', 'printBulk')->name('print-bulk');
             Route::get('/search-parameters', 'searchParameters')->name('search-parameters');
             Route::get('/print-bulk-v2', 'printBulkV2')->name('print-bulk-v2');
+            Route::get('/manual-barcode-print', 'manualBarcodePrint')->name('manual-barcode-print');
             Route::get('/print-bulk-v3', 'printBulkV3')->name('print-bulk-v3');
             Route::post('/store-delivery-plan', 'storeDeliveryPlan')->name('store-delivery-plan');
             Route::get('/print-delivery/{plan_id}', 'printDelivery')->name('print-delivery');
