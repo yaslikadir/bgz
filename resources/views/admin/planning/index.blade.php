@@ -271,8 +271,8 @@
                                 @endif
                             </td>
                             
-                            <td>{{ $plan->start_date ? $plan->start_date->format('d.m.Y') : '-' }}</td>
-                            <td>{{ $plan->end_date ? $plan->end_date->format('d.m.Y') : '-' }}</td>
+                            <td>{{ $plan->start_date ? $plan->start_date->format('d.m.Y H:i') : '-' }}</td>
+                            <td>{{ $plan->end_date ? $plan->end_date->format('d.m.Y H:i') : '-' }}</td>
                             
                             <td class="text-center">
                                 <span class="badge {{ $badgeClass }}">{{ $displayStatus }}</span>

@@ -24,11 +24,11 @@
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label class="form-label fw-bold small">Plan Başlangıç: <span class="text-danger">*</span></label>
-                                <input type="date" name="start_date" class="form-control" required>
+                                <input type="datetime-local" name="start_date" class="form-control" required>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <label class="form-label fw-bold small">Plan Bitiş: <span class="text-danger">*</span></label>
-                                <input type="date" name="end_date" class="form-control" required>
+                                <input type="datetime-local" name="end_date" class="form-control" required>
                             </div>
                         </div>
                         <div class="mb-3">

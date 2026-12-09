@@ -50,6 +50,7 @@ $(document).ready(function() {
     let rowsPerPage_opt = 50;
     let currentPage_opt = 1;
     let uniqueParams = new Set();
+    let globalRawFiles = [];
     // Ham cihaz/hacim değerleri AnalysisResult.calculation_data alanına kaydedilir.
     // Bu bellek önbelleği, modal açıkken hızlı yeniden çizimler için kullanılır.
     let calculatedInputCache = {};
@@ -493,6 +494,9 @@ $(document).ready(function() {
             <div class="p-3">
                 <div class="d-flex justify-content-between align-items-center bg-warning-subtle p-2 border border-warning mb-2 rounded shadow-sm" id="bulkActionsBar" style="display:none !important;">
                     <span class="fw-bold text-dark"><i class="fas fa-check-square me-1 text-success"></i> <span id="selectedParamCount">0</span> barkod seçildi</span>
+                    <button type="button" class="btn btn-outline-danger btn-sm shadow-sm py-1 px-2" id="btnApplyLoqSelected" title="Seçili normal sonuçlara &lt;loq yaz" style="font-size:0.72rem;">
+                        <i class="fas fa-less-than me-1"></i> Seçilenlere &lt;loq
+                    </button>
                     <button type="button" class="btn btn-dark fw-bold btn-sm shadow-sm px-4" id="btnOpenVocMerge">
                         <i class="fas fa-object-group me-1 text-warning"></i> Seçili Ölçümleri Birleştir (M1-M2-M3-Şahit)
                     </button>
@@ -504,8 +508,8 @@ $(document).ready(function() {
                             <tr>
                                 <th width="40" class="text-center"><input type="checkbox" id="selectAllParams" style="transform: scale(1.3); cursor:pointer;"></th>
                                 <th width="120" class="text-center">Barkod</th>
-                                <th width="150" class="text-warning">İstenen Ölçümler</th>
-                                <th width="200">Analiz Parametresi</th>
+                                <th width="150" class="text-warning">İstenen Parametreler</th>
+                                <th width="200">Analiz Metodu</th>
                                 <th width="100" class="text-center">Min-Max</th>
                                 <th width="280">Sonuç Değeri</th>
                                 <th width="90">Belirsizlik</th>
@@ -527,11 +531,14 @@ $(document).ready(function() {
         <div class="px-3 mb-5">
             <div class="card shadow-sm border-info">
                 <div class="card-header bg-info text-white py-2 d-flex justify-content-between align-items-center">
-                    <h6 class="m-0 fw-bold"><i class="fas fa-file-upload me-2"></i> Ham Data & Evrak Yükleme (Tüm Teklif İçin Ortak)</h6>
+                    <h6 class="m-0 fw-bold"><i class="fas fa-file-upload me-2"></i> Ham Data & Evrak Yükleme</h6>
                 </div>
                 <div class="card-body bg-light">
                     <form id="globalUploadForm" enctype="multipart/form-data">
                         <input type="hidden" name="_token" value="${csrfToken}">
+                        <input type="hidden" name="parameter_id" id="uploadParameterId" value="">
+                        <input type="hidden" name="parameter_name" id="uploadParameterName" value="Tüm Parametreler">
+                        <div class="alert alert-info py-2 small mb-2"><i class="fas fa-info-circle me-1"></i> Üstte seçili olan parametre için evrak yüklenir. <b>Tüm Parametreler</b> seçiliyken dosya ortak evrak olarak kaydedilir.</div>
                         <div class="row align-items-center">
                             <div class="col-md-8"><input type="file" name="raw_data_files[]" class="form-control border-info" accept=".pdf,.xls,.xlsx,.zip" multiple required></div>
                             <div class="col-md-4 text-end"><button type="submit" class="btn btn-info text-white fw-bold w-100 shadow-sm" id="btnUploadGlobal"><i class="fas fa-upload me-1"></i> DOSYALARI YÜKLE</button></div>
@@ -547,25 +554,14 @@ $(document).ready(function() {
         let filterOptionsHtml = '<option value="all">Tüm Parametreler</option>';
         Array.from(uniqueParams).sort().forEach(p => {
             let safeVal = p.toLowerCase().replace(/"/g, '');
-            filterOptionsHtml += `<option value="${safeVal}">${p}</option>`;
+            let parameterId = (processedAnalysisData.find(item => item.paramNameLower === safeVal) || {}).parameter?.id || '';
+            filterOptionsHtml += `<option value="${safeVal}" data-parameter-id="${parameterId}">${p}</option>`;
         });
         $('#paramFilterDropdown').html(filterOptionsHtml);
 
-        if(res.offer && res.offer.raw_data_file) {
-            let rawData = res.offer.raw_data_file;
-            let files = [];
-            if (Array.isArray(rawData)) { files = rawData; }
-            else if (typeof rawData === 'string' && rawData.trim() !== '') {
-                try {
-                    let parsed = JSON.parse(rawData);
-                    if (typeof parsed === 'string') parsed = JSON.parse(parsed);
-                    files = Array.isArray(parsed) ? parsed : [rawData];
-                } catch(e) { files = [rawData]; }
-            }
-            drawFiles(files);
-        } else {
-            $('#globalFileLink').html('<span class="text-muted fst-italic">Henüz evrak yüklenmemiş.</span>');
-        }
+        globalRawFiles = normalizeRawFiles(res.offer ? res.offer.raw_data_file : null);
+        syncSelectedUploadParameter();
+        drawFiles(globalRawFiles);
 
         runManualFilter_opt(1);
     }
@@ -761,6 +757,7 @@ $(document).ready(function() {
                         <td>
                             <div class="input-group input-group-sm">
                                 <input type="text" name="results[${sample.id}][${param.id}][value]" class="form-control result-input ${item.colorClass}" value="${item.rValue}" placeholder="Değer" autocomplete="off">
+                                <button type="button" class="btn btn-outline-danger btn-loq-normal py-0 px-1" title="Sonucu &lt;loq olarak gir" style="font-size:0.7rem;">&lt;loq</button>
                                 <span class="input-group-text bg-light fw-bold text-muted px-1">${param.unit || ''}</span>
                             </div>
                         </td>`;
@@ -880,7 +877,11 @@ $(document).ready(function() {
         searchFilterTimeout = setTimeout(function() { runManualFilter_opt(1); }, 200);
     });
 
-    $(document).on('change', '#paramFilterDropdown', function() { runManualFilter_opt(1); });
+    $(document).on('change', '#paramFilterDropdown', function() {
+        syncSelectedUploadParameter();
+        drawFiles(globalRawFiles);
+        runManualFilter_opt(1);
+    });
 
     $(document).on('click', '.manual-filter-btn', function() {
         $('.manual-filter-btn').removeClass('active');
@@ -1563,7 +1564,6 @@ $(document).ready(function() {
                     <td>
                         <div class="input-group input-group-sm">
                             <input type="text" class="form-control form-control-sm sub-device-val text-center border-warning" value="${devVal}" placeholder="Cihaz">
-                            <button class="btn btn-outline-secondary btn-loq px-2 border-warning" type="button" tabindex="-1" title="LOQ Ekle"><span class="fw-bold" style="font-size:0.7rem;">&lt;loq</span></button>
                         </div>
                     </td>
                     <td><input type="number" step="any" class="form-control form-control-sm sub-volume-val text-center border-warning" value="${volVal}" placeholder="Hacim"></td>
@@ -1592,6 +1592,7 @@ $(document).ready(function() {
                     <td class="align-middle">
                         <div class="input-group input-group-sm">
                             <input type="text" class="form-control sub-val ${isHeavyMetal ? 'bg-light fw-bold text-primary' : ''}" value="${val}" placeholder="Sonuç" ${isHeavyMetal ? 'readonly tabindex="-1"' : ''}>
+                            <button type="button" class="btn btn-outline-danger btn-loq py-0 px-1" title="Sonucu &lt;loq olarak gir" style="font-size:0.7rem;">&lt;loq</button>
                             <span class="input-group-text bg-light fw-bold text-muted">${isHeavyMetal ? 'mg' : (sub.unit || '')}</span>
                         </div>
                     </td>
@@ -1745,11 +1746,42 @@ $(document).ready(function() {
         let count = checkedBoxes.length;
         $('#selectedParamCount').text(count);
 
-        if (count > 1) {
+        if (count > 0) {
             $('#bulkActionsBar').attr('style', 'display: flex !important');
         } else {
             $('#bulkActionsBar').attr('style', 'display: none !important');
         }
+    });
+
+    $(document).on('click', '.btn-loq-normal', function() {
+        const $input = $(this).closest('.input-group').find('.result-input');
+        if (!$input.length || $input.prop('readonly')) return;
+        $input.val('< LOQ').trigger('input');
+    });
+
+    $(document).on('click', '#btnApplyLoqSelected', function() {
+        const $checked = $('.param-cb:checked');
+        if (!$checked.length) {
+            toastr.warning('Önce LOQ uygulanacak satırları seçin.');
+            return;
+        }
+
+        let applied = 0;
+        let skipped = 0;
+        $checked.each(function() {
+            const $row = $(this).closest('tr');
+            const $input = $row.find('.result-input').first();
+            if ($input.length && !$input.prop('readonly')) {
+                $input.val('< LOQ').trigger('input');
+                applied++;
+            } else {
+                skipped++;
+            }
+        });
+
+        updateDashboardCounts();
+        if (applied) toastr.success(`${applied} sonuç < LOQ olarak işaretlendi.`);
+        if (skipped) toastr.info(`${skipped} özel/hesaplanan sonuç alanı atlandı.`);
     });
 
     $(document).on('click', '#btnOpenVocMerge', function() {
@@ -1985,7 +2017,8 @@ $(document).ready(function() {
             success: function(res) {
                 if(res.status === 'success') {
                     toastr.success(res.message);
-                    drawFiles(res.raw_files);
+                    globalRawFiles = normalizeRawFiles(res.raw_files);
+                    drawFiles(globalRawFiles);
                     $('input[name="raw_data_files[]"]').val('');
                 } else { toastr.error(res.message); }
             },
@@ -1994,9 +2027,44 @@ $(document).ready(function() {
         });
     });
 
+    function normalizeRawFiles(rawData) {
+        if (!rawData) return [];
+        let files = rawData;
+        if (typeof rawData === 'string') {
+            try {
+                let parsed = JSON.parse(rawData);
+                if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+                files = Array.isArray(parsed) ? parsed : [rawData];
+            } catch (e) { files = [rawData]; }
+        }
+        if (!Array.isArray(files)) files = [files];
+        return files.map(file => typeof file === 'string'
+            ? { path: file, parameter_id: null, parameter_name: null }
+            : { path: file.path || file.file || '', parameter_id: file.parameter_id || null, parameter_name: file.parameter_name || null }
+        ).filter(file => file.path);
+    }
+
+    function syncSelectedUploadParameter() {
+        let $selected = $('#paramFilterDropdown option:selected');
+        let selectedValue = $('#paramFilterDropdown').val() || 'all';
+        $('#uploadParameterId').val(selectedValue === 'all' ? '' : ($selected.data('parameter-id') || ''));
+        $('#uploadParameterName').val(selectedValue === 'all' ? 'Tüm Parametreler' : ($selected.text() || selectedValue));
+    }
+
     function drawFiles(filesArray) {
+        let selectedValue = $('#paramFilterDropdown').val() || 'all';
+        let $selected = $('#paramFilterDropdown option:selected');
+        let selectedId = String($selected.data('parameter-id') || '');
+        let selectedName = ($selected.text() || '').toLocaleLowerCase('tr-TR');
+        let normalizedFiles = normalizeRawFiles(filesArray);
+        let visibleFiles = selectedValue === 'all' ? normalizedFiles : normalizedFiles.filter(file => {
+            let isCommonFile = !file.parameter_id || !file.parameter_name || file.parameter_name === 'Tüm Parametreler';
+            return isCommonFile
+                || (file.parameter_id && String(file.parameter_id) === selectedId)
+                || (file.parameter_name && file.parameter_name.toLocaleLowerCase('tr-TR') === selectedName);
+        });
         let fileHtml = '';
-        if (filesArray && filesArray.length > 0) {
+        if (visibleFiles.length > 0) {
             fileHtml += `
             <div class="w-100 mb-2 border-bottom pb-2 d-flex justify-content-between align-items-center">
                 <span class="text-muted small fw-bold"><i class="fas fa-info-circle text-info"></i> Silmek istediğiniz evrakları yandaki kutulardan seçebilirsiniz.</span>
@@ -2006,15 +2074,18 @@ $(document).ready(function() {
             </div>
             <div class="d-flex flex-wrap gap-2 w-100">`;
 
-            filesArray.forEach((file, index) => {
-                if(file && typeof file === 'string') {
-                    let cleanFile = file.replace(/^[\\"'\[\]]+|[\\"'\[\]]+$/g, '');
+            visibleFiles.forEach((file, index) => {
+                if(file && file.path) {
+                    let cleanFile = String(file.path).replace(/^[\\"'\[\]]+|[\\"'\[\]]+$/g, '');
                     if (cleanFile.trim() !== '') {
                         let fileName = cleanFile.split('/').pop();
                         let displayName = fileName;
                         let match = fileName.match(/^\d+_[a-zA-Z0-9]+_(.*)$/);
                         if(match) displayName = match[1];
                         else if (fileName.length > 30) displayName = 'Evrak ' + (index + 1) + ' (' + fileName.substring(0, 8) + '...)';
+                        let parameterBadge = file.parameter_name
+                            ? `<span class="badge bg-light text-dark border ms-1">${file.parameter_name}</span>`
+                            : '<span class="badge bg-secondary ms-1">Ortak</span>';
 
                         fileHtml += `
                         <div class="btn-group shadow-sm file-item-group">
@@ -2023,7 +2094,7 @@ $(document).ready(function() {
                             </div>
                             <a href="/storage/${cleanFile}" target="_blank" class="btn btn-outline-info border-start-0 text-dark fw-bold" title="${displayName}">
                                 <i class="fas fa-file-download text-primary me-1"></i>
-                                <span style="max-width: 180px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;">${displayName}</span>
+                                <span style="max-width: 180px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;">${displayName}</span>${parameterBadge}
                             </a>
                             <button type="button" class="btn btn-outline-danger btn-delete-single-file" data-file="${cleanFile}" title="Bu Evrağı Sil"><i class="fas fa-times"></i></button>
                         </div>`;
@@ -2073,7 +2144,8 @@ $(document).ready(function() {
             success: function(res) {
                 if(res.status === 'success') {
                     toastr.success(res.message);
-                    drawFiles(res.raw_files);
+                    globalRawFiles = normalizeRawFiles(res.raw_files);
+                    drawFiles(globalRawFiles);
                     $('#btnDeleteSelectedFiles').fadeOut('fast');
                     $('#selectedFileCount').text('0');
                 } else {
@@ -2254,8 +2326,17 @@ $(document).ready(function() {
 });
 
 $(document).on('click', '.btn-loq', function() {
-    let input = $(this).siblings('.sub-device-val');
-    input.val('<loq').trigger('input');
+    let row = $(this).closest('tr');
+    let deviceInput = row.find('.sub-device-val');
+    let resultInput = row.find('.sub-val');
+
+    // Ağır metalde sonuç cihaz değeri x hacimden hesaplandığı için
+    // LOQ cihaz alanına yazılır; diğer alt parametrelerde doğrudan sonuca yazılır.
+    if (deviceInput.length) {
+        deviceInput.val('< LOQ').trigger('input');
+    } else if (resultInput.length && !resultInput.prop('readonly')) {
+        resultInput.val('< LOQ').trigger('input');
+    }
 });
 
 $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
@@ -2264,8 +2345,9 @@ $(document).on('input', '.sub-device-val, .sub-volume-val', function() {
     let cihazStr = String(row.find('.sub-device-val').val() || '').trim();
     let hacimStr = String(row.find('.sub-volume-val').val() || '').trim();
 
-    if (cihazStr.toLowerCase() === '<loq' || cihazStr.toLowerCase() === 'loq') {
-        row.find('.sub-val').val('<loq');
+    const normalizedCihaz = cihazStr.toLowerCase().replace(/\s+/g, '');
+    if (normalizedCihaz === '<loq' || normalizedCihaz === 'loq') {
+        row.find('.sub-val').val('< LOQ');
         return;
     }
 

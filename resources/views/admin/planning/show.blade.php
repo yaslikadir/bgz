@@ -393,11 +393,11 @@
                         <div class="row mb-3 border-bottom pb-2">
                             <div class="col-6">
                                 <div class="info-label">Başlangıç</div>
-                                <div class="info-value">{{ $plan->start_date->format('d.m.Y') }}</div>
+                                <div class="info-value">{{ $plan->start_date->format('d.m.Y H:i') }}</div>
                             </div>
                             <div class="col-6">
                                 <div class="info-label">Bitiş</div>
-                                <div class="info-value">{{ $plan->end_date->format('d.m.Y') }}</div>
+                                <div class="info-value">{{ $plan->end_date->format('d.m.Y H:i') }}</div>
                             </div>
                         </div>
                         <div class="mb-3">

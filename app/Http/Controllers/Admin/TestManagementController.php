@@ -187,6 +187,8 @@ class TestManagementController extends Controller
         $request->validate([
             'raw_data_files' => 'required|array',
             'raw_data_files.*' => 'file|mimes:pdf,xls,xlsx,zip|max:50480', 
+            'parameter_id' => 'nullable|integer',
+            'parameter_name' => 'nullable|string|max:255',
         ], [
             'raw_data_files.*.mimes' => 'Lütfen sadece PDF, Excel (xls, xlsx) veya ZIP formatında dosya yükleyin.',
             'raw_data_files.*.max' => 'Yüklenen dosyaların boyutu en fazla 50MB olabilir.'
@@ -213,6 +215,8 @@ class TestManagementController extends Controller
                     }
                 }
 
+                $parameterId = $request->input('parameter_id') ?: null;
+                $parameterName = trim((string) $request->input('parameter_name', '')) ?: null;
                 $newPaths = [];
                 foreach ($request->file('raw_data_files') as $file) {
                     // YENİ: Orijinal dosya adını alıp sunucuya uygun (Türkçe karaktersiz) hale getiriyoruz
@@ -223,12 +227,16 @@ class TestManagementController extends Controller
                     // Çakışmayı önlemek için başına benzersiz ID ekliyoruz
                     $fileName = time() . '_' . uniqid() . '_' . $safeName;
                     
-                    $newPaths[] = $file->storeAs('analysis_raw_data/offers', $fileName, 'public');
+                    $newPaths[] = [
+                        'path' => $file->storeAs('analysis_raw_data/offers', $fileName, 'public'),
+                        'parameter_id' => $parameterId,
+                        'parameter_name' => $parameterName,
+                    ];
                 }
 
                 $allFiles = array_merge($existingFiles, $newPaths);
                 
-                $offer->raw_data_file = json_encode(array_values($allFiles));
+                $offer->raw_data_file = json_encode(array_values($allFiles), JSON_UNESCAPED_UNICODE);
                 $offer->save();
                 
                 return response()->json([
@@ -272,8 +280,9 @@ class TestManagementController extends Controller
 
             $remainingFiles = [];
             foreach ($existingFiles as $file) {
+                $filePath = is_array($file) ? ($file['path'] ?? '') : $file;
                 // Tırnak işaretlerinden ve parantezlerden arındırılmış temiz dosya yolu
-                $cleanFile = trim($file, "\"'[]");
+                $cleanFile = trim((string) $filePath, "\"'[]");
                 
                 // Eğer bu dosya silinecekler listesinde varsa
                 if (in_array($cleanFile, $filesToDelete)) {
@@ -288,7 +297,9 @@ class TestManagementController extends Controller
             }
 
             // Kalan dosyaları tekrar kaydet (Eğer hiç evrak kalmadıysa null yap)
-            $offer->raw_data_file = empty($remainingFiles) ? null : json_encode(array_values($remainingFiles));
+            $offer->raw_data_file = empty($remainingFiles)
+                ? null
+                : json_encode(array_values($remainingFiles), JSON_UNESCAPED_UNICODE);
             $offer->save();
 
             return response()->json([
@@ -546,3 +557,4 @@ class TestManagementController extends Controller
         }
     }
 }
+

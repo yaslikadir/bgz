@@ -24,8 +24,9 @@ class MeasurementPlan extends Model
     ];
 
     protected $casts = [
-        'start_date' => 'date',
-        'end_date'   => 'date',
+        // Plan tarihleri saat bilgisi içerir; `date` cast'i saati 00:00'a kırpar.
+        'start_date' => 'datetime',
+        'end_date'   => 'datetime',
     ];
 
     // --- İLİŞKİLER ---
