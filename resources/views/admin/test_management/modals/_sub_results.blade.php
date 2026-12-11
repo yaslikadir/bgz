@@ -14,7 +14,12 @@
                         <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-search"></i></span>
                         <input type="text" id="subParamSearchInput" class="form-control border-start-0 fw-bold text-primary" placeholder="Parametre ara (En az 3 harf)..." autocomplete="off">
                     </div>
-                    <small class="text-muted fst-italic" id="subParamSearchInfo">Tüm parametreler listeleniyor.</small>
+                    <div class="d-flex align-items-center gap-2">
+                        <small class="text-muted fst-italic" id="subParamSearchInfo">Tüm parametreler listeleniyor.</small>
+                        <button type="button" class="btn btn-outline-danger btn-sm py-1 px-2" id="btnApplyLoqAllSub" title="Açık olan tüm alt parametre sonuçlarına &lt;loq yaz" style="font-size:0.72rem;">
+                            &lt;loq tümüne uygula
+                        </button>
+                    </div>
                 </div>
 
                 <div class="table-responsive">
@@ -25,7 +30,7 @@
                         <thead class="table-light" id="subResultThead">
                             <tr>
                                 <th>Parametre (Element)</th>
-                                <th width="160">Sonuç Değeri</th>
+                                <th width="220">Sonuç Değeri</th>
                                 <th width="130">Belirsizlik (±)</th>
                                 <th width="200">Açıklama / Not</th>
                             </tr>

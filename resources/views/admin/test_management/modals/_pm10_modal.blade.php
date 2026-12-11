@@ -13,19 +13,41 @@
                 <div class="alert alert-info text-dark border-info shadow-sm small fw-bold">
                     <i class="fas fa-info-circle me-1"></i> Tartım verilerini <b>Gram (g)</b> cinsinden giriniz. Sistem otomatik olarak miligrama (mg) çevirecektir.
                 </div>
+                <div id="pm10FieldDataWarning" class="alert alert-warning border-warning shadow-sm small fw-bold py-2" style="display:none;">
+                    <i class="fas fa-exclamation-triangle me-1"></i> Saha verisi eksik: Son tartım bekleniyor.
+                </div>
 
                 <div class="card shadow-sm border-0 border-start border-4 border-info">
                     <div class="card-header bg-white py-2 fw-bold text-info"><i class="fas fa-filter me-1"></i> Filtre Tartımı</div>
                     <div class="card-body py-3">
-                        <div class="input-group input-group-sm mb-3">
-                            <span class="input-group-text bg-light fw-bold" style="width: 120px;">İlk Tartım (Dara)</span>
-                            <input type="number" step="any" id="pm10_filtre_ilk" class="form-control pm10-calc-input" placeholder="0.0000">
-                            <span class="input-group-text bg-light text-muted">g</span>
-                        </div>
-                        <div class="input-group input-group-sm mb-3">
-                            <span class="input-group-text bg-light fw-bold" style="width: 120px;">Son Tartım (Brüt)</span>
-                            <input type="number" step="any" id="pm10_filtre_son" class="form-control pm10-calc-input" placeholder="0.0000">
-                            <span class="input-group-text bg-light text-muted">g</span>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle text-center mb-3 bg-white">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="text-start">Tartım</th>
+                                        <th>1. Tartım (g)</th>
+                                        <th>2. Tartım (g)</th>
+                                        <th>3. Tartım (g)</th>
+                                        <th>Ort. (g)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <th class="text-start">İlk Tartım (Dara)</th>
+                                        <td><input type="number" step="any" id="pm10_t1_ilk" class="form-control form-control-sm pm10-calc-input text-center" placeholder="0.00000"></td>
+                                        <td><input type="number" step="any" id="pm10_t2_ilk" class="form-control form-control-sm pm10-calc-input text-center" placeholder="0.00000"></td>
+                                        <td><input type="number" step="any" id="pm10_t3_ilk" class="form-control form-control-sm pm10-calc-input text-center" placeholder="0.00000"></td>
+                                        <td><input type="text" id="pm10_filtre_ilk" class="form-control form-control-sm bg-light fw-bold text-primary text-center" readonly tabindex="-1"></td>
+                                    </tr>
+                                    <tr>
+                                        <th class="text-start">Son Tartım (Brüt)</th>
+                                        <td><input type="number" step="any" id="pm10_t1_son" class="form-control form-control-sm pm10-calc-input text-center" placeholder="0.00000"></td>
+                                        <td><input type="number" step="any" id="pm10_t2_son" class="form-control form-control-sm pm10-calc-input text-center" placeholder="0.00000"></td>
+                                        <td><input type="number" step="any" id="pm10_t3_son" class="form-control form-control-sm pm10-calc-input text-center" placeholder="0.00000"></td>
+                                        <td><input type="text" id="pm10_filtre_son" class="form-control form-control-sm bg-light fw-bold text-primary text-center" readonly tabindex="-1"></td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
                         
                         <hr class="text-muted">

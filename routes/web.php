@@ -599,6 +599,7 @@ Route::delete('filtre-stok/sil-grup', [App\Http\Controllers\Admin\SamplePreparat
     Route::controller(TestManagementController::class)->prefix('test-management')->name('test-management.')->group(function() {
         Route::get('/', 'index')->name('index');
         Route::get('/get-offer-details/{offerId}', 'getOfferDetails')->name('get-offer-details');
+        Route::get('/offers/{offerId}/settling-dust-excel', 'downloadSettlingDustExcel')->name('settling-dust-excel');
         Route::post('/save-bulk-results/{offerId}', 'saveBulkResults')->name('save-bulk-results'); 
         Route::post('/complete-offer-analysis/{offerId}', 'completeOfferAnalysis')->name('complete-offer-analysis');
         Route::post('/upload-offer-raw-data/{offerId}', 'uploadOfferRawData')->name('upload-offer-raw-data');

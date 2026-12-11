@@ -274,34 +274,46 @@ $(document).ready(function() {
                 let hasSubParams = item.parameter.sub_parameters && item.parameter.sub_parameters.length > 0;
 
                 // =========================================================================
-                // YENİ HARİKA ÖZELLİK: SAHA EKİPMAN (İLK/SON TARTIM) VERİSİNİ OTOMATİK ÇEK
+                // SAHA EKİPMAN (İLK/SON TARTIM) VERİSİNİ ANALİZE AKTAR
                 // =========================================================================
-                // Eğer analist henüz bir sonuç kaydetmemişse (rValue boşsa)
-                if (rValue === '') {
-                    let fieldDataStr = sample.field_data;
-                    let fieldDataObj = {};
+                let fieldDataStr = sample.field_data;
+                let fieldDataObj = {};
+                try {
+                    fieldDataObj = typeof fieldDataStr === 'string' ? JSON.parse(fieldDataStr) : (fieldDataStr || {});
+                } catch(e) {}
 
+                let fieldEq = fieldDataObj.field_equipment || {};
+                // Yeni kayıtlarda parametre ID'si, eski kayıtlarda iş emri anahtarı kullanılabilir.
+                let sahaJsonStr = fieldEq[String(item.parameter.id)] || fieldEq[item.parameter.id];
+                if (!sahaJsonStr && existingOrder) sahaJsonStr = fieldEq['wo:' + existingOrder.id];
+
+                const parseFieldMeasurement = function(value) {
                     try {
-                        fieldDataObj = typeof fieldDataStr === 'string' ? JSON.parse(fieldDataStr) : (fieldDataStr || {});
-                    } catch(e) {}
+                        let parsed = typeof value === 'string' ? JSON.parse(value) : value;
+                        if (Array.isArray(parsed)) parsed = parsed[0]?.data || parsed[0];
+                        return parsed && typeof parsed === 'object' ? parsed : {};
+                    } catch(e) { return {}; }
+                };
 
-                    let fieldEq = fieldDataObj.field_equipment || {};
-                    let sahaJsonStr = fieldEq[String(item.parameter.id)] || fieldEq[item.parameter.id];
+                let shouldUseFieldValue = rValue === '';
+                // Analiz sonucu daha önce eksik kaydedilmişse, son tartım tamamlandığında
+                // güncel saha kaydını eski JSON'un önüne al.
+                if (!shouldUseFieldValue && sahaJsonStr && (isToz || isPm10 || isSettlingDust)) {
+                    const currentField = parseFieldMeasurement(rValue);
+                    const latestField = parseFieldMeasurement(sahaJsonStr);
+                    const currentLast = Number(String(currentField.filtre_son ?? '').replace(',', '.')) || 0;
+                    const latestLast = Number(String(latestField.filtre_son ?? '').replace(',', '.')) || 0;
+                    shouldUseFieldValue = latestLast > 0 && currentLast <= 0;
+                }
 
-                    // Sahadan gelen bir JSON (Filtre ölçümü) verisi varsa
-                    if (sahaJsonStr) {
-                        if (isToz || isPm10 || isSettlingDust) {
-                            // Toz ve PM10 modal yapısı, saha JSON verisi ile %100 uyumludur. Direkt basıyoruz.
-                            rValue = String(sahaJsonStr);
-                        } else if (!hasSubParams) {
-                            // Eğer tekil bir sonuç kutusuysa (Ağır Metal vs. hesaplanan), JSON içinden sadece net sonucu çekip yaz.
-                            try {
-                                let parsedField = JSON.parse(sahaJsonStr);
-                                if (Array.isArray(parsedField)) parsedField = parsedField[0].data || parsedField[0];
-                                let val = parsedField.konsantrasyon || parsedField.filtre_fark || parsedField.net_fark || '';
-                                if (val !== '') rValue = String(val);
-                            } catch(e) {}
-                        }
+                // Sahadan gelen JSON varsa PM10/Toz modalları doğrudan bu veriyi kullanır.
+                if (sahaJsonStr && shouldUseFieldValue) {
+                    if (isToz || isPm10 || isSettlingDust) {
+                        rValue = typeof sahaJsonStr === 'string' ? sahaJsonStr : JSON.stringify(sahaJsonStr);
+                    } else if (!hasSubParams) {
+                        const parsedField = parseFieldMeasurement(sahaJsonStr);
+                        const val = parsedField.konsantrasyon || parsedField.filtre_fark || parsedField.net_fark || '';
+                        if (val !== '') rValue = String(val);
                     }
                 }
                 // =========================================================================
@@ -1044,11 +1056,57 @@ $(document).ready(function() {
         processNextOffer();
     }
 
+    function applyLoqToSampleResults(sampleId) {
+        let applied = 0;
+        processedAnalysisData.forEach(item => {
+            if (String(item.sample.id) !== String(sampleId)) return;
+            if (item.isToz || item.isPm10 || item.isSettlingDust) return;
+
+            const $row = $('.analysis-row').filter(function() {
+                return String($(this).data('sampleid')) === String(item.sample.id)
+                    && String($(this).data('paramid')) === String(item.parameter.id);
+            }).first();
+
+            if (item.hasSubParams) {
+                try {
+                    const parsed = JSON.parse(item.rValue || '[]');
+                    if (Array.isArray(parsed) && parsed.length) {
+                        parsed.forEach(sub => {
+                            if (Object.prototype.hasOwnProperty.call(sub, 'value')) sub.value = '< LOQ';
+                            if (sub.data && Object.prototype.hasOwnProperty.call(sub.data, 'konsantrasyon')) sub.data.konsantrasyon = '< LOQ';
+                        });
+                        item.rValue = JSON.stringify(parsed);
+                        $row.find('.json-val-input').val(item.rValue);
+                        $row.find('[id^="summary_"]').html('<span class="text-success fw-bold">&lt; LOQ uygulandı</span>');
+                        item.isFilled = true;
+                        applied++;
+                    }
+                } catch (e) {}
+            } else {
+                item.rValue = '< LOQ';
+                item.isFilled = true;
+                $row.find('.result-input').not('[readonly]').val('< LOQ');
+                applied++;
+            }
+
+            if ($row.length) updateRowStatus($row);
+        });
+        updateDashboardCounts();
+        return applied;
+    }
+
     $(document).on('input change', '.result-note-input', function() {
         const sampleId = $(this).data('sample-id');
         const paramId = $(this).data('param-id');
+        const note = String($(this).val() ?? '');
         const item = processedAnalysisData.find(candidate => candidate.sample.id == sampleId && candidate.parameter.id == paramId);
-        if (item) item.rNote = String($(this).val() ?? '');
+        if (item) item.rNote = note;
+
+        // Şahit / sahit / ŞAHİT gibi yazımları tanı ve aynı barkodun sonuçlarını LOQ yap.
+        const normalizedNote = note.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[ıİ]/g, 'i').toLocaleLowerCase('tr-TR');
+        if (/(^|[^a-z])sahit([^a-z]|$)/i.test(normalizedNote)) {
+            applyLoqToSampleResults(sampleId);
+        }
     });
 
     $(document).on('input change', '.result-input', function() {
@@ -1363,20 +1421,42 @@ $(document).ready(function() {
             }
         } catch(e) {}
 
-        // YENİ: PM10 İçin Saha Verisini Modal'a Doldur
-        $('#pm10_filtre_ilk').val(parsed.filtre_ilk || '');
-        $('#pm10_filtre_son').val(parsed.filtre_son || '');
+        // Saha ekranındaki üç tartımı modalda da göster. Eski kayıtlarda
+        // yalnızca ortalama varsa geriye dönük olarak ilk hücreye alınır.
+        const firstAverage = parsed.filtre_ilk || '';
+        const lastAverage = parsed.filtre_son || '';
+        ['1', '2', '3'].forEach(index => {
+            $(`#pm10_t${index}_ilk`).val(parsed[`t${index}_ilk`] ?? (index === '1' ? firstAverage : ''));
+            $(`#pm10_t${index}_son`).val(parsed[`t${index}_son`] ?? (index === '1' ? lastAverage : ''));
+        });
 
         calculatePm10();
+        updatePm10FieldDataWarning();
         new bootstrap.Modal(document.getElementById('pm10ResultModal')).show();
     });
 
+    function updatePm10FieldDataWarning() {
+        const firstValue = String($('#pm10_filtre_ilk').val() || '').trim();
+        const lastValue = String($('#pm10_filtre_son').val() || '').trim();
+        const hasFirstMeasurement = firstValue !== '' && Number(firstValue) > 0;
+        const hasLastMeasurement = lastValue !== '' && Number(lastValue) > 0;
+        $('#pm10FieldDataWarning').toggle(hasFirstMeasurement && !hasLastMeasurement);
+    }
+
     function calculatePm10() {
-        let fIlk = parseFloat($('#pm10_filtre_ilk').val()) || 0;
-        let fSon = parseFloat($('#pm10_filtre_son').val()) || 0;
+        const average = function(selector) {
+            const values = $(selector).map((_, input) => parseFloat(String($(input).val() || '').replace(',', '.')))
+                .get().filter(value => Number.isFinite(value));
+            return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+        };
+        const fIlk = average('#pm10_t1_ilk, #pm10_t2_ilk, #pm10_t3_ilk');
+        const fSon = average('#pm10_t1_son, #pm10_t2_son, #pm10_t3_son');
+        $('#pm10_filtre_ilk').val(fIlk ? fIlk.toFixed(5) : '');
+        $('#pm10_filtre_son').val(fSon ? fSon.toFixed(5) : '');
         let fFark = (fSon - fIlk) * 1000;
         if(fFark < 0) fFark = 0;
         $('#pm10_filtre_fark').val(fFark > 0 ? fFark.toFixed(4) : '');
+        updatePm10FieldDataWarning();
     }
 
     $(document).on('input', '.pm10-calc-input', function() { calculatePm10(); });
@@ -1386,6 +1466,12 @@ $(document).ready(function() {
         let paramId = $('#currentPm10ParamId').val();
 
         let data = {
+            t1_ilk: $('#pm10_t1_ilk').val(),
+            t2_ilk: $('#pm10_t2_ilk').val(),
+            t3_ilk: $('#pm10_t3_ilk').val(),
+            t1_son: $('#pm10_t1_son').val(),
+            t2_son: $('#pm10_t2_son').val(),
+            t3_son: $('#pm10_t3_son').val(),
             filtre_ilk: $('#pm10_filtre_ilk').val(),
             filtre_son: $('#pm10_filtre_son').val(),
             net_fark: $('#pm10_filtre_fark').val()
@@ -1589,9 +1675,9 @@ $(document).ready(function() {
                     </td>
                     ` : ''}
                 ` : `
-                    <td class="align-middle">
+                    <td class="align-middle" style="min-width:220px;">
                         <div class="input-group input-group-sm">
-                            <input type="text" class="form-control sub-val ${isHeavyMetal ? 'bg-light fw-bold text-primary' : ''}" value="${val}" placeholder="Sonuç" ${isHeavyMetal ? 'readonly tabindex="-1"' : ''}>
+                            <input type="text" class="form-control sub-val ${isHeavyMetal ? 'bg-light fw-bold text-primary' : ''}" value="${val}" placeholder="Sonuç" style="min-width:105px;" ${isHeavyMetal ? 'readonly tabindex="-1"' : ''}>
                             <button type="button" class="btn btn-outline-danger btn-loq py-0 px-1" title="Sonucu &lt;loq olarak gir" style="font-size:0.7rem;">&lt;loq</button>
                             <span class="input-group-text bg-light fw-bold text-muted">${isHeavyMetal ? 'mg' : (sub.unit || '')}</span>
                         </div>
@@ -1658,7 +1744,10 @@ $(document).ready(function() {
 
             let finalValue = $(this).find('.sub-val').length ? $(this).find('.sub-val').val() : null;
 
-            if (m1Val !== null && m2Val !== null && m3Val !== null) {
+            const hasLoqMeasurement = [m1Val, m2Val, m3Val].some(value => String(value ?? '').trim().replace(/\s+/g, '').toLowerCase() === '<loq' || String(value ?? '').trim().toLowerCase() === 'loq');
+            if (hasLoqMeasurement) {
+                finalValue = '< LOQ';
+            } else if (m1Val !== null && m2Val !== null && m3Val !== null) {
                 let v1 = parseFloat(m1Val) || 0;
                 let v2 = parseFloat(m2Val) || 0;
                 let v3 = parseFloat(m3Val) || 0;
@@ -1757,6 +1846,30 @@ $(document).ready(function() {
         const $input = $(this).closest('.input-group').find('.result-input');
         if (!$input.length || $input.prop('readonly')) return;
         $input.val('< LOQ').trigger('input');
+    });
+
+    $(document).on('click', '#btnApplyLoqAllSub', function() {
+        let applied = 0;
+        $('.sub-result-row').each(function() {
+            const $row = $(this);
+            const $device = $row.find('.sub-device-val');
+            const $result = $row.find('.sub-val');
+            const $vocResults = $row.find('.emisyon-m1-val, .emisyon-m2-val, .emisyon-m3-val');
+
+            if ($device.length) {
+                $device.val('< LOQ').trigger('input');
+                applied++;
+            } else if ($result.length) {
+                $result.val('< LOQ').trigger('input');
+                applied++;
+            } else if ($vocResults.length) {
+                $vocResults.val('< LOQ');
+                applied++;
+            }
+        });
+
+        if (applied) toastr.success(`${applied} alt parametre sonucu < LOQ olarak işaretlendi.`);
+        else toastr.info('Uygulanacak alt parametre sonucu bulunamadı.');
     });
 
     $(document).on('click', '#btnApplyLoqSelected', function() {
